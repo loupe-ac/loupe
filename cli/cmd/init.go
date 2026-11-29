@@ -1458,7 +1458,7 @@ func initAutoUpdate(cmd *cobra.Command, path string) bool {
 }
 
 // initBridge starts the bridge in the background, or reloads a running one
-// when the rule file changed. It returns the failure instead of ending the
+// when the rule file or a confirmed copy changed. It returns the failure instead of ending the
 // command, so the later steps still run.
 func initBridge(cmd *cobra.Command, rulesFlag, path string, changed bool) error {
 	out := cmd.OutOrStdout()

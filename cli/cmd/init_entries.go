@@ -38,13 +38,13 @@ func initEntries(cmd *cobra.Command, path, slug string) initEntriesLeft {
 		return initEntriesLeft{action: escapedLine(command + "to confirm the entries, because " + why + ". The Entries step above says why."), unconfirmable: true}
 	}
 
-	data, err := os.ReadFile(path)
+	dirs, err := ruleProjectDirs(path)
 	if err != nil {
-		return failed(err, "init could not read the rule file")
-	}
-	dirs, err := rules.ProjectDirs(data)
-	if err != nil {
-		return failed(err, "init could not read the rule file")
+		// The confirm command would fail on the same file, and the account step
+		// puts the file in What remains.
+		step(out, entriesStep, "failed", escapedLine(err.Error()))
+
+		return initEntriesLeft{}
 	}
 	configDir, err := config.Dir()
 	if err != nil {
@@ -96,9 +96,8 @@ func initEntries(cmd *cobra.Command, path, slug string) initEntriesLeft {
 	return initEntriesLeft{changed: result.wrote()}
 }
 
-// signOfRepositoryFile reports whether the project has a confirmed copy, or its
-// last fetched ref holds a repository file. It makes no network call. A new
-// repository on a machine with no network shows neither.
+// signOfRepositoryFile reports whether the project has a confirmed copy, or a
+// repository file on its last fetched ref. It makes no network call.
 func signOfRepositoryFile(ctx context.Context, configDir, slug, dir string) bool {
 	record, err := repoentries.Read(configDir, slug)
 	if !errors.Is(err, fs.ErrNotExist) {
@@ -108,4 +107,13 @@ func signOfRepositoryFile(ctx context.Context, configDir, slug, dir string) bool
 	defer cancel()
 
 	return compareWithRef(ctx, configDir, slug, dir, record, false).PendingBlob != ""
+}
+
+func ruleProjectDirs(path string) (map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	return rules.ProjectDirs(data)
 }

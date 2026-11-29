@@ -15,9 +15,8 @@ import (
 
 const goneBuild = "work:\n  build: {action: command, run: [bin/gone]}\n"
 
-// entriesWorld is an init run in a clone of an origin that holds text as its
-// repository file. The rule file is complete and a bridge runs, so only the
-// entries step can make that bridge reload.
+// entriesWorld runs init in a clone. Its rule file is complete and a bridge
+// runs, so only the entries step can make that bridge reload.
 type entriesWorld struct {
 	*initWorld
 	repo      entriesRepo
@@ -61,7 +60,7 @@ func (w entriesWorld) run(t *testing.T, answers string) string {
 	return out
 }
 
-func (w entriesWorld) runWithNoTerminal(t *testing.T, in io.Reader) string {
+func (w entriesWorld) runWithInput(t *testing.T, in io.Reader) string {
 	t.Helper()
 	out, err := runInitWithIn(t, in, "--no-mcp", "--project", "dev")
 	if err != nil {
@@ -153,7 +152,7 @@ func TestInitConfirmsNothingWithoutAYes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newEntriesWorld(t, goneBuild)
 
-			out := w.runWithNoTerminal(t, tc.in(t))
+			out := w.runWithInput(t, tc.in(t))
 
 			wantOutput(t, out, "build (added)", tc.step)
 			if _, ok := storedCopy(t, "dev"); ok || w.reloads != 0 {
@@ -322,5 +321,21 @@ func TestInitShowsTheEntriesWithTheirFullPaths(t *testing.T) {
 	preview, _, _ := strings.Cut(out, "Summary for dev:")
 	if !strings.Contains(preview, "- "+home+"/bin/gone") {
 		t.Errorf("the preview changes what the person confirms:\n%s", out)
+	}
+}
+
+func TestInitListsNoConfirmCommandForARuleFileThatItCannotRead(t *testing.T) {
+	w := newEntriesWorld(t, goneBuild)
+	body := readOrEmpty(t, w.path)
+	// A second project, at the indent of the first, whose key is no slug.
+	_, rest, _ := strings.Cut(body, "projects:\n")
+	indent := rest[:len(rest)-len(strings.TrimLeft(rest, " "))]
+	writeFile(t, w.path, strings.Replace(body, "projects:\n", "projects:\n"+indent+"Bad_Key: {dir: /tmp}\n", 1))
+
+	out := w.run(t, "y\n")
+
+	wantOutput(t, out, "Entries: failed, ", "Bad_Key")
+	if strings.Contains(whatRemains(t, out), "entries confirm") {
+		t.Errorf("the command would fail on the same file:\n%s", out)
 	}
 }
