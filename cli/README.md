@@ -364,27 +364,37 @@ loupe init --repoint             # point a rule file entry that maps another fol
 7. Ask `Turn on automatic updates? [y/N]`, when the rule file has no
    `autoUpdate` key. A session with no terminal answers no, and the command
    writes `autoUpdate: false`.
-8. Start the bridge in the background, as `loupe bridge run -d` does. A bridge
-   that runs already reloads the rule file when step 6 changed it, as
-   `loupe bridge reload` does, and is left alone otherwise. A bridge that fails
+8. Confirm the work entries that the repository commits in
+   `.loupe/bridge.yaml`, as
+   [`loupe bridge entries confirm`](#loupe-bridge-entries-confirm) does for this
+   project. The step fetches the default branch of origin, shows each entry and
+   each change against the confirmed copy, and asks
+   `Run these entries for <slug>? [y/N]`. The default is no, and `loupe init`
+   has no `--yes`. It asks only when stdin and the output are terminals, and
+   confirms nothing otherwise. On macOS and Linux, it drops what you typed
+   before the question. It never changes `origin/HEAD`. When it cannot record
+   the fetch, it confirms nothing. With nothing to confirm, it asks nothing. The
+   step never stops the command and never changes the exit status. This step
+   needs a CLI released after v2.10.2.
+9. Start the bridge in the background, as `loupe bridge run -d` does. A bridge
+   that runs already reloads, as `loupe bridge reload` does, when step 6 or 7
+   changed the rule file, or step 8 changed a confirmed copy. It is left alone
+   otherwise. A bridge that fails
    to start or to reload is reported, the later steps still run, and the
    command exits with an error.
-9. Install the Playwright browser, when `package.json` lists `@playwright/test`
+10. Install the Playwright browser, when `package.json` lists `@playwright/test`
    or `playwright` and the Playwright cache does not hold the Chromium
    revision of the installed `playwright-core`. The command reads
    the `package.json` of the repository root first, then the one of each direct
    subfolder, such as `e2e/`. It asks first, and runs
    `npx playwright install chromium` in the folder of that `package.json`, so
    the browser matches the Playwright version of that package.
-10. Start an agent that looks for blockers, when the workflow of the project
+11. Start an agent that looks for blockers, when the workflow of the project
    needs a profile and `.loupe/lifecycle.md` is missing. The agent writes
    nothing to that file. `--review-profile` starts the agent also when the file
    exists. `--agent` picks `claude` or `codex`. With both on the
    `PATH` and a terminal, the command asks once. With no terminal or no agent,
    it prints the prompt to paste.
-11. Report the account check. Before step 10, the command prints each account
-   of the rule file as `ready`, or one line for each failure with its project,
-   the reason and the fix. A failing account never stops the agent.
 12. Offer to start discovery, after the agent exits. The command asks
    `Start discovery now?` only when the profile is complete, the rule file
    reads, no account that a work entry of this project uses fails, `.loupe.yaml` and the profile are pushed, and a run is due:
@@ -401,6 +411,10 @@ loupe init --repoint             # point a rule file entry that maps another fol
    project uses fails. A failure in another project, and an account that only
    another project uses, never change the exit status.
 
+   The command reports the accounts before step 11. It prints each account of the
+   rule file as `ready`, or one line for each failure with its project, the
+   reason and the fix. A failing account never stops the agent.
+
    The list of what remains also holds the bridge check of the project, from the
    rule file. It lists each command whose program is missing. It lists each work
    kind that needs an entry because `appPrompts` is off. It also lists each other
@@ -410,6 +424,16 @@ loupe init --repoint             # point a rule file entry that maps another fol
    that the repository holds. A setup script is a file in `bin`, `bin/worktrees` or `scripts`
    whose name holds `setup`. These lines do not stop discovery or change the
    exit status. The bridge check needs a CLI released after v2.10.2.
+
+   When step 8 leaves something for you, the list also holds one line for it.
+   With no terminal, or without a yes, or after a failure, the line gives the
+   command that confirms the entries. A failed fetch gives the line only when
+   the project has a confirmed copy, or the last fetched ref holds the file.
+   When the rule file cannot be read, there is no such line. The list also
+   holds a confirmed copy that the running bridge drops, also on a later run,
+   because the bridge checks it with its own `--permission-mode` and `--model`
+   flags. When the confirmed copy fails its check, the bridge check line names
+   the command, so no second line follows a failure.
 
     When the Loupe GitHub App does not cover the repository of the `origin` remote, step 13 asks the server about it with the lookup route of the public API. A repository that the App reaches and no project holds prints `Shared with Loupe, not in this project.`, and the link opens the picker with that repository ticked (`/projects/<id>/github/install?repository=owner/name`). This needs CLI 2.6.0 and a server that has the route. An older server, or a failed call, leaves the plain install link.
 
@@ -2007,6 +2031,9 @@ no card, `subject` is the ask id. A worker line for a review verdict also names
 | `accounts_migration_failed` | `rules`, `error`, `block`: the bridge could not add the `accounts` block. `block` holds the lines to paste. Level `WARN` |
 | `agents_off` | `reason`, `message`: the rule file has no `accounts` block, so no worker, interactive session or app prompt runs. Command entries still run. Level `WARN` |
 | `repository_entries_invalid` | `project`, `error`, `message`: the confirmed copy of `.loupe/bridge.yaml` fails its check, so the bridge runs no entry of it. It logs at start and at each reload. A CLI released after v2.10.2 logs it. Level `WARN` |
+| `repository_entries_pending` | `project`, `branch`, `confirmed_blob`, `pending_blob`, `message`: a change of `.loupe/bridge.yaml` waits for the owner, and the bridge does not apply it. It logs once for each change, and again after a restart. A CLI released after v2.10.2 logs it |
+| `repository_fetch_failed` | `project`, `error`: the fetch of a project at a start or a reload failed. A CLI released after v2.10.2 logs it |
+| `repository_fetch_not_recorded` | `project`, `error`: the bridge could not write the record of a good fetch. A CLI released after v2.10.2 logs it |
 | `command_entries_cut` | `limit`, `dropped`, `message`: the rule file holds more command entries than the heartbeat carries. `dropped` names each one left out, as `<name>` or `<slug>/<name>`. It logs at start and at each reload. Level `WARN` |
 | `project_unmapped` | `project`: logged once per project the file does not map |
 | `project_gone` | `project`, `message`: a refresh no longer lists a mapped project, logged once per project |
@@ -2157,8 +2184,12 @@ loupe bridge check --rules ~/loupe-rules.yaml
 
 The command also prints one line for each project that has a
 `.loupe/bridge.yaml` or a confirmed copy of it, with its state. It fetches
-nothing. `loupe bridge status` prints a line for each project whose state is
-`pending`, `invalid` or `unreadable`. Both need a CLI released after v2.10.2.
+nothing. The line ends with `(last good fetch at <time>)` when a record of a
+fetch exists. `loupe bridge status` prints a line for each project whose state
+is `pending`, `invalid` or `unreadable`. It also prints a `Last fetch:` line for
+each project that has a record. All of this needs a CLI released after v2.10.2.
+[How the bridge notices a change](../docs/extending/cli-bridge.md#how-the-bridge-notices-a-change)
+says when the bridge fetches and where it keeps the record.
 
 The command exits with status 1 when the file does not load, and 0 otherwise.
 `loupe bridge status` shows the same warnings for a running bridge.
@@ -2179,7 +2210,7 @@ loupe bridge check --project loupe --json
 - `app-prompt` and `missing` are for a kind that another project lists and this project does not. The kind is `app-prompt`, with `source` `app`, when the file has `appPrompts: true`. It is `missing`, with `source` `none`, when the file does not. CLI v2.10.2 and older report `missing` in both cases. Neither row has an `account`, a `harness` or commands.
 - An `app-prompt` kind runs only a request that carries a valid prompt, and it opens no interactive session. A `session` request can run its prompt as an unattended worker, so give the project a `session` entry. An app prompt runs on the account of `defaults.account`. Loupe refuses the claim when entries or experiment variants of the kind, in any project of the file, use only other accounts.
 - `commands[]`: one item for each `before`, `refresh`, `reset` and `run` command, with `field`, `argv`, `checked`, `resolved` and `exists`. `checked` is false for a command with a placeholder or a `~`. A path with a slash resolves in the project folder, and a bare name resolves on `PATH`.
-- `repository`: how `.loupe/bridge.yaml` compares with the confirmed copy, with `path`, `branch`, `confirmedBlob`, `pendingBlob` and `state` (`none`, `confirmed`, `pending`, `invalid` or `unreadable`). `invalid` and `unreadable` add `reason`.
+- `repository`: how `.loupe/bridge.yaml` compares with the confirmed copy, with `path`, `branch`, `confirmedBlob`, `pendingBlob` and `state` (`none`, `confirmed`, `pending`, `invalid` or `unreadable`). `invalid` and `unreadable` add `reason`. `lastFetchAt` is the time of the last good fetch, and is absent with no record.
 - `accounts[]`: each account that a kind uses, with `name`, `harness`, `configDir`, `configDirExists`, `mcpServers` and `mcpError`. `mcpServers` lists the names that the account config and the `.mcp.json` of the project declare. A server that a plugin brings is not listed.
 
 ## `loupe bridge entries confirm`
@@ -2201,11 +2232,15 @@ loupe bridge entries confirm --project loupe --yes
 | `--yes` | off | Confirm without the question |
 | `--rules` | `rules.yaml` in your config dir | The rule file that maps the projects |
 
-The command fetches the default branch of origin and reads the file on it. It
+The command fetches the default branch of origin and reads the file on it. After
+a good fetch, it sets `origin/HEAD` to that branch and records the fetch. It
 prints each entry, each change and a summary of the changed kinds, and asks
 `Run these entries for <slug>? [y/N]`. After a yes it stores the bytes that it
 showed, and asks a running bridge to reload. A failed fetch or a file that fails its check confirms
-nothing. With no terminal on stdin and no `--yes`, it confirms nothing. It exits
+nothing. It asks only when stdin and the output are terminals. With no terminal
+on stdin, or with the output in a file or a pipe, it confirms nothing unless you
+pass `--yes`. On macOS and Linux, it drops what you typed before the question.
+`loupe init` runs the same flow, but leaves `origin/HEAD` as it is. It exits
 with status 1 when it does not confirm a change, or when the bridge drops a copy
 that it stored. For a project folder with no git origin, it offers to remove the
 confirmed copy.
