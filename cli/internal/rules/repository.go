@@ -196,7 +196,7 @@ func (s *Set) checkRepository(slug string, text RepositoryText, declaredPools ma
 		for _, err := range []error{
 			checkRepositoryLevel(w, machine, account(w), account(machine), s.fileDefaults.Permissions),
 			checkRepositoryDefault(w, machine, s.accounts, s.fileDefaults),
-			checkRepositoryBare(w, machineWorker, machine.Permissions, account(machine), s.fileDefaults.Permissions),
+			checkRepositoryBare(w, machineWorker),
 		} {
 			if err != nil {
 				at := cmp.Or(lineOf(root, "work", kind, "permissions"), lineOf(root, "work", kind))
@@ -281,7 +281,8 @@ func checkRepositoryDefault(repo, machine WorkEntry, accounts map[string]Account
 	machineAccount := accounts[machineName]
 	interactive := repo.Action == ActionInteractive
 	mode := func(a Account) string { return modeOf(a, "", defaults.Permissions, "", interactive) }
-	if account.Harness == machineAccount.Harness && mode(account) == mode(machineAccount) {
+	// Two modes that neither file names are unknown, so they are never equal.
+	if account.Harness == machineAccount.Harness && mode(account) != "" && mode(account) == mode(machineAccount) {
 		return nil
 	}
 	// defaults.permissions gives both workers one level, on any harness. An
@@ -290,21 +291,19 @@ func checkRepositoryDefault(repo, machine WorkEntry, accounts map[string]Account
 		return nil
 	}
 
-	return fmt.Errorf("account %q can run this entry with a looser mode than account %q of rules.yaml; set permissions: %s, or drop account", name, machineName, PermissionsReadOnly)
+	return fmt.Errorf("account %q can run this entry with a looser mode than account %q of rules.yaml; set permissions: %s, drop account, or set a level on the entry of rules.yaml", name, machineName, PermissionsReadOnly)
 }
 
 // checkRepositoryBare refuses an interactive entry with no level that replaces
-// a limited worker. Such a session takes its mode from the folder settings.
-// repo has its inherited settings, so a level of the machine entry is in it.
-func checkRepositoryBare(repo WorkEntry, machineWorker bool, machineLevel string, machineAccount Account, fallback string) error {
+// a worker. Such a session takes its mode from the folder settings, and a flag
+// of the bridge can limit a worker that no file limits. repo has its inherited
+// settings, so a level of the machine entry is in it.
+func checkRepositoryBare(repo WorkEntry, machineWorker bool) error {
 	if repo.Action != ActionInteractive || repo.Permissions != "" || !machineWorker {
 		return nil
 	}
-	if machineLevel == "" && modeOf(machineAccount, "", fallback, "", false) == "" {
-		return nil
-	}
 
-	return fmt.Errorf("rules.yaml limits the worker of this kind, and an interactive session with no level takes its mode from the folder settings; set permissions: %s", PermissionsReadOnly)
+	return fmt.Errorf("rules.yaml runs a worker for this kind, and an interactive session with no level takes its mode from the folder settings; set permissions: %s, or set a level on the entry of rules.yaml", PermissionsReadOnly)
 }
 
 // launchFaults names each project whose repository lists an interactive entry,

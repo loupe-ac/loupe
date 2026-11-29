@@ -2382,12 +2382,10 @@ An entry that has a level, its own or an inherited one:
 An agent entry that ends with no level must pass each rule here:
 
 - A worker entry cannot replace an interactive entry that has no level. Set `permissions: read-only`, or keep `action: interactive`.
-- An interactive entry cannot replace a limited worker. A worker is limited when its account sets `permissionMode`, when `defaults.permissions` is set, or when its account is a `codex` account, which runs in a sandbox. With `appPrompts: true`, a kind that `rules.yaml` does not list runs a worker too. A level on the `rules.yaml` entry is inherited, so the interactive entry then has that level.
-- An entry on another account than the `rules.yaml` entry passes when both accounts have the same harness and give the same mode. A worker entry also passes when `defaults.permissions` is set and neither account sets `permissionMode`. Otherwise set `permissions: read-only`, or drop `account`. With no entry in `rules.yaml`, the comparison is with `defaults.account`.
+- An interactive entry cannot replace a worker. A session with no level takes its mode from the folder settings, and a flag of the bridge can limit any worker. With `appPrompts: true`, a kind that `rules.yaml` does not list runs a worker too. A level on the `rules.yaml` entry is inherited, so the interactive entry then has that level.
+- An entry on another account than the `rules.yaml` entry passes when both accounts have the same harness, and the files give both the same mode. A mode that no file names is unknown, so it never passes this way. A worker entry also passes when `defaults.permissions` is set and neither account sets `permissionMode`. Otherwise set `permissions: read-only`, drop `account`, or set a level on the entry of `rules.yaml`. With no entry in `rules.yaml`, the comparison is with `defaults.account`.
 
-These rules read no flag of `loupe bridge run`, so each load agrees. A worker
-that only `--permission-mode` limits counts as a worker with no limit here. Set
-`defaults.permissions` to make the limit part of the check.
+These rules read no flag of `loupe bridge run`, so each load agrees.
 
 A command entry has no level. It runs its command with your rights, so read each
 command before you confirm it.

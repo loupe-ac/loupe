@@ -13,9 +13,9 @@ import (
 	"github.com/loupe-ac/loupe/cli/internal/repoentries"
 )
 
-// A bare interactive session takes its mode from the folder settings, so it
-// must not replace a worker that the rule file limits.
-func TestABareInteractiveNeverReplacesALimitedWorker(t *testing.T) {
+// A bare interactive session takes its mode from the folder settings, and a
+// bridge flag can limit any worker, so it must not replace one.
+func TestABareInteractiveNeverReplacesAWorker(t *testing.T) {
 	const launch = "launch:\n  command: [term, '{script}']\n"
 	const talk = "work:\n  fix: {action: interactive, prompt: p}\n"
 	unlimited := func(rest string) string {
@@ -28,6 +28,8 @@ func TestABareInteractiveNeverReplacesALimitedWorker(t *testing.T) {
 		"by defaults.permissions":       launch + machineFile(t, "", sharedFix),
 		"by its account mode":           unlimited(sharedFix + "    account: strong\n"),
 		"by the codex sandbox":          codex,
+		"with no limit in a file":       unlimited(sharedFix),
+		"as an app prompt with none":    unlimited(prompts),
 		"by defaults, as an app prompt": launch + machineFile(t, "", prompts),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -37,9 +39,7 @@ func TestABareInteractiveNeverReplacesALimitedWorker(t *testing.T) {
 		})
 	}
 	for name, machine := range map[string]string{
-		"a worker with no limit":          unlimited(sharedFix),
 		"a kind that nothing else runs":   launch + machineFile(t, "", "work:\n  other: {prompt: x}\n"),
-		"an app prompt with no limit":     unlimited(prompts),
 		"a bare interactive of the rules": launch + machineFile(t, "", "work:\n  fix: {action: interactive, prompt: x}\n"),
 		"a command of the rules":          launch + machineFile(t, "", "work:\n  fix: {action: command, run: [make]}\n"),
 	} {
