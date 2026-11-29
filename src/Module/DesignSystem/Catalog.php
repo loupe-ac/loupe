@@ -287,7 +287,7 @@ readonly class Catalog
                 states: [],
                 enforced: true,
                 group: 'core',
-                summary: 'A dark block of code or a command, with a header bar and a copy button. Long lines scroll sideways and the right edge fades.',
+                summary: 'A dark block of code or a command, with a header bar and a copy button. Long lines scroll sideways and the right edge fades, unless the block wraps them.',
                 element: 'div',
                 export: 'CodeBlock',
                 viewport: '700x220',

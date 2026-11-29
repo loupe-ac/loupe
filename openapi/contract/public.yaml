@@ -6844,8 +6844,10 @@ components:
       properties:
         action:
           description: '`answer` responds to a question, `complete` marks a to-do done and `dismiss` declines an item that allows
-            it. A response is final. The other actions ask a bridge or the workflow. The action must fit the item now; `getInboxItem`
-            lists the actions that fit. The links `open` and `review` are not actions of the API.'
+            it. A response is final. The other actions ask a bridge or the workflow. `confirm-entries` confirms a waiting change
+            of the repository entries on one bridge; the API returns no diff, so read the change on the inbox page first. The
+            action must fit the item now; `getInboxItem` lists the actions that fit. The links `open` and `review` are not actions
+            of the API.'
           type: string
           enum:
           - answer
@@ -6857,6 +6859,7 @@ components:
           - start-session
           - run-command
           - add-entry
+          - confirm-entries
         note:
           description: The words of the owner for a response, and a short text that any other action keeps in Loupe.
           type: string

@@ -10317,7 +10317,7 @@
                 ],
                 "properties": {
                     "action": {
-                        "description": "`answer` responds to a question, `complete` marks a to-do done and `dismiss` declines an item that allows it. A response is final. The other actions ask a bridge or the workflow. The action must fit the item now; `getInboxItem` lists the actions that fit. The links `open` and `review` are not actions of the API.",
+                        "description": "`answer` responds to a question, `complete` marks a to-do done and `dismiss` declines an item that allows it. A response is final. The other actions ask a bridge or the workflow. `confirm-entries` confirms a waiting change of the repository entries on one bridge; the API returns no diff, so read the change on the inbox page first. The action must fit the item now; `getInboxItem` lists the actions that fit. The links `open` and `review` are not actions of the API.",
                         "type": "string",
                         "enum": [
                             "answer",
@@ -10328,7 +10328,8 @@
                             "send-agent",
                             "start-session",
                             "run-command",
-                            "add-entry"
+                            "add-entry",
+                            "confirm-entries"
                         ]
                     },
                     "note": {
@@ -15862,6 +15863,58 @@
                 },
                 "type": "object"
             },
+            "BridgeRepositoryEntryInput": {
+                "properties": {
+                    "projectId": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null
+                    },
+                    "state": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "enum": [
+                            "none",
+                            "confirmed",
+                            "pending",
+                            "invalid",
+                            "unreadable"
+                        ]
+                    },
+                    "branch": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "maxLength": 255
+                    },
+                    "confirmedBlob": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "maxLength": 64
+                    },
+                    "pendingBlob": {
+                        "title": "Empty on a pending row when the branch no longer holds the file.",
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "maxLength": 64
+                    },
+                    "diff": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "maxLength": 16384
+                    },
+                    "diffTruncated": {
+                        "title": "The diff does not show the whole change.",
+                        "type": "boolean",
+                        "default": false
+                    }
+                },
+                "type": "object"
+            },
             "RecordBridgeHeartbeatRequest": {
                 "properties": {
                     "projects": {
@@ -16055,6 +16108,16 @@
                         "nullable": true,
                         "default": null,
                         "maxItems": 20
+                    },
+                    "repositoryEntries": {
+                        "title": "The repository entry rows as the bridge row stores them, with the project id in canonical form. A NUL byte\nis replaced, because a text column of the database refuses it. Only a pending row keeps a diff. Null when the\nbridge sent no report.",
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BridgeRepositoryEntryInput"
+                        },
+                        "nullable": true,
+                        "default": null,
+                        "maxItems": 500
                     }
                 },
                 "type": "object"

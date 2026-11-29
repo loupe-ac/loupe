@@ -591,8 +591,11 @@ loupe bridge entries confirm --project loupe --yes
 ```
 
 A repository can commit [work entries](../extending/cli-bridge.md#work-entries-of-a-repository)
-in `.loupe/bridge.yaml`. The bridge runs only the copy that this command
-confirmed. The command needs the next release of the CLI after v2.10.2.
+in `.loupe/bridge.yaml`. The bridge runs only a copy that you confirmed, with
+this command, with [`loupe init`](#loupe-init), or from the
+[inbox of Loupe](../extending/cli-bridge.md#confirm-from-the-inbox). The inbox
+path needs `acceptEntries: true` in the rule file. The command and the inbox
+path need the next release of the CLI after v2.10.2.
 
 | Flag | Default | Purpose |
 |---|---|---|

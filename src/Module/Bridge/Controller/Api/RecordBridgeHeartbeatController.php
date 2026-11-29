@@ -106,6 +106,7 @@ final class RecordBridgeHeartbeatController extends AppController
             accountReadings: $payload->accountReadings(),
             skipped: $payload->skipped(),
             skills: $payload->skills(),
+            repositoryEntries: $payload->repositoryEntries(),
         ));
 
         return new JsonResponse([

@@ -44,6 +44,8 @@ final class BridgeExporterTest extends TestCase
         $repository = ['projectId' => $projectId, 'path' => '/work/main', 'remoteUrl' => 'git@github.com:acme/loupe.git'];
         $bridge->repositories = [$repository];
         $bridge->repositoriesReportedAt = new \DateTimeImmutable('2026-09-14T15:55:00+00:00');
+        $repositoryEntry = ['projectId' => $projectId, 'state' => 'pending', 'branch' => 'main', 'confirmedBlob' => 'c0c', 'pendingBlob' => 'b0b', 'diff' => 'implement (added)', 'diffTruncated' => false];
+        $bridge->repositoryEntries = [$repositoryEntry];
         $bridge->pauseRequested = true;
         $bridge->pauseRequestedAt = new \DateTimeImmutable('2026-09-14T15:30:00+00:00');
         $bridge->pauseRequestedBy = $owner;
@@ -81,6 +83,7 @@ final class BridgeExporterTest extends TestCase
             'worktreesReportedAt' => '2026-09-14T15:56:00+00:00',
             'repositories' => [$repository],
             'repositoriesReportedAt' => '2026-09-14T15:55:00+00:00',
+            'repositoryEntries' => [$repositoryEntry],
             'gitIdentities' => [$gitIdentity],
             'gitIdentitiesReportedAt' => '2026-09-14T15:54:00+00:00',
             'pauseRequested' => true,

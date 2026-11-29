@@ -10,6 +10,7 @@ use App\Module\Bridge\Event\BridgeAccountReadingsStored;
 use App\Module\Bridge\Event\BridgeAvailabilityChanged;
 use App\Module\Bridge\Event\BridgeNameChanged;
 use App\Module\Bridge\Event\BridgeReported;
+use App\Module\Bridge\Event\BridgeRepositoryEntriesChanged;
 use App\Module\Bridge\Repository\BridgeClaimRefusalRepository;
 use App\Module\Bridge\Repository\BridgeCommandRepository;
 use App\Module\Bridge\Repository\BridgeHostSampleRepository;
@@ -52,6 +53,7 @@ use Ubermuda\AuditBundle\AuditSubject;
  * under the same bridge id is a different row and stays as it is.
  *
  * @phpstan-import-type RepositoryRow from Bridge
+ * @phpstan-import-type RepositoryEntryRow from Bridge
  */
 final readonly class RecordBridgeHeartbeatHandler
 {
@@ -97,12 +99,13 @@ final readonly class RecordBridgeHeartbeatHandler
         $ownerId = (string) ($command->owner->id ?? throw new \LogicException('An authenticated user always has an id.'));
         $owned = $this->projects->findIdsOwnedBy($command->owner, $command->projects);
         $projects = array_values(array_filter($command->projects, static fn (string $id): bool => \in_array($id, $owned, true)));
+        $repositoryEntries = null === $command->repositoryEntries ? null : self::followedEntries($command->repositoryEntries, $projects);
         // A bridge keeps the flag value it read at connect, so it can still send samples after sampling went off.
         $samples = $this->hostSampling->enabled() ? $this->inWindow($command->hostSamples, static fn (BridgeHostSampleReport $sample): \DateTimeImmutable => $sample->sampledAt) : [];
 
         // Two first heartbeats of one bridge would otherwise both miss the read
         // and one would trip the primary key.
-        [$bridge, $created, $commands, $pauseChanged, $workRequests, $lostClaims, $blocked, $renamedIn, $poolsChanged, $followedBefore, $wasQuiet, $availabilityChanged, $usageChanged, $readingsStored] = $this->em->wrapInTransaction(function () use ($command, $ownerId, $projects, $samples): array {
+        [$bridge, $created, $commands, $pauseChanged, $workRequests, $lostClaims, $blocked, $renamedIn, $poolsChanged, $followedBefore, $wasQuiet, $availabilityChanged, $usageChanged, $readingsStored, $entryProjects] = $this->em->wrapInTransaction(function () use ($command, $ownerId, $projects, $repositoryEntries, $samples): array {
             $this->bridges->lockForWrite($ownerId, $command->bridgeId);
             // Before any row lock, so a no-taker expiry reads the bridges before this heartbeat or after its commit.
             $this->bridges->lockAvailabilityForWrite($ownerId);
@@ -117,6 +120,7 @@ final readonly class RecordBridgeHeartbeatHandler
             $kindsBefore = $bridge->workKinds ?? [];
             $versionChanged = null !== $bridge && $bridge->cliVersion !== $command->cliVersion;
             $repositoriesBefore = $bridge->repositories ?? [];
+            $entriesBefore = $bridge->repositoryEntries ?? [];
             if (null === $bridge) {
                 $bridge = new Bridge($command->owner, $command->bridgeId, $projects, $command->cliVersion, $now);
                 $bridge->hooks = $command->hooks ?? [];
@@ -169,6 +173,9 @@ final readonly class RecordBridgeHeartbeatHandler
             if (null !== $command->repositories) {
                 $bridge->repositories = $command->repositories;
                 $bridge->repositoriesReportedAt = $now;
+            }
+            if (null !== $repositoryEntries) {
+                $bridge->repositoryEntries = $repositoryEntries;
             }
             $pauseChanged = null !== $command->paused && $bridge->pausedReported !== $command->paused;
             if (null !== $command->paused) {
@@ -252,6 +259,7 @@ final readonly class RecordBridgeHeartbeatHandler
                 $availabilityChanged,
                 $usageChanged,
                 $readingsStored,
+                self::projectsWithOtherEntries($followed, $projects, $entriesBefore, $bridge->repositoryEntries ?? []),
             ];
         });
 
@@ -311,6 +319,11 @@ final readonly class RecordBridgeHeartbeatHandler
                 ['bridgeId' => (string) $bridge->id, 'projects' => \count($bridge->projects)],
                 new AuditSubject('bridge', (string) $bridge->id),
             );
+        }
+
+        // Last, so a listener that fails stops no other event. A sweep reconciles what a failure leaves.
+        if ([] !== $entryProjects) {
+            $this->events->dispatch(new BridgeRepositoryEntriesChanged($entryProjects));
         }
 
         // A listener of the availability change can expire a request that the list holds.
@@ -433,6 +446,62 @@ final readonly class RecordBridgeHeartbeatHandler
         sort($items);
 
         return $items;
+    }
+
+    /**
+     * The rows of the followed projects, which the owner holds, once per project. Another row could open an inbox
+     * item in a project of another account.
+     *
+     * @param list<RepositoryEntryRow> $rows
+     * @param list<string>             $projects
+     *
+     * @return list<RepositoryEntryRow>
+     */
+    private static function followedEntries(array $rows, array $projects): array
+    {
+        $followed = [];
+        foreach ($rows as $row) {
+            if (\in_array($row['projectId'], $projects, true)) {
+                $followed[$row['projectId']] ??= $row;
+            }
+        }
+
+        return array_values($followed);
+    }
+
+    /**
+     * The projects that the bridge started or stopped following, and those whose entry row differs.
+     *
+     * @param list<string>             $followedBefore
+     * @param list<string>             $followed
+     * @param list<RepositoryEntryRow> $before
+     * @param list<RepositoryEntryRow> $after
+     *
+     * @return list<string>
+     */
+    private static function projectsWithOtherEntries(array $followedBefore, array $followed, array $before, array $after): array
+    {
+        $before = array_column($before, null, 'projectId');
+        $after = array_column($after, null, 'projectId');
+        // Strict, because a loose comparison reads two blob ids such as 0e1 and 0e2 as equal numbers.
+        $other = array_filter(
+            array_keys($before + $after),
+            static fn (string $id): bool => self::keyed($before[$id] ?? []) !== self::keyed($after[$id] ?? []),
+        );
+
+        return array_values(array_unique([...array_diff($followedBefore, $followed), ...array_diff($followed, $followedBefore), ...$other]));
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     *
+     * @return array<string, mixed> by key, so the order of the keys counts for nothing
+     */
+    private static function keyed(array $row): array
+    {
+        ksort($row);
+
+        return $row;
     }
 
     /**

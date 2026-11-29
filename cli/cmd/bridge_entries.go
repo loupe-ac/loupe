@@ -40,7 +40,8 @@ func newBridgeEntriesConfirmCmd() *cobra.Command {
 		Use:   "confirm",
 		Short: "Show the work entries of a repository, and run them after a yes",
 		Long: "A repository can commit work entries in " + repoentries.FilePath + ". The bridge runs " +
-			"the copy that you confirmed with this command, and no other.\n\n" +
+			"only a copy that you confirmed: with this command, with `loupe init`, or with the " +
+			"Confirm button of Loupe on a bridge that sets acceptEntries.\n\n" +
 			"The command asks origin for its default branch, fetches that branch and reads the file " +
 			"on it. It prints each entry and each change against the confirmed copy, and then asks " +
 			"`Run these entries for <slug>?`. After a yes it stores the bytes that it showed, and " +
@@ -178,21 +179,9 @@ func (c *entriesConfirm) project(ctx context.Context, slug string) (result confi
 	record, readErr := repoentries.Read(c.configDir, slug)
 	hasCopy := !errors.Is(readErr, fs.ErrNotExist)
 
-	read, found, err := readOriginFile(ctx, c.dirs[slug], !c.keepOriginHead)
-	// A file that fails a check below still came with a good fetch.
-	if !read.fetchedAt.IsZero() {
-		fetched := fetchRecord{Dir: c.dirs[slug], OriginURL: read.origin, Branch: read.branch, FetchedAt: read.fetchedAt, AskedAt: read.askedAt}
-		if werr := writeLastFetch(c.configDir, slug, fetched); werr != nil {
-			if c.keepOriginHead {
-				return entriesFailed, "", fmt.Errorf("could not record the fetch of %s: %w", c.dirs[slug], werr)
-			}
-			// An old record would override the branch that confirm read.
-			removeFetchRecord(c.configDir, slug)
-			fmt.Fprintln(c.out, escapedLine(fmt.Sprintf("Warning: the time of the fetch of %s is not recorded: %v", slug, werr)))
-		}
-	}
+	read, found, err := c.fetch(ctx, slug)
 	if err != nil {
-		if read.fetchedAt.IsZero() {
+		if read.fetchedAt.IsZero() && !errors.Is(err, errFetchNotRecorded) {
 			return entriesFetchFailed, "", err
 		}
 
@@ -213,13 +202,21 @@ func (c *entriesConfirm) project(ctx context.Context, slug string) (result confi
 		return entriesNothing, "origin/" + read.branch + " holds no " + repoentries.FilePath, nil
 	}
 
-	if err := c.check(slug, read); err != nil {
+	dropped, err := c.check(slug, read)
+	if err != nil {
 		return entriesFailed, "", err
 	}
-	if hasCopy && readErr == nil && record.BlobID == read.blob && record.OriginURL == read.origin && record.Branch == read.branch {
+	for _, other := range slices.Sorted(maps.Keys(dropped)) {
+		fmt.Fprintln(c.out, escapedLine(fmt.Sprintf("Warning: with these entries, the bridge drops the repository entries of project %s: %s", other, dropped[other])))
+	}
+	if readErr == nil && read.stored(record) {
 		return entriesUnchanged, fmt.Sprintf("the %s of origin/%s", repoentries.FilePath, read.branch), nil
 	}
-	if err := c.show(slug, read, record, hasCopy, readErr); err != nil {
+	diff, err := entriesDiff(slug, read, record, hasCopy, readErr)
+	if err != nil {
+		return entriesFailed, "", err
+	}
+	if _, err := io.WriteString(c.out, diff); err != nil {
 		return entriesFailed, "", err
 	}
 	if !c.yes {
@@ -235,22 +232,68 @@ func (c *entriesConfirm) project(ctx context.Context, slug string) (result confi
 		}
 	}
 
-	if read.blob == "" {
-		if err := repoentries.Remove(c.configDir, slug); err != nil {
-			return entriesFailed, "", err
-		}
-
-		return entriesRemoved, "", nil
-	}
-	err = repoentries.Write(c.configDir, slug, repoentries.Record{
-		Text: string(read.text), BlobID: read.blob, OriginURL: read.origin, Branch: read.branch,
-		ConfirmedAt: time.Now().UTC(), Via: c.via,
-	})
-	if err != nil {
+	if err := c.store(slug, read); err != nil {
 		return entriesFailed, "", err
+	}
+	if read.blob == "" {
+		return entriesRemoved, "", nil
 	}
 
 	return entriesStored, "", nil
+}
+
+// errFetchNotRecorded marks a good fetch that left no record, which a run with
+// keepOriginHead needs.
+var errFetchNotRecorded = errors.New("could not record the fetch")
+
+// fetch reads the repository file of a project on origin, and records a good
+// fetch.
+func (c *entriesConfirm) fetch(ctx context.Context, slug string) (originFile, bool, error) {
+	dir := c.dirs[slug]
+	var last func(string) string
+	if c.via == repoentries.ViaInbox {
+		// The owner saw the branch of the heartbeat, which reads the record
+		// first. So it stands in when origin names no default branch.
+		last = func(origin string) string {
+			r, _ := readFetchRecord(c.configDir, slug, dir, origin)
+
+			return r.Branch
+		}
+	}
+	read, found, err := readOriginFile(ctx, dir, !c.keepOriginHead, last)
+	// A file that fails a check below still came with a good fetch.
+	if read.fetchedAt.IsZero() {
+		return read, found, err
+	}
+	fetched := fetchRecord{Dir: dir, OriginURL: read.origin, Branch: read.branch, FetchedAt: read.fetchedAt, AskedAt: read.askedAt}
+	if werr := writeLastFetch(c.configDir, slug, fetched); werr != nil {
+		if c.keepOriginHead {
+			return read, found, fmt.Errorf("%w of %s: %w", errFetchNotRecorded, dir, werr)
+		}
+		// An old record would override the branch that confirm read.
+		removeFetchRecord(c.configDir, slug)
+		fmt.Fprintln(c.out, escapedLine(fmt.Sprintf("Warning: the time of the fetch of %s is not recorded: %v", slug, werr)))
+	}
+
+	return read, found, err
+}
+
+// store writes the confirmed copy of read, or removes the copy when the branch
+// holds no file.
+func (c *entriesConfirm) store(slug string, read originFile) error {
+	if read.blob == "" {
+		return repoentries.Remove(c.configDir, slug)
+	}
+
+	return repoentries.Write(c.configDir, slug, c.record(read))
+}
+
+// record is the copy that a confirmation of read stores.
+func (c *entriesConfirm) record(read originFile) repoentries.Record {
+	return repoentries.Record{
+		Text: string(read.text), BlobID: read.blob, OriginURL: read.origin, Branch: read.branch,
+		ConfirmedAt: time.Now().UTC(), Via: c.via,
+	}
 }
 
 // originFile is the repository file on the default branch of origin. blob and
@@ -265,15 +308,21 @@ type originFile struct {
 	fetchedAt, askedAt time.Time
 }
 
+// stored reports whether record is the confirmed copy of f.
+func (f originFile) stored(record repoentries.Record) bool {
+	return record.BlobID == f.blob && record.OriginURL == f.origin && record.Branch == f.branch
+}
+
 // readOriginFile fetches the default branch of origin and reads the repository
 // file on it. It resolves the blob once and reads the text by that id, so a ref
 // that moves afterwards changes nothing. found is false for a folder with no
 // git or no origin. With setHead, it records the fetched branch as the default
-// one of origin, because the owner asked for it.
-func readOriginFile(ctx context.Context, dir string, setHead bool) (read originFile, found bool, err error) {
+// one of origin, because the owner asked for it. last is as in
+// fetchOriginDefault.
+func readOriginFile(ctx context.Context, dir string, setHead bool, last func(origin string) string) (read originFile, found bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	fetched, found, err := fetchOriginDefault(ctx, dir, nil)
+	fetched, found, err := fetchOriginDefault(ctx, dir, last)
 	read.origin, read.branch, read.askedAt = fetched.origin, fetched.branch, fetched.asked
 	if err != nil || !found {
 		return read, found, err
@@ -288,23 +337,30 @@ func readOriginFile(ctx context.Context, dir string, setHead bool) (read originF
 	if err != nil || file.id == "" {
 		return read, true, err
 	}
-	if file.kind != "blob" || file.mode != "100644" && file.mode != "100755" {
-		return read, true, fmt.Errorf("%s on origin/%s is not a regular file", repoentries.FilePath, read.branch)
-	}
-	// The size comes first, because anybody who can commit writes the file.
-	out, err := readGit(ctx, dir, nil, "cat-file", "-s", file.id)
-	if err != nil {
-		return read, true, err
-	}
-	if size, err := strconv.Atoi(strings.TrimSpace(string(out))); err != nil || size > repoentries.MaxFileSize {
-		return read, true, fmt.Errorf("%s on origin/%s is larger than %d bytes", repoentries.FilePath, read.branch, repoentries.MaxFileSize)
-	}
-	if read.text, err = readGit(ctx, dir, nil, "cat-file", "blob", file.id); err != nil {
+	if read.text, err = repositoryText(ctx, dir, read.branch, file, nil); err != nil {
 		return read, true, err
 	}
 	read.blob = file.id
 
 	return read, true, nil
+}
+
+// repositoryText reads the blob of the repository file by its id, when it is a
+// regular file of a size that the bridge takes. env goes to git.
+func repositoryText(ctx context.Context, dir, branch string, file treeEntry, env []string) ([]byte, error) {
+	if file.kind != "blob" || file.mode != "100644" && file.mode != "100755" {
+		return nil, fmt.Errorf("%s on origin/%s is not a regular file", repoentries.FilePath, branch)
+	}
+	// The size comes first, because anybody who can commit writes the file.
+	out, err := readGit(ctx, dir, env, "cat-file", "-s", file.id)
+	if err != nil {
+		return nil, err
+	}
+	if size, err := strconv.Atoi(strings.TrimSpace(string(out))); err != nil || size > repoentries.MaxFileSize {
+		return nil, fmt.Errorf("%s on origin/%s is larger than %d bytes", repoentries.FilePath, branch, repoentries.MaxFileSize)
+	}
+
+	return readGit(ctx, dir, env, "cat-file", "blob", file.id)
 }
 
 // originDefaultBranch asks origin for its default branch, because the one git
@@ -341,16 +397,16 @@ func originDefaultBranch(ctx context.Context, dir, last string) (branch string, 
 }
 
 // check loads the rule file with the new text of one project, as the bridge
-// would, and fails when the entries of that project fail. It warns about
-// another project whose entries the bridge would then drop.
-func (c *entriesConfirm) check(slug string, read originFile) error {
+// would, and fails when the entries of that project fail. dropped maps each
+// other project whose entries the bridge would then drop to the reason.
+func (c *entriesConfirm) check(slug string, read originFile) (dropped map[string]string, err error) {
 	data, err := os.ReadFile(c.rulesPath)
 	if err != nil {
-		return fmt.Errorf("read rule file: %w", err)
+		return nil, fmt.Errorf("read rule file: %w", err)
 	}
 	stored, err := rules.ConfirmedEntries(data)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// A file that does not load now gives no set to compare with.
 	before, _ := rules.ParseWith(data, rules.Defaults{}, stored)
@@ -368,25 +424,22 @@ func (c *entriesConfirm) check(slug string, read originFile) error {
 		// A removal cannot break a rule file that already fails to load, such as
 		// one that maps a folder that is gone.
 		if read.blob == "" && before == nil {
-			return nil
+			return nil, nil
 		}
 
-		return fmt.Errorf("nothing is confirmed, because the rule file %s does not load with these entries: %w", c.rulesPath, err)
+		return nil, fmt.Errorf("nothing is confirmed, because the rule file %s does not load with these entries: %w", c.rulesPath, err)
 	}
 	if problem := after.RepositoryProblems()[slug]; problem != "" {
-		return fmt.Errorf("nothing is confirmed, because the entries on origin/%s fail their check: %s", read.branch, problem)
-	}
-	dropped := rules.NewlyDropped(before, after)
-	for _, other := range slices.Sorted(maps.Keys(dropped)) {
-		fmt.Fprintln(c.out, escapedLine(fmt.Sprintf("Warning: with these entries, the bridge drops the repository entries of project %s: %s", other, dropped[other])))
+		return nil, fmt.Errorf("nothing is confirmed, because the entries on origin/%s fail their check: %s", read.branch, problem)
 	}
 
-	return nil
+	return rules.NewlyDropped(before, after), nil
 }
 
-// show prints each entry of the new file, and its changes against the
-// confirmed copy.
-func (c *entriesConfirm) show(slug string, read originFile, record repoentries.Record, hasCopy bool, readErr error) error {
+// entriesDiff gives each entry of the new file, and its changes against the
+// confirmed copy, as the owner reads them before a yes. It escapes each rune
+// that a person cannot see.
+func entriesDiff(slug string, read originFile, record repoentries.Record, hasCopy bool, readErr error) (string, error) {
 	var b strings.Builder
 	var entries map[string]string
 	if read.lost != "" {
@@ -397,7 +450,7 @@ func (c *entriesConfirm) show(slug string, read originFile, record repoentries.R
 		fmt.Fprintf(&b, "%s: %s on origin/%s of %s, blob %s\n", slug, repoentries.FilePath, read.branch, read.origin, read.blob)
 		var err error
 		if entries, err = rules.RenderRepositoryEntries(read.text); err != nil {
-			return err
+			return "", err
 		}
 	}
 	var confirmed map[string]string
@@ -430,8 +483,11 @@ func (c *entriesConfirm) show(slug string, read originFile, record repoentries.R
 		case now != then:
 			change = "changed"
 		}
-		changes[change] = append(changes[change], kind)
-		fmt.Fprintf(&b, "\n%s (%s)\n", kind, change)
+		// A key of the file can hold a newline, which would start a line that
+		// reads as part of an entry.
+		name := strings.ReplaceAll(kind, "\n", `\n`)
+		changes[change] = append(changes[change], name)
+		fmt.Fprintf(&b, "\n%s (%s)\n", name, change)
 		for _, line := range diffLines(entryLines(then), entryLines(now)) {
 			fmt.Fprintln(&b, line)
 		}
@@ -447,9 +503,8 @@ func (c *entriesConfirm) show(slug string, read originFile, record repoentries.R
 	} else {
 		fmt.Fprintln(&b)
 	}
-	_, err := io.WriteString(c.out, printable(b.String()))
 
-	return err
+	return printable(b.String()), nil
 }
 
 func entryLines(text string) []string {

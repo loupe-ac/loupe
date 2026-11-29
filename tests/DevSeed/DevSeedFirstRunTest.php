@@ -29,6 +29,8 @@ use App\Module\Board\Service\StoredCardMarkers;
 use App\Module\Board\View\CardValueView;
 use App\Module\Bridge\Entity\ExperimentDefinition;
 use App\Module\Bridge\Service\Dev\DevBridgeSeeder;
+use App\Module\Inbox\Command\ReconcileRepositoryEntryChangesCommand;
+use App\Module\Inbox\Command\ReconcileRepositoryEntryChangesHandler;
 use App\Module\Inbox\Entity\InboxAskOrigin;
 use App\Module\Inbox\Entity\InboxCloseCause;
 use App\Module\Inbox\Entity\InboxCloser;
@@ -41,6 +43,7 @@ use App\Module\Inbox\Repository\InboxBridgeOutageRepository;
 use App\Module\Inbox\Service\Dev\DevAgentRunSeeder;
 use App\Module\Inbox\Service\Dev\DevExperimentSeeder;
 use App\Module\Inbox\Service\MarkdownLiteral;
+use App\Module\Inbox\Service\RepositoryEntryConfirms;
 use App\Module\Insights\Repository\InsightsSavedGraphRepository;
 use App\Module\Insights\Service\Dev\DevEdgeProjectSeeder;
 use App\Module\Insights\Service\SavedGraphCap;
@@ -155,6 +158,32 @@ final class DevSeedFirstRunTest extends DevSeedTestCase
 
         self::assertGreaterThan(0, $quiet(DevProjectSeeder::devProjectId()));
         self::assertSame(0, $quiet(DevProjectSeeder::keysProjectId()));
+    }
+
+    /** The three states of Confirm, which stay as seeded through the sweep that reconciles from the seeded bridge rows. */
+    public function test_the_waiting_repository_entry_changes_show_each_state_of_confirm_and_survive_the_sweep(): void
+    {
+        $this->seed(self::DAY);
+        $this->seed(self::DAY);
+        $reasons = function (): array {
+            $actions = self::getContainer()->get(RepositoryEntryConfirms::class);
+            self::assertInstanceOf(RepositoryEntryConfirms::class, $actions);
+            $items = array_map(fn (string $slug): InboxItem => $this->em()->find(InboxItem::class, DevSeedId::of('inbox/item/'.$slug)) ?? throw new \LogicException($slug), ['entries-confirm', 'entries-manual', 'entries-cut']);
+            $byItem = $actions->disabledReasons($items);
+
+            return array_map(static fn (InboxItem $item): array => [$item->state, $item->updatedAt->format(\DATE_ATOM), $item->title, $item->body, $byItem[(string) $item->id]], $items);
+        };
+        $before = $reasons();
+        self::assertSame([null, RepositoryEntryConfirms::UNSUPPORTED, RepositoryEntryConfirms::TRUNCATED], array_column($before, 4));
+
+        $sweep = self::getContainer()->get(ReconcileRepositoryEntryChangesHandler::class);
+        self::assertInstanceOf(ReconcileRepositoryEntryChangesHandler::class, $sweep);
+        $sweep(new ReconcileRepositoryEntryChangesCommand());
+        $this->em()->clear();
+
+        self::assertSame($before, $reasons());
+        self::assertSame(3, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM inbox_repository_entry_changes WHERE ended_at IS NULL'));
+        self::assertSame(3, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM inbox_repository_entry_changes'));
     }
 
     public function test_the_showcase_exists_with_fixed_ids_and_its_requests_do_not_need_the_inbox_flag(): void

@@ -2317,7 +2317,7 @@ differ.
 
 A repository can commit its own work entries in `.loupe/bridge.yaml`, at its
 root. The bridge runs them for the project whose folder holds that repository.
-It runs only the copy that you confirmed on this machine. This needs the next
+It runs only a copy that you confirmed for this machine. This needs the next
 release of the CLI after v2.10.2.
 
 ```yaml
@@ -2411,13 +2411,81 @@ command runs, and such a script can change with no new confirmation.
 
 `loupe init` runs the same flow for the project of the repository, in its
 entries step. [`loupe init`](../reference/cli.md#loupe-init) describes that
-step. A running bridge never confirms a change and asks you nothing. Run one of
-the two commands after a change of the file reaches the default branch.
+step. A running bridge asks you nothing, and never confirms a change on its own.
+After a change of the file reaches the default branch, run one of the two
+commands, or [confirm from the inbox](#confirm-from-the-inbox).
 
 When `loupe init` starts its blocker agent, the agent can propose a first
 `.loupe/bridge.yaml` for a repository that holds setup or teardown scripts. The
 file goes in the `loupe/init` pull request. After the merge, you still confirm
 it. This needs the `loupe-lifecycle` plugin 0.4.27 or later.
+
+### Confirm from the inbox
+
+A bridge can also take your confirmation from Loupe. It needs
+[`acceptEntries: true`](#accept-entries-from-loupe) in `rules.yaml`, the key
+that also lets Loupe add a command entry. This needs the next release of the CLI
+after v2.10.2, and a Loupe server that sends the request.
+
+Each [heartbeat](../reference/bridge-heartbeat.md) sends the key
+`repositoryEntries`, with one row for each followed project. A row holds the
+[state](#the-state-of-a-repository-file), the branch and the two blob ids. A
+project with a change that waits reads `pending`, also behind a confirmed copy
+that fails its check. The bridge sends this key with and without
+`acceptEntries`. The capability `confirm-entries` goes out only with it.
+
+Only a `pending` row holds a diff. It is the text that
+`loupe bridge entries confirm` prints before its question, with the same
+escapes. So Loupe receives the text of your entries and of the confirmed copy,
+and the origin URL without its user and password.
+
+The row marks its diff as cut in these cases. Confirm such a change in the
+terminal.
+
+- The diff is longer than 16 KiB. The bridge cuts it after a whole line when it can.
+- The diffs of all projects take more than 512 KiB of the heartbeat. Each later one that does not fit is replaced by the command to run.
+- The change cannot be shown. The file does not parse, is not a regular file or is too large. The diff then holds the reason.
+
+The heartbeat reads local git alone, within 5 seconds for all projects. A
+project that git cannot read in that time reads `unreadable`. A partial clone
+lacks the blob of a new file, so the bridge fetches that blob after it notices
+the change.
+
+For a confirmation, Loupe sends a work request with the capability
+`confirm-entries` to one bridge. The `prompt` field holds the id of the blob
+that you saw, and is empty when you confirm the removal of the file. Loupe sends
+no file text. The bridge starts no agent and takes no worker slot. It does this:
+
+1. It checks that `acceptEntries` is on.
+2. It fetches the default branch of origin, as it does to [notice a change](#how-the-bridge-notices-a-change). It never changes `origin/HEAD`, and `ssh` cannot ask you anything.
+3. It compares the blob on that branch with the blob of the request. It never gives the id of the request to git.
+4. It waits for a reload that already runs. It then checks again that `acceptEntries` is on, in the running rules and in `rules.yaml`, and that the project still has the same folder. It also checks that the fetched ref still holds the blob.
+5. It checks the file as `loupe bridge entries confirm` does.
+6. It stores the copy, with `inbox` as the path of the confirmation, or removes it. It then reloads, and settles the request as `done`. A request for a blob that is already confirmed reloads and is done.
+
+The bridge refuses a request with one of these reason codes:
+
+| Reason | Meaning |
+|---|---|
+| `not-accepted` | `acceptEntries` is off |
+| `unknown-project` | The rule file maps no folder for the project, or the folder changed during the request |
+| `fetch-failed` | The fetch failed, or the folder has no git origin. In the second case only the terminal can remove the copy |
+| `blob-changed` | The default branch no longer holds the file that you saw |
+| `check-failed` | The file fails its check, or its entries are too long to print. Also when it makes the bridge drop the copy of another project, which the terminal only warns about |
+| `write-failed` | The bridge could not read or write the copy or the record of the fetch. Also when another confirmation, such as one in the terminal, changed the copy during the request. The bridge then keeps that copy |
+| `reload-failed` | The reload failed |
+
+After a failed reload, the bridge puts the old copy back, byte for byte, also
+when that copy could not be read as a copy. With no old copy, it removes the new
+one. It does the same when the reload succeeds and drops the new copy, and then
+reloads again. That request gets `check-failed`. When another writer changed the
+copy meanwhile, the bridge keeps it. A refusal logs `work_request_refused` with
+the reason and the error. A confirmation logs `entries_confirmed` with the blob.
+
+A compromised server can send this request without your click. It can confirm
+only the file that the default branch of origin holds, so it also needs a push
+to that branch. Leave `acceptEntries` off to keep each confirmation in your
+terminal.
 
 ### How the bridge notices a change
 
@@ -2875,10 +2943,18 @@ contain secrets that the command prints.
 to the file, after the owner confirms. The bridge then reports the capability
 `add-entry`. The key is off when it is absent.
 
+The same key lets Loupe confirm a change to the
+[work entries of a repository](#confirm-from-the-inbox). The bridge then also
+reports the capability `confirm-entries`, which needs the next release of the
+CLI after v2.10.2. A bridge that already has the key reports it after that
+update.
+
 You must set the key by hand. The bridge never sets it.
 
 A compromised server could then add and run any command entry. It could run any
-program as the bridge user. Turn the key on only when you accept that risk.
+program as the bridge user. It could also confirm a file that somebody pushed to
+the default branch of a repository. Turn the key on only when you accept that
+risk.
 
 When the owner chooses **Add to rules.yaml**, the server sends the bridge a work
 request with the capability `add-entry`. The `prompt` field holds the entry

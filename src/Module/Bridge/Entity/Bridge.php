@@ -32,6 +32,7 @@ use Symfony\Component\Uid\Uuid;
  * @phpstan-type ProjectCommandEntryRow array{name: string, description: ?string, params: list<CommandParamRow>, run: list<string>, timeout: string}
  * @phpstan-type WorktreeRow array{projectId: string, branch: string, path: string}
  * @phpstan-type RepositoryRow array{projectId: string, path: string, remoteUrl: string}
+ * @phpstan-type RepositoryEntryRow array{projectId: string, state: string, branch: string, confirmedBlob: string, pendingBlob: string, diff: string, diffTruncated: bool}
  * @phpstan-type GitIdentityRow array{projectId: string, mode: 'agent_account'|'app_token'|'machine', commitName: string, pushLogin: string, githubUserId: ?int}
  */
 #[ORM\Entity(repositoryClass: BridgeRepository::class)]
@@ -93,6 +94,9 @@ class Bridge
 
     /** The capability of a bridge that adds a proposed command entry to its rule file. */
     public const string CAPABILITY_ADD_ENTRY = 'add-entry';
+
+    /** The capability of a bridge that confirms a waiting change of the repository entries of a project. */
+    public const string CAPABILITY_CONFIRM_ENTRIES = 'confirm-entries';
 
     /** The prefix of the capability a request names for a subject that is no card. */
     public const string SUBJECT_CAPABILITY_PREFIX = 'subject-';
@@ -185,6 +189,15 @@ class Bridge
     /** The server clock at the heartbeat that carried the repository rows. */
     #[ORM\Column(name: 'repositories_reported_at', nullable: true)]
     public ?\DateTimeImmutable $repositoriesReportedAt = null;
+
+    /**
+     * The state of the repository file of each followed project, as the last heartbeat reported it. Null until a
+     * bridge sends a report. A diff holds text of one repository, so no list that a project reads returns these rows.
+     *
+     * @var list<RepositoryEntryRow>|null
+     */
+    #[ORM\Column(name: 'repository_entries', type: Types::JSON, nullable: true)]
+    public ?array $repositoryEntries = null;
 
     /**
      * The git identity of each followed project on the machine, as the last heartbeat reported it. Null until a bridge sends a report.
@@ -359,6 +372,17 @@ class Bridge
     public function acceptsEntries(): bool
     {
         return \in_array(self::CAPABILITY_ADD_ENTRY, $this->capabilities ?? [], true);
+    }
+
+    /** @return RepositoryEntryRow|null */
+    public function repositoryEntryFor(string $projectId): ?array
+    {
+        return array_find($this->repositoryEntries ?? [], static fn (array $row): bool => $row['projectId'] === $projectId);
+    }
+
+    public function takesEntryConfirms(): bool
+    {
+        return $this->takesWorkRequests() && \in_array(self::CAPABILITY_CONFIRM_ENTRIES, $this->capabilities ?? [], true);
     }
 
     public function takesRunCommands(): bool

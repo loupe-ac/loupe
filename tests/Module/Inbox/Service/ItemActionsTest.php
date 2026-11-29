@@ -43,6 +43,7 @@ use App\Module\Inbox\Service\CardWaitText;
 use App\Module\Inbox\Service\InboxReviewLookup;
 use App\Module\Inbox\Service\InboxWatchLookup;
 use App\Module\Inbox\Service\ItemActions;
+use App\Module\Inbox\Service\RepositoryEntryConfirms;
 use App\Module\Inbox\Service\RunCommandResolver;
 use App\Module\Inbox\Service\RunCommandRuns;
 use App\Module\Inbox\Service\SessionBridges;
@@ -982,6 +983,9 @@ final class ItemActionsTest extends KernelTestCase
         $sessionPrompts = self::getContainer()->get(SessionPromptWriter::class);
         self::assertInstanceOf(SessionPromptWriter::class, $sessionPrompts);
 
+        $entryConfirms = self::getContainer()->get(RepositoryEntryConfirms::class);
+        self::assertInstanceOf(RepositoryEntryConfirms::class, $entryConfirms);
+
         return new ItemActions(
             new InboxWatchLookup($watches),
             $runs,
@@ -997,6 +1001,7 @@ final class ItemActionsTest extends KernelTestCase
             $holds,
             $reviewLookup,
             $sessionPrompts,
+            $entryConfirms,
         );
     }
 

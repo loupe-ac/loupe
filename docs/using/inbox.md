@@ -759,7 +759,9 @@ then run `loupe bridge reload`. The Run button turns on by itself.
 
 An added entry runs any command with the rights of the bridge user, after you
 confirm each run. Turn on `acceptEntries` only for a bridge that you trust with
-that. See [the bridge guide](../extending/cli-bridge.md) for the key.
+that. The same key also lets you
+[confirm repository entries](#a-change-to-the-repository-entries) from the
+inbox. See [the bridge guide](../extending/cli-bridge.md) for the key.
 
 ### Notices
 
@@ -870,6 +872,50 @@ project can press [Try now](board.md#try-now) before the reset.
 Loupe once opened a notice while a bridge rule raced the sync of the project.
 Bridge rules are gone, so Loupe closed each such notice as **cancelled**, and
 opens no new one.
+
+#### A change to the repository entries
+
+A repository can hold its own bridge work entries in `.loupe/bridge.yaml`. See
+[Work entries of a repository](../extending/cli-bridge.md#work-entries-of-a-repository).
+A bridge runs only the copy that you confirmed. When the default branch holds
+another version, Loupe opens the notice **A change to .loupe/bridge.yaml waits
+on** the name of the bridge. Each bridge gets its own notice.
+
+The notice shows the name of the bridge, the branch, the diff and the command
+`loupe bridge entries confirm --project <slug>`. The diff is text from your
+repository, so Loupe shows it as it is. Read all of it before you confirm it,
+because the bridge then runs those commands with the rights of its user.
+
+Select **Confirm** to send the confirmation to that bridge. The request names
+only the version that the notice shows. Loupe sends no file text. The bridge
+fetches the branch again, and confirms only that version. The status line shows
+"Queued", and Cancel withdraws the request while no bridge has taken it. It
+then shows "Confirmed on the bridge", or "Refused" and a reason code.
+[The bridge guide](../extending/cli-bridge.md#confirm-from-the-inbox) explains
+each code. After a refusal, an expired request or a cancel, you can try again.
+
+**Confirm** stays visible but off in these cases, and the notice says why:
+
+- The bridge does not set `acceptEntries: true`, or its CLI is too old. Run the command on the machine of the bridge.
+- Loupe does not hold the whole diff. Run the command on the machine of the bridge.
+- The bridge no longer follows the project.
+- A confirmation of the notice is queued, or the bridge works on it.
+
+The bridge can report the same version in another way, for example with another
+confirmed copy or another diff. The notice then changes in place. When it
+changed after you opened the page, Loupe refuses **Confirm** and asks you to
+read the change again. The page then shows the new text.
+
+You confirm on this page, or through the [API](../reference/api/index.md) with a
+key of yours. The `inbox_action_run` tool refuses this action, so an agent in a
+chat cannot confirm for you.
+
+A newer version closes the notice and opens another. The notice also closes
+when the change no longer waits, such as after a confirmation in the terminal,
+or when the bridge no longer follows the project. A dismissed notice stays
+closed for its version. A bridge that cannot read the state keeps the notice as
+it is. After you turn the inbox on, a change that already waits gets its notice
+within five minutes.
 
 ### Items from the API
 

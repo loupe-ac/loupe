@@ -16,6 +16,7 @@ enum InboxActionKind: string
     case RunCommand = 'run-command';
     case Dismiss = 'dismiss';
     case AddEntry = 'add-entry';
+    case ConfirmEntries = 'confirm-entries';
     case OpenPullRequest = 'open-pull-request';
     case ApprovePullRequest = 'approve-pull-request';
     case HoldCard = 'hold-card';
@@ -25,12 +26,13 @@ enum InboxActionKind: string
 
     /**
      * A worker can suggest the kind. Add entry is the owner's own step after a run-command suggestion, so no suggestion names it.
+     * Confirm entries needs the owner to read a diff that the repository wrote, so only the notice of that diff offers it.
      * Open the pull request, approve it and hold the card answer a work-limit pause, which names the rule and its pull request.
      * Answer, complete and submit review are the owner's own words, so no agent suggests them.
      */
     public function isSuggestable(): bool
     {
-        return !\in_array($this, [self::AddEntry, self::OpenPullRequest, self::ApprovePullRequest, self::HoldCard, self::Answer, self::Complete, self::SubmitReview], true);
+        return !\in_array($this, [self::AddEntry, self::ConfirmEntries, self::OpenPullRequest, self::ApprovePullRequest, self::HoldCard, self::Answer, self::Complete, self::SubmitReview], true);
     }
 
     /** Whether the kind closes the item with the response of the owner. */

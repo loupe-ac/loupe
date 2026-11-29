@@ -68,11 +68,13 @@ use App\Module\Inbox\Entity\InboxReviewVerdict;
 use App\Module\Inbox\Repository\InboxActionRepository;
 use App\Module\Inbox\Repository\InboxAskRepository;
 use App\Module\Inbox\Repository\InboxCardWatchRepository;
+use App\Module\Inbox\Repository\InboxRepositoryEntryChangeRepository;
 use App\Module\Inbox\Service\AskingBridge;
 use App\Module\Inbox\Service\CardWaitText;
 use App\Module\Inbox\Service\InboxReviewLookup;
 use App\Module\Inbox\Service\InboxWatchLookup;
 use App\Module\Inbox\Service\ItemActions;
+use App\Module\Inbox\Service\RepositoryEntryConfirms;
 use App\Module\Inbox\Service\RunCommandResolver;
 use App\Module\Inbox\Service\RunCommandRuns;
 use App\Module\Inbox\Service\SessionBridges;
@@ -1781,6 +1783,7 @@ final class RunInboxActionHandlerTest extends KernelTestCase
             $this->service(SubmitInboxPullRequestReviewHandler::class),
             $this->service(InboxReviewLookup::class),
             $this->service(CurrentApiKeyActor::class),
+            $this->service(InboxRepositoryEntryChangeRepository::class),
         );
     }
 
@@ -1801,6 +1804,7 @@ final class RunInboxActionHandlerTest extends KernelTestCase
             $this->service(CardHoldRepository::class),
             $this->service(InboxReviewLookup::class),
             $this->service(SessionPromptWriter::class),
+            $this->service(RepositoryEntryConfirms::class),
         );
     }
 

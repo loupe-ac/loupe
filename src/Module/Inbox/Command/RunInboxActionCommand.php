@@ -27,6 +27,8 @@ final readonly class RunInboxActionCommand
         public ?array $params = null,
         /** The digest of the run list the owner read in the confirm dialog. */
         public ?string $runDigest = null,
+        /** The digest of the change of the repository entries that the owner read, for a confirm-entries action. */
+        public ?string $entriesDigest = null,
         /** The prompt the owner confirmed for a start-session action. Null or blank starts the session with no prompt. */
         public ?string $sessionPrompt = null,
         /** Who runs the action: the owner, or an agent or an API key on behalf of the owner. */

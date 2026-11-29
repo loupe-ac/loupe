@@ -2,6 +2,7 @@ package repoentries
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -162,5 +163,91 @@ func TestRemoveDeletesTheCopy(t *testing.T) {
 	}
 	if _, err := Read(dir, "app"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Read = %v", err)
+	}
+}
+
+func TestReplaceWritesOnlyOverTheFileThatItSaved(t *testing.T) {
+	mine, theirs := record(), record()
+	mine.BlobID, theirs.BlobID = "mine", "theirs"
+	for name, next := range map[string]*Record{"a write": &mine, "a removal": nil} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			before, err := Save(dir, "app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Write(dir, "app", theirs); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := before.Replace(next); !errors.Is(err, ErrChanged) {
+				t.Fatalf("err = %v", err)
+			}
+			if got, err := Read(dir, "app"); err != nil || got.BlobID != "theirs" {
+				t.Fatalf("record = %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestARestoreAfterReplaceKeepsALaterWrite(t *testing.T) {
+	dir := t.TempDir()
+	before, err := Save(dir, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, theirs := record(), record()
+	mine.BlobID, theirs.BlobID = "mine", "theirs"
+	left, err := before.Replace(&mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(dir, "app", theirs); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := before.Restore(left); !errors.Is(err, ErrChanged) {
+		t.Fatalf("err = %v", err)
+	}
+	if got, err := Read(dir, "app"); err != nil || got.BlobID != "theirs" {
+		t.Fatalf("record = %+v, %v", got, err)
+	}
+}
+
+func TestEachWriterWaitsForTheLockOfTheCopy(t *testing.T) {
+	dir := t.TempDir()
+	path, err := copyPath(dir, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := Save(dir, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := record()
+	for name, write := range map[string]func() error{
+		"Write":   func() error { return Write(dir, "app", r) },
+		"Remove":  func() error { return Remove(dir, "app") },
+		"Replace": func() error { _, err := before.Replace(nil); return err },
+		"Restore": func() error { return before.Restore(before) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan error, 1)
+			err := locked(path, func() error {
+				go func() { done <- write() }()
+				select {
+				case err := <-done:
+					return fmt.Errorf("it did not wait: %v", err)
+				case <-time.After(100 * time.Millisecond):
+					return nil
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil && !errors.Is(err, ErrChanged) {
+				t.Fatal(err)
+			}
+		})
 	}
 }

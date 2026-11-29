@@ -51,6 +51,12 @@ type repositoryState struct {
 	// compared is the State that the comparison with the ref gave, which an
 	// invalid confirmed copy does not replace.
 	compared string
+	// The rest is what the comparison read, so that a diff of a pending change
+	// shows the same copy and the same blob. file is the entry on the ref.
+	record    repoentries.Record
+	recordErr error
+	origin    string
+	file      treeEntry
 }
 
 // needsOwner reports whether a person has something to do.
@@ -157,6 +163,7 @@ func repositoryStateOf(ctx context.Context, set *rules.Set, configDir, slug stri
 	hasCopy := !errors.Is(err, os.ErrNotExist)
 	out := compareWithRef(ctx, configDir, slug, set.Dir(slug), record, hasCopy)
 	out.compared = out.State
+	out.record, out.recordErr = record, err
 	if problem := set.RepositoryProblems()[slug]; problem != "" {
 		out.State, out.Reason = repositoryInvalid, problem
 	}
@@ -198,6 +205,7 @@ func compareWithRef(ctx context.Context, configDir, slug, dir string, record rep
 	switch {
 	case file.id != record.BlobID || hasCopy && record.OriginURL != origin:
 		out.State, out.PendingBlob = repositoryPending, file.id
+		out.origin, out.file = origin, file
 	case hasCopy:
 		out.State = repositoryConfirmed
 	}
@@ -215,24 +223,33 @@ func repositoryStates(ctx context.Context, set *rules.Set, timeout time.Duration
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var mu sync.Mutex
+	out := map[string]repositoryState{}
+	slugs := set.Projects()
+	inParallel(len(slugs), func(i int) {
+		state := repositoryStateOf(ctx, set, configDir, slugs[i])
+		mu.Lock()
+		defer mu.Unlock()
+		out[slugs[i]] = state
+	})
+
+	return out
+}
+
+// inParallel runs read for each index below n, at most stateReaders at once,
+// and returns when all of them end.
+func inParallel(n int, read func(i int)) {
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, stateReaders)
-	out := map[string]repositoryState{}
-	for _, slug := range set.Projects() {
+	for i := range n {
 		slots <- struct{}{}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			state := repositoryStateOf(ctx, set, configDir, slug)
-			mu.Lock()
-			defer mu.Unlock()
-			out[slug] = state
+			read(i)
 		}()
 	}
 	wg.Wait()
-
-	return out
 }
 
 // confirmCommand is the command that confirms the repository entries of a

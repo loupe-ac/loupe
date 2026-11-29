@@ -174,6 +174,9 @@ final readonly class WorkTakers
      */
     private static function limitedAccounts(Bridge $bridge, WorkRequest $request, ?string $matched, array $blocked): array
     {
+        if ($request->isAnsweredByBridge()) {
+            return [];
+        }
         if (null !== $matched) {
             return isset($blocked[$matched]) ? [$blocked[$matched]] : [];
         }
@@ -256,6 +259,10 @@ final readonly class WorkTakers
 
     private static function takes(Bridge $bridge, WorkRequest $request): bool
     {
+        if ($request->isAnsweredByBridge()) {
+            return $bridge->canRun($request);
+        }
+
         return self::isSetUpFor($bridge, $request)
             && !$bridge->failsProjectFor((string) $request->project->id, Bridge::workKindOf($request->subjectType, $request->kind));
     }
@@ -277,6 +284,9 @@ final readonly class WorkTakers
      */
     private static function failingAccounts(array $followers, WorkRequest $request, \DateTimeImmutable $quietBefore): array
     {
+        if ($request->isAnsweredByBridge()) {
+            return [];
+        }
         $projectId = (string) $request->project->id;
         $workKind = Bridge::workKindOf($request->subjectType, $request->kind);
         $accounts = [];

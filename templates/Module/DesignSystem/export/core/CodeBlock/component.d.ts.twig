@@ -9,8 +9,10 @@ import type { ReactNode } from 'react';
 export interface {{ entry.name }}Props {
     /** The title in the header bar, such as the file name or what the text is. */
     label: string;
-    /** The text of the block. Long lines scroll sideways. */
+    /** The text of the block. Long lines scroll sideways, unless `wrap` is set. */
     text?: string;
+    /** Wraps every line. Set it for text that a person approves or pastes into a file. */
+    wrap?: boolean;
     /** The words on the copy button. Leave it out for a block with no button. */
     copyLabel?: string;
     className?: string;
