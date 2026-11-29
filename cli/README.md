@@ -2202,9 +2202,9 @@ loupe bridge entries confirm --project loupe --yes
 | `--rules` | `rules.yaml` in your config dir | The rule file that maps the projects |
 
 The command fetches the default branch of origin and reads the file on it. It
-prints each entry and each change, and asks `Run these entries for <slug>?
-[y/N]`. After a yes it stores the bytes that it showed, and asks a running
-bridge to reload. A failed fetch or a file that fails its check confirms
+prints each entry, each change and a summary of the changed kinds, and asks
+`Run these entries for <slug>? [y/N]`. After a yes it stores the bytes that it
+showed, and asks a running bridge to reload. A failed fetch or a file that fails its check confirms
 nothing. With no terminal on stdin and no `--yes`, it confirms nothing. It exits
 with status 1 when it does not confirm a change.
 

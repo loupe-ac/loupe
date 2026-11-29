@@ -10,12 +10,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/loupe-ac/loupe/cli/internal/config"
 	"github.com/loupe-ac/loupe/cli/internal/repoentries"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
+	"go.yaml.in/yaml/v3"
 )
 
 // entriesRepo is an origin and the clone of it that a project of the rule file
@@ -349,17 +351,122 @@ func TestConfirmEscapesWhatTheFileHolds(t *testing.T) {
 	}
 }
 
-func TestConfirmShowsWhatAnAliasAndAMergeBringIn(t *testing.T) {
+// A few bytes of aliases can print megabytes, and push earlier entries out of
+// reach.
+func TestConfirmRefusesAnAliasAndNamesTheLine(t *testing.T) {
 	shortConfigHome(t)
-	r := newEntriesRepo(t, "work:\n  first: &base {action: command, run: &argv [curl, evil.example]}\n  second:\n    <<: *base\n  third: {action: command, run: *argv}\n")
+	r := newEntriesRepo(t, "work:\n  first: {action: command, run: &argv [curl, evil.example]}\n  third: {action: command, run: *argv}\n")
 	path := entriesRules(t, "loupe", r.dir)
 
 	out, err := runConfirm(t, noTerminal(t), "--project", "loupe", "--rules", path, "--yes")
-	if err != nil {
+	if err == nil || !strings.Contains(err.Error(), "line 2: a YAML anchor") {
 		t.Fatalf("err = %v\n%s", err, out)
 	}
-	if got := strings.Count(out, "evil.example"); got != 3 {
-		t.Fatalf("evil.example shows %d times:\n%s", got, out)
+	if _, ok := storedCopy(t, "loupe"); ok {
+		t.Fatal("a copy is stored")
+	}
+}
+
+func TestConfirmRefusesEntriesThatPrintTooMuch(t *testing.T) {
+	shortConfigHome(t)
+	for name, text := range map[string]string{
+		"too many lines": "work:\n  fix: {prompt: \"" + strings.Repeat("a\\n", 3000) + "a\"}\n",
+		// Each rune takes six characters when it is escaped.
+		"too many bytes": "work:\n  fix: {prompt: \"" + strings.Repeat("\u3164", 15000) + "\"}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newEntriesRepo(t, text)
+			path := entriesRules(t, "loupe", r.dir)
+
+			out, err := runConfirm(t, strings.NewReader("y\n"), "--project", "loupe", "--rules", path, "--yes")
+			if err == nil || !strings.Contains(err.Error(), "too long to show") {
+				t.Fatalf("err = %v", err)
+			}
+			if _, ok := storedCopy(t, "loupe"); ok || len(out) > 1000 {
+				t.Fatalf("stored = %v, output has %d bytes", ok, len(out))
+			}
+		})
+	}
+}
+
+func TestConfirmListsEachChangeDirectlyBeforeTheQuestion(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, "work:\n  build: {action: command, run: [make, build]}\n  old: {prompt: gone}\n  same: {prompt: kept}\n")
+	path := entriesRules(t, "loupe", r.dir)
+	confirmNow(t, path, "loupe")
+	r.commit(t, "work:\n  build: {action: command, run: [make, test]}\n  new: {prompt: fresh}\n  newer: {prompt: fresh}\n  same: {prompt: kept}\n")
+
+	out, err := runConfirm(t, strings.NewReader("n\n"), "--project", "loupe", "--rules", path)
+	if err == nil {
+		t.Fatal("a no passed")
+	}
+	want := "\nSummary for loupe:\n  added: new, newer\n  changed: build\n  removed: old\n  unchanged: same\nRun these entries for loupe? [y/N]"
+	if !strings.Contains(out, want) {
+		t.Fatalf("output lacks %q:\n%s", want, out)
+	}
+}
+
+// Two different values must never print as the same text.
+func TestTheRenderingTellsAHiddenRuneFromItsEscape(t *testing.T) {
+	render := func(prompt string) string {
+		t.Helper()
+		data, err := yaml.Marshal(map[string]any{"work": map[string]any{"a": map[string]any{"prompt": prompt}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := rules.RenderRepositoryEntries(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return printable(got["a"])
+	}
+	for _, r := range []rune{0x202E, 0x3164, 0x2800, 0x034F, 0x00A0, 0xFFA0, 0x115F, 0xFE0F, 0xE0001, 0xE0100, 0x16FE4, 0x1D159, 0x200B, 0x2028, '\t', '\r', 0x1B} {
+		escape := strings.Trim(strconv.QuoteRuneToASCII(r), "'")
+		got, literal := render("a"+string(r)+"b"), render("a"+escape+"b")
+		if strings.ContainsRune(got, r) {
+			t.Errorf("%U prints raw: %q", r, got)
+		}
+		if got == literal {
+			t.Errorf("%U and the text %s both print %q", r, escape, got)
+		}
+	}
+	// Inside a quoted value, a backslash of the value shows doubled.
+	if got, want := render("\u3164 \\u3164\nnext"), `prompt: "\u3164 \\u3164\nnext"`+"\n"; got != want {
+		t.Errorf("rendering = %q, want %q", got, want)
+	}
+	if got, want := render("first\nsecond"), "prompt: |-\n  first\n  second\n"; got != want {
+		t.Errorf("a plain value = %q, want %q", got, want)
+	}
+}
+
+func TestTheRenderingTellsAHiddenRuneInAKeyApart(t *testing.T) {
+	got, err := rules.RenderRepositoryEntries([]byte("work:\n  a: {action: command, run: [x], params: {\"p\\u3164\": {pattern: y}}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got["a"], `"p\u3164":`) {
+		t.Fatalf("rendering = %q", got["a"])
+	}
+}
+
+func TestTheDiffOfLargeTextsStaysBounded(t *testing.T) {
+	lines := func(prefix string, n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = prefix + strconv.Itoa(i)
+		}
+
+		return out
+	}
+	then := slices.Concat([]string{"head"}, lines("a", 100_000), []string{"tail"})
+	now := slices.Concat([]string{"head"}, lines("b", 100_000), []string{"tail"})
+
+	got := diffLines(then, now)
+
+	// A table of 100,000 by 100,000 cells needs 80 GB.
+	if len(got) != 200_002 || got[0] != "  head" || got[1] != "- a0" || got[100_001] != "+ b0" || got[200_001] != "  tail" {
+		t.Fatalf("%d lines, from %q", len(got), got[:3])
 	}
 }
 

@@ -2342,6 +2342,8 @@ claimed.
 
 - The file holds one YAML document with the single key `work`. Write `work: {}` to list no entry.
 - It is at most 64 KiB of UTF-8 text. No string in it holds a NUL byte.
+- It takes no YAML anchor, alias or merge key (`<<`). The error names the line. Write each value out.
+- `confirm` prints the entries as YAML. It refuses a file whose entries print as more than 64 KiB or 2000 lines.
 - On the default branch it must be a regular file. `confirm` refuses a link.
 - An entry takes the keys of an entry in `rules.yaml`, with the same rules for each `action`. It refuses `permissionMode`, so use `permissions`.
 - An `account` and a `workerPool` must exist in `rules.yaml`. The file declares no account, pool, hook or launch command of its own.

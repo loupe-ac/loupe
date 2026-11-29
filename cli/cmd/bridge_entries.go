@@ -346,6 +346,7 @@ func (c *entriesConfirm) show(slug string, read originFile, record repoentries.R
 	if len(kinds) == 0 {
 		fmt.Fprintln(&b, "It lists no entry.")
 	}
+	changes := map[string][]string{}
 	for _, kind := range slices.Compact(kinds) {
 		now, is := entries[kind]
 		then, was := confirmed[kind]
@@ -358,12 +359,23 @@ func (c *entriesConfirm) show(slug string, read originFile, record repoentries.R
 		case now != then:
 			change = "changed"
 		}
+		changes[change] = append(changes[change], kind)
 		fmt.Fprintf(&b, "\n%s (%s)\n", kind, change)
 		for _, line := range diffLines(entryLines(then), entryLines(now)) {
 			fmt.Fprintln(&b, line)
 		}
 	}
-	fmt.Fprintln(&b)
+	// The question follows this list, so it stays in view after long entries.
+	if len(changes) > 0 {
+		fmt.Fprintf(&b, "\nSummary for %s:\n", slug)
+		for _, change := range []string{"added", "changed", "removed", "unchanged"} {
+			if len(changes[change]) > 0 {
+				fmt.Fprintf(&b, "  %s: %s\n", change, strings.Join(changes[change], ", "))
+			}
+		}
+	} else {
+		fmt.Fprintln(&b)
+	}
 	_, err := io.WriteString(c.out, printable(b.String()))
 
 	return err
@@ -377,10 +389,44 @@ func entryLines(text string) []string {
 	return strings.Split(text, "\n")
 }
 
+// maxDiffCells bounds the table of lineRuns, which holds one number for each
+// pair of lines.
+const maxDiffCells = 5_000_000
+
 // diffLines marks each line of then and now: "- " for a line that now lacks,
 // "+ " for a new one, and two spaces for a line that both hold. It keeps the
-// longest common run of lines.
+// longest common run of lines. When the parts that differ are too long to
+// compare, it gives each of them in full.
 func diffLines(then, now []string) []string {
+	head := 0
+	for head < len(then) && head < len(now) && then[head] == now[head] {
+		head++
+	}
+	tail := 0
+	for tail < len(then)-head && tail < len(now)-head && then[len(then)-1-tail] == now[len(now)-1-tail] {
+		tail++
+	}
+	var out []string
+	mark := func(prefix string, lines []string) {
+		for _, line := range lines {
+			out = append(out, prefix+line)
+		}
+	}
+	mark("  ", then[:head])
+	oldPart, newPart := then[head:len(then)-tail], now[head:len(now)-tail]
+	if (len(oldPart)+1)*(len(newPart)+1) > maxDiffCells {
+		mark("- ", oldPart)
+		mark("+ ", newPart)
+	} else {
+		out = append(out, lineRuns(oldPart, newPart)...)
+	}
+	mark("  ", then[len(then)-tail:])
+
+	return out
+}
+
+// lineRuns is diffLines with no bound on its memory.
+func lineRuns(then, now []string) []string {
 	// common[i][j] is the length of that run for then[i:] and now[j:].
 	common := make([][]int, len(then)+1)
 	for i := range common {

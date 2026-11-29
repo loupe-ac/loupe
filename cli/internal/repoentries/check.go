@@ -82,6 +82,10 @@ func onlyDocument(data []byte) (*yaml.Node, int, error) {
 		} else if err != nil {
 			return nil, 0, err
 		}
+		// Before any decode, so nothing expands first.
+		if err := refuseShared(&node); err != nil {
+			return nil, 0, err
+		}
 		var value any
 		if err := node.Decode(&value); err != nil {
 			return nil, 0, err
@@ -99,6 +103,32 @@ func onlyDocument(data []byte) (*yaml.Node, int, error) {
 	}
 
 	return root, document, nil
+}
+
+// refuseShared refuses an anchor, an alias and a merge key under n. A few bytes
+// of them can stand for megabytes, which no person can read before a yes.
+func refuseShared(n *yaml.Node) error {
+	switch {
+	case n.Anchor != "":
+		return fmt.Errorf("line %d: a YAML anchor (&%s) is not allowed in this file; write each value out", n.Line, n.Anchor)
+	case n.Kind == yaml.AliasNode:
+		return fmt.Errorf("line %d: a YAML alias (*%s) is not allowed in this file; write each value out", n.Line, n.Value)
+	}
+	for i, child := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 && isMergeKey(child) {
+			return fmt.Errorf("line %d: a merge key (<<) is not allowed in this file; write each value out", child.Line)
+		}
+		if err := refuseShared(child); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// isMergeKey matches what the yaml package merges.
+func isMergeKey(n *yaml.Node) bool {
+	return n.Kind == yaml.ScalarNode && n.Value == "<<" && (n.Tag == "" || n.Tag == "!" || n.ShortTag() == "!!merge")
 }
 
 func checkTop(root *yaml.Node) error {
@@ -124,8 +154,7 @@ func checkTop(root *yaml.Node) error {
 	return checkEntries(key.Line, work)
 }
 
-// checkEntries refuses permissionMode in an entry. It reads the decoded value,
-// so an alias or a merge key cannot bring the key in unseen.
+// checkEntries refuses a string that is no text, and permissionMode in an entry.
 func checkEntries(workLine int, work *yaml.Node) error {
 	var value any
 	if err := work.Decode(&value); err != nil {
@@ -194,7 +223,7 @@ func mapping(value any) (map[string]any, bool) {
 }
 
 // permissionModeLine is the line of the permissionMode key of the entry of
-// kind. An entry that takes the key from an alias or a merge gives its own line.
+// kind, else the line of that entry.
 func permissionModeLine(workLine int, work *yaml.Node, kind string) int {
 	for i := 0; i+1 < len(work.Content); i += 2 {
 		if work.Content[i].Value != kind {

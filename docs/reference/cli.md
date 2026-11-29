@@ -587,9 +587,23 @@ For each project, the command:
 2. Fetches that branch. A failed fetch is an error, and nothing is confirmed.
 3. Reads `.loupe/bridge.yaml` on the fetched branch once, by its blob id.
 4. Checks the file against the rule file and the other confirmed copies. A file that fails is not confirmed. When the file passes but makes the bridge drop the entries of another project, the command prints a warning.
-5. Prints each entry and each change against the confirmed copy. It escapes each character that is not printable, except a newline and a tab.
+5. Prints each entry and each change against the confirmed copy. Under `Summary for <slug>:` it then lists the added, changed, removed and unchanged kinds.
 6. Asks `Run these entries for <slug>? [y/N]`.
 7. Stores the bytes that it read, and asks a running bridge to reload. With no running bridge, it says so.
+
+A value of an entry can hold a character that you cannot see: one that does not
+print, or one that prints as blank space or as nothing. Examples are a tab, a
+no-break space, a bidirectional control, a variation selector and U+3164. The
+command prints such a value in double quotes, and writes the character as an
+escape, such as `\u3164`. A newline in such a value shows as `\n`, and a
+backslash of the value shows as `\\`. A value outside double quotes that reads
+`\u3164` holds those six characters. In the other text of the command, such as
+an error or an origin URL, each such character is escaped too, except a newline
+and a tab. A backslash is not doubled there.
+
+The command refuses entries that print as more than 64 KiB or 2000 lines. It
+never cuts the text. A long confirmed copy that you compare against shows each
+entry as added.
 
 A file that the branch no longer holds is a change. A yes then removes the
 confirmed copy. When nothing changed, the command says so.
