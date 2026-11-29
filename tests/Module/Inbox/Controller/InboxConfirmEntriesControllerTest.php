@@ -130,7 +130,7 @@ final class InboxConfirmEntriesControllerTest extends WebTestCase
     {
         $item = $this->notice();
         $read = $this->shownDigest($item);
-        $this->rewrite([$field => $value]);
+        $this->rewrite($field, $value);
 
         $this->confirm($item, $read);
 
@@ -325,12 +325,18 @@ final class InboxConfirmEntriesControllerTest extends WebTestCase
         return 0 === $digest->count() ? '' : (string) $digest->attr('value');
     }
 
-    /** @param array<string, string> $fields what the next heartbeat of the bridge reports otherwise, for the same blob */
-    private function rewrite(array $fields): void
+    /** The next heartbeat of the bridge reports one field otherwise, for the same blob. */
+    private function rewrite(string $field, string $value): void
     {
         $bridge = $this->em()->find(Bridge::class, ['owner' => $this->project->owner, 'id' => $this->bridge->id]) ?? throw new \LogicException('Stored.');
         $rows = $bridge->repositoryEntries ?? throw new \LogicException('The notice came from a row.');
-        $bridge->repositoryEntries = [[...$rows[0], ...$fields]];
+        $row = $rows[0];
+        $bridge->repositoryEntries = [match ($field) {
+            'diff' => [...$row, 'diff' => $value],
+            'confirmedBlob' => [...$row, 'confirmedBlob' => $value],
+            'branch' => [...$row, 'branch' => $value],
+            default => throw new \LogicException($field),
+        }];
         $this->em()->flush();
         $project = $this->em()->find(Project::class, $this->project->id) ?? throw new \LogicException('Stored.');
         $this->service(RepositoryEntryChangeReconciler::class)->reconcile($project);
