@@ -76,6 +76,35 @@ variable "blog_proxy_host" {
   description = "BLOG_PROXY_HOST: an external blog host that nginx serves under /blog. Host only, with no scheme or path. Empty leaves /blog to the app."
 }
 
+variable "blog_static" {
+  type        = bool
+  default     = false
+  description = "BLOG_STATIC: serve the blog that the image builds under /blog. It takes effect only while blog_proxy_host is empty and site_host is set."
+}
+
+variable "media_host" {
+  type        = string
+  default     = ""
+  description = "Host of the public CDN for the blog images, such as media.loupe.ac. Empty creates no media bucket, certificate, CDN or DNS record. media_zone must be a DigitalOcean DNS zone of this account."
+}
+
+variable "media_zone" {
+  type        = string
+  default     = ""
+  description = "DigitalOcean DNS zone that holds media_host, such as loupe.ac. Terraform writes the CNAME of media_host in it, and the Let's Encrypt certificate needs it."
+
+  validation {
+    condition     = var.media_host == "" || (var.media_zone != "" && endswith(var.media_host, ".${var.media_zone}"))
+    error_message = "media_zone must be set when media_host is, and media_host must be a sub-domain of it."
+  }
+}
+
+variable "media_bucket_name" {
+  type        = string
+  default     = ""
+  description = "Name of the public media bucket. Empty means <app_name>-media. Names are unique per region across all accounts."
+}
+
 variable "artifact_content_zone" {
   type        = string
   default     = ""

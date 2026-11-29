@@ -164,6 +164,7 @@ module "app" {
     var.artifact_content_host == "" ? {} : { ARTIFACT_CONTENT_HOST = { value = var.artifact_content_host } },
     var.site_host == "" ? {} : { SITE_HOST = { value = var.site_host } },
     var.blog_proxy_host == "" ? {} : { BLOG_PROXY_HOST = { value = var.blog_proxy_host } },
+    var.blog_static ? { BLOG_STATIC = { value = "1" } } : {},
     var.analytics_script_url == "" ? {} : { ANALYTICS_SCRIPT_URL = { value = var.analytics_script_url } },
     var.analytics_website_id == "" ? {} : { ANALYTICS_WEBSITE_ID = { value = var.analytics_website_id } },
     var.analytics_origin == "" ? {} : { ANALYTICS_ORIGIN = { value = var.analytics_origin } },

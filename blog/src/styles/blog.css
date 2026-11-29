@@ -1,0 +1,375 @@
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../../../assets/fonts/GeistMono-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Sans';
+  src: url('../../../assets/fonts/DMSans-latin.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'DM Sans';
+  src: url('../../../assets/fonts/DMSans-latin-ext.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Manrope';
+  src: url('../../../assets/fonts/Manrope-latin.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Manrope';
+  src: url('../../../assets/fonts/Manrope-latin-ext.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+2122, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* The site is light only, with the palette of the docs. */
+:root {
+  color-scheme: light;
+  --blog-bg: #f7f8f3;
+  --blog-surface: #ffffff;
+  --blog-text: #20241f;
+  --blog-muted: #555b52;
+  --blog-line: #e1e5da;
+  --blog-line-strong: #cdd3c6;
+  --blog-accent: #596313;
+  --blog-accent-soft: #edf2ce;
+  --blog-code-bg: #f0f2eb;
+  --blog-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  --blog-display: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+  --blog-mono: 'Geist Mono', ui-monospace, monospace;
+  --blog-width: 72rem;
+  --blog-gutter: 1rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--blog-bg);
+  color: var(--blog-text);
+  font-family: var(--blog-sans);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+a {
+  color: var(--blog-accent);
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+site-chrome {
+  display: block;
+  position: relative;
+  z-index: 20;
+}
+
+.blog-skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 30;
+  padding: 0.5rem 1rem;
+  background: var(--blog-surface);
+}
+.blog-skip:focus {
+  left: var(--blog-gutter);
+}
+
+.blog-main {
+  width: 100%;
+  max-width: var(--blog-width);
+  margin: 0 auto;
+  padding: 2.5rem var(--blog-gutter) 4rem;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --blog-gutter: 2rem;
+  }
+}
+
+.blog-kicker {
+  margin: 0 0 0.75rem;
+  color: var(--blog-accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.blog-kicker a {
+  text-decoration: none;
+}
+
+.blog-hero {
+  max-width: 44rem;
+  margin-bottom: 2.5rem;
+}
+.blog-hero__title,
+.blog-post__title {
+  margin: 0;
+  font-family: var(--blog-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+.blog-hero__title {
+  font-size: clamp(2rem, 5vw, 3rem);
+}
+.blog-hero__lead {
+  margin: 1rem 0 0;
+  color: var(--blog-muted);
+  font-size: 1.125rem;
+}
+
+.blog-section-title {
+  margin: 0 0 1.25rem;
+  font-family: var(--blog-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.blog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 1.5rem;
+}
+
+.blog-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--blog-line);
+  border-radius: 0.75rem;
+  background: var(--blog-surface);
+}
+.blog-card__media img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+.blog-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 1.25rem 1.25rem;
+}
+.blog-card__title {
+  margin: 0;
+  font-family: var(--blog-display);
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.blog-card__title a {
+  color: var(--blog-text);
+  text-decoration: none;
+}
+.blog-card__title a:hover {
+  color: var(--blog-accent);
+}
+.blog-card__excerpt {
+  flex: 1;
+  margin: 0;
+  color: var(--blog-muted);
+  font-size: 0.9375rem;
+}
+
+.blog-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  color: var(--blog-muted);
+  font-size: 0.875rem;
+}
+.blog-meta a {
+  color: var(--blog-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.blog-post__header {
+  max-width: 48rem;
+}
+.blog-post__title {
+  font-size: clamp(2rem, 5vw, 2.75rem);
+}
+.blog-post__dek {
+  margin: 1rem 0 1.25rem;
+  color: var(--blog-muted);
+  font-size: 1.125rem;
+}
+.blog-post__cover {
+  margin: 2rem 0;
+}
+.blog-post__cover img {
+  display: block;
+  width: 100%;
+  border-radius: 0.75rem;
+}
+
+.blog-post__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+}
+@media (min-width: 64rem) {
+  .blog-post__layout {
+    grid-template-columns: minmax(0, 44rem) 16rem;
+    justify-content: space-between;
+  }
+  .blog-toc {
+    order: 2;
+  }
+  .blog-toc details {
+    position: sticky;
+    top: 1.5rem;
+  }
+}
+
+.blog-toc details {
+  border: 1px solid var(--blog-line);
+  border-radius: 0.75rem;
+  background: var(--blog-surface);
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+}
+.blog-toc summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.blog-toc ol {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.blog-toc li {
+  margin: 0.375rem 0;
+}
+.blog-toc__item--3 {
+  padding-left: 0.875rem;
+}
+.blog-toc a {
+  color: var(--blog-muted);
+  text-decoration: none;
+}
+.blog-toc a:hover {
+  color: var(--blog-accent);
+}
+
+.blog-prose {
+  min-width: 0;
+  font-size: 1.0625rem;
+  line-height: 1.75;
+}
+.blog-prose > :first-child {
+  margin-top: 0;
+}
+.blog-prose h2,
+.blog-prose h3,
+.blog-prose h4 {
+  font-family: var(--blog-display);
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  scroll-margin-top: 1.5rem;
+}
+.blog-prose h2 {
+  margin: 2.75rem 0 1rem;
+  font-size: 1.625rem;
+}
+.blog-prose h3 {
+  margin: 2rem 0 0.75rem;
+  font-size: 1.25rem;
+}
+.blog-prose p,
+.blog-prose ul,
+.blog-prose ol {
+  margin: 0 0 1.25rem;
+}
+.blog-prose li {
+  margin: 0.375rem 0;
+}
+.blog-prose img {
+  display: block;
+  margin: 1.75rem 0;
+  border-radius: 0.5rem;
+}
+.blog-prose blockquote {
+  margin: 1.5rem 0;
+  padding: 0.25rem 0 0.25rem 1.25rem;
+  border-left: 3px solid var(--blog-accent);
+  color: var(--blog-muted);
+}
+.blog-prose code {
+  padding: 0.1em 0.35em;
+  border-radius: 0.25rem;
+  background: var(--blog-code-bg);
+  font-family: var(--blog-mono);
+  font-size: 0.875em;
+}
+.blog-prose pre {
+  overflow-x: auto;
+  padding: 1rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.blog-prose pre code {
+  padding: 0;
+  background: none;
+}
+.blog-prose table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  margin: 1.5rem 0;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+.blog-prose th,
+.blog-prose td {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--blog-line);
+  text-align: left;
+  vertical-align: top;
+}
+.blog-prose th {
+  background: var(--blog-code-bg);
+}
+.blog-prose hr {
+  margin: 2.5rem 0;
+  border: 0;
+  border-top: 1px solid var(--blog-line);
+}
+
+.blog-related {
+  margin-top: 4rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--blog-line);
+}

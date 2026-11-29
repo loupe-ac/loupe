@@ -19,6 +19,7 @@ final class SitemapControllerTest extends WebTestCase
     protected function tearDown(): void
     {
         $this->setBlogProxyHost('');
+        $_ENV['BLOG_STATIC'] = $_SERVER['BLOG_STATIC'] = '';
 
         parent::tearDown();
     }
@@ -107,6 +108,14 @@ final class SitemapControllerTest extends WebTestCase
 
         self::assertContains($this->base().'/privacy', $locations);
         self::assertNotContains($this->base().'/blog', $locations);
+    }
+
+    public function test_it_lists_the_blog_when_the_static_blog_is_on(): void
+    {
+        $_ENV['BLOG_STATIC'] = $_SERVER['BLOG_STATIC'] = '1';
+        $client = static::createClient();
+
+        self::assertContains($this->base().'/blog', $this->locations($client));
     }
 
     private function setBlogProxyHost(string $host): void

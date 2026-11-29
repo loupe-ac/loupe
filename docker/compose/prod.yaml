@@ -106,6 +106,8 @@ x-app-environment: &app-environment
   SITE_HOST: "${SITE_HOST:-}"
   # External blog host that nginx serves under /blog. Empty leaves /blog to the app.
   BLOG_PROXY_HOST: "${BLOG_PROXY_HOST:-}"
+  # 1 serves the built blog under /blog when BLOG_PROXY_HOST is empty.
+  BLOG_STATIC: "${BLOG_STATIC:-}"
   # Empty on a real deployment. A preview token signs the widget in with no popup.
   SITE_REVIEW_WIDGET_PREVIEW_TOKEN: "${SITE_REVIEW_WIDGET_PREVIEW_TOKEN:-}"
   # Umami. The first two, plus the analytics.enabled flag, before a tag is

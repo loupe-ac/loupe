@@ -95,6 +95,16 @@ db_server_version = "18" # the cluster's actual PG major version
 
 # An external blog that nginx serves under /blog. Host only.
 # blog_proxy_host = "blog.example.com"
+
+# Serve the blog that the image builds under /blog. It needs site_host and an
+# empty blog_proxy_host.
+# blog_static = true
+
+# Public CDN for the blog images, in the export_bucket_region. The zone must be a
+# DigitalOcean DNS zone of this account. Unset creates no media resources.
+# media_host = "media.loupe.ac"
+# media_zone = "loupe.ac"
+# media_bucket_name = "loupe-media"   # names are unique per region across all accounts
 # artifact_content_zone = "example-content.com"
 
 # --- Optional: custom domain ---

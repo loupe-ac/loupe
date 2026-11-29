@@ -1,0 +1,67 @@
+#!/bin/bash
+# Uploads the blog images of an Outrank export to the public media bucket.
+#
+#   bin/blog-upload-images <export dir> <bucket> <region>
+#
+# The export holds images/manifest.json and images/files/. The image of
+# https://cdnimg.co/<org>/<path> goes to blog/<path>, the key that the posts in
+# blog/posts/ name. The script stops before any upload when a post names an
+# image that the export lacks.
+#
+# s3cmd reads the Spaces key pair from SPACES_ACCESS_KEY_ID and
+# SPACES_SECRET_ACCESS_KEY, the same variables the Terraform provider reads.
+# `just tf-output -raw media_bucket_name` and `media_bucket_region` give the
+# bucket and the region after `terraform apply`.
+set -euo pipefail
+
+if [ $# -ne 3 ]; then
+    echo "usage: $0 <export dir> <bucket> <region>" >&2
+    exit 64
+fi
+export_dir=$1
+bucket=$2
+region=$3
+repo=$(cd "$(dirname "$0")/.." && pwd)
+
+: "${SPACES_ACCESS_KEY_ID:?set SPACES_ACCESS_KEY_ID}"
+: "${SPACES_SECRET_ACCESS_KEY:?set SPACES_SECRET_ACCESS_KEY}"
+
+staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
+
+python3 -I - "$export_dir" "$staging" "$repo/blog/posts" <<'PY'
+import json, re, shutil, sys
+from pathlib import Path
+
+export, staging, posts = (Path(arg) for arg in sys.argv[1:])
+manifest = json.loads((export / 'images/manifest.json').read_text())
+keys = set()
+for url, entry in manifest.items():
+    match = re.fullmatch(r'https://cdnimg\.co/[0-9a-f-]{36}/(.+)', url)
+    if not match:
+        continue
+    key = 'blog/' + match.group(1)
+    target = staging / key
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(export / 'images' / entry['file'], target)
+    keys.add(key)
+
+missing = sorted(
+    key
+    for post in posts.glob('*.md')
+    for key in re.findall(r'https://media\.loupe\.ac/(blog/[^)\s"]+)', post.read_text())
+    if key not in keys
+)
+if missing:
+    sys.exit('the export lacks these images:\n' + '\n'.join(missing))
+print(f'{len(keys)} images staged')
+PY
+
+s3cmd sync "$staging/" "s3://$bucket/" \
+    --host="$region.digitaloceanspaces.com" \
+    --host-bucket="%(bucket)s.$region.digitaloceanspaces.com" \
+    --access_key="$SPACES_ACCESS_KEY_ID" \
+    --secret_key="$SPACES_SECRET_ACCESS_KEY" \
+    --acl-public \
+    --guess-mime-type \
+    --add-header="Cache-Control: public, max-age=31536000, immutable"

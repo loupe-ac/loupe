@@ -24,6 +24,8 @@ final class StampDocsHandlerTest extends KernelTestCase
 {
     private const string PAGE = '<!doctype html><html><head><meta property="og:image" content="https://loupe.ac/assets/images/og/hero.png"></head><body><header><site-chrome part-name="nav"><template shadowrootmode="open"><!--LOUPE_SITE_NAV--></template></site-chrome></header><main data-pagefind-body>Docs</main><div class="mobile-preferences"><site-chrome part-name="menu"><template shadowrootmode="open"><!--LOUPE_SITE_MENU--></template></site-chrome></div><site-chrome part-name="footer"><template shadowrootmode="open"><!--LOUPE_SITE_FOOTER--></template></site-chrome></body></html>';
 
+    private const string BLOG_PAGE = '<!doctype html><html><head></head><body><site-chrome part-name="nav"><template shadowrootmode="open"><!--LOUPE_SITE_NAV--></template></site-chrome><main>Post</main><site-chrome part-name="footer"><template shadowrootmode="open"><!--LOUPE_SITE_FOOTER--></template></site-chrome></body></html>';
+
     private const string CSS = '@layer theme, base, components, utilities; .lp-home-nav { color: red; } .lp-home-footer { color: blue; } .lp-home-footer__social { color: teal; } .lp-btn { color: green; } .lp-unrelated { color: pink; }';
 
     private string $work = '';
@@ -266,6 +268,32 @@ final class StampDocsHandlerTest extends KernelTestCase
         self::assertFileDoesNotExist($this->work.'/served/old.html');
     }
 
+    public function test_a_blog_page_gets_the_bar_with_its_phone_menu_and_the_footer(): void
+    {
+        new Filesystem()->remove($this->work.'/build/getting-started');
+        file_put_contents($this->work.'/build/agentic-sdlc.html', self::BLOG_PAGE);
+
+        $result = $this->stamp(blog: true);
+
+        self::assertSame([], $result->problems);
+        self::assertSame(1, $result->pages);
+        $html = (string) file_get_contents($this->work.'/served/agentic-sdlc.html');
+        self::assertStringNotContainsString('LOUPE_SITE_', $html);
+        self::assertStringContainsString('popovertarget="site-menu"', $html);
+        self::assertStringContainsString('href="https://site.example/blog"', $html);
+        self::assertStringContainsString('.lp-home-footer { color: blue; }', $html);
+    }
+
+    public function test_it_fails_when_a_blog_page_has_no_footer_marker(): void
+    {
+        new Filesystem()->remove($this->work.'/build/getting-started');
+        file_put_contents($this->work.'/build/nofooter.html', str_replace('<!--LOUPE_SITE_FOOTER-->', '', self::BLOG_PAGE));
+
+        $result = $this->stamp(blog: true);
+
+        self::assertStringContainsString('nofooter.html: the page has no <!--LOUPE_SITE_FOOTER-->', implode("\n", $result->problems));
+    }
+
     private function setLink(string $flag, string $value): void
     {
         $em = static::getContainer()->get(EntityManagerInterface::class);
@@ -278,7 +306,7 @@ final class StampDocsHandlerTest extends KernelTestCase
         $em->flush();
     }
 
-    private function stamp(?string $source = null, ?\Closure $afterBoot = null): StampDocsResult
+    private function stamp(?string $source = null, ?\Closure $afterBoot = null, bool $blog = false): StampDocsResult
     {
         self::ensureKernelShutdown();
         self::bootKernel();
@@ -288,6 +316,6 @@ final class StampDocsHandlerTest extends KernelTestCase
         $handler = static::getContainer()->get(StampDocsHandler::class);
         self::assertInstanceOf(StampDocsHandler::class, $handler);
 
-        return $handler(new StampDocsCommand($source ?? $this->work.'/build', $this->work.'/served', $this->work.'/app.css'));
+        return $handler(new StampDocsCommand($source ?? $this->work.'/build', $this->work.'/served', $this->work.'/app.css', $blog));
     }
 }

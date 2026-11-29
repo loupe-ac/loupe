@@ -104,6 +104,9 @@ e2e/.step-ca-root.crt
 /website/dist
 /website/.astro
 /website/.env
+/blog/node_modules
+/blog/dist
+/blog/.astro
 
 ###> oauth keys ###
 /*.key

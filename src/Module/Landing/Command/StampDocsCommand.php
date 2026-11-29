@@ -13,6 +13,8 @@ final readonly class StampDocsCommand
         public string $target,
         /** The compiled app stylesheet that the bar and footer rules come from. */
         public string $stylesheet,
+        /** The blog has no phone menu marker, and every one of its pages carries the bar and the footer. */
+        public bool $blog = false,
     ) {
     }
 }

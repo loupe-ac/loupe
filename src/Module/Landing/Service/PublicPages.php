@@ -69,13 +69,16 @@ final readonly class PublicPages
 
         #[Autowire(env: 'BLOG_PROXY_HOST')]
         private string $blogProxyHost,
+
+        #[Autowire(env: 'bool:BLOG_STATIC')]
+        private bool $blogStatic,
     ) {
     }
 
-    /** nginx serves /blog from the external host, so the app never routes it. */
+    /** nginx serves /blog from the external host or from the stamped blog, so the app never routes it. */
     public function hasBlog(): bool
     {
-        return '' !== $this->blogProxyHost;
+        return '' !== $this->blogProxyHost || $this->blogStatic;
     }
 
     public function isPublic(?string $route): bool

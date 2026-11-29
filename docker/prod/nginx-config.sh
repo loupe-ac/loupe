@@ -3,15 +3,20 @@
 # The static parts are docker/prod/nginx.conf and docker/prod/nginx-common.conf.
 #
 #   BLOG_PROXY_HOST  forward /blog to this outside host
+#   BLOG_STATIC      serve the stamped blog under /blog; only when
+#                    BLOG_PROXY_HOST is empty, SITE_HOST is set and the folder
+#                    BLOG_ROOT/blog holds index.html
 #   SITE_HOST        the host of the public site; with a host that differs from
 #                    the host of DEFAULT_URI it gets a server block of its own
 #   DOCS_ROOT        the stamped docs; /docs/ is served when the folder holds
 #                    index.html and SITE_HOST is set
+#   BLOG_ROOT        the folder that holds the stamped blog in blog/
 set -euo pipefail
 
 snippets=${NGINX_SNIPPET_DIR:-/etc/nginx/snippets}
 http_dir=${NGINX_HTTP_DIR:-/etc/nginx/http.d}
 docs_root=${DOCS_ROOT:-/var/www/docs}
+blog_root=${BLOG_ROOT:-/var/www/blog}
 resolv_conf=${RESOLV_CONF:-/etc/resolv.conf}
 
 mkdir -p "$snippets"
@@ -75,6 +80,60 @@ location ^~ /blog/ {
     proxy_set_header X-Forwarded-Host \$host;
     proxy_set_header X-Forwarded-Proto \$http_x_forwarded_proto;
     proxy_ssl_server_name on;
+}
+EOF
+fi
+
+blog_static=${BLOG_STATIC:-}
+blog_static=${blog_static,,}
+if [ -z "${BLOG_PROXY_HOST:-}" ] && [ -n "$site_host" ] && [[ "$blog_static" =~ ^(1|true|yes|on)$ ]] && [ -f "$blog_root/blog/index.html" ]; then
+    # A post is <slug>.html and answers at /blog/<slug>. Its slash form and its
+    # .html form redirect there, and the pages of the old paginated lists
+    # redirect to their first page.
+    cat > "$snippets/$scope-blog.conf" <<EOF
+location = /blog {
+    root $blog_root;
+    try_files /blog/index.html =404;
+    add_header Cache-Control "public, max-age=300";
+    add_header Strict-Transport-Security \$hsts_header always;
+}
+
+location = /blog/ {
+    root $blog_root;
+    try_files /blog/index.html =404;
+    add_header Cache-Control "public, max-age=300";
+    add_header Strict-Transport-Security \$hsts_header always;
+}
+
+location = /blog/404 {
+    error_page 404 /blog/404.html;
+    return 404;
+}
+
+location = /blog/404.html {
+    internal;
+    root $blog_root;
+    add_header Cache-Control "public, max-age=300";
+    add_header Strict-Transport-Security \$hsts_header always;
+}
+
+location ^~ /blog/_astro/ {
+    root $blog_root;
+    add_header Cache-Control "public, immutable";
+    add_header Strict-Transport-Security \$hsts_header always;
+    access_log off;
+}
+
+location ^~ /blog/ {
+    root $blog_root;
+    absolute_redirect off;
+    rewrite ^/blog/index(?:\.html)?\$ /blog permanent;
+    rewrite ^(/blog/.+?)(?:/|\.html)\$ \$1 permanent;
+    rewrite ^/blog(/author/[^/]+)?/page/[0-9]+\$ /blog\$1 permanent;
+    try_files \$uri \$uri.html =404;
+    error_page 404 /blog/404.html;
+    add_header Cache-Control "public, max-age=300";
+    add_header Strict-Transport-Security \$hsts_header always;
 }
 EOF
 fi

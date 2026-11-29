@@ -1,0 +1,54 @@
+---
+import Base from '../../components/Base.astro';
+import PostCard from '../../components/PostCard.astro';
+import { authorName, authorUrl, posts } from '../../posts';
+import { AUTHORS, BLOG_NAME, BLOG_URL } from '../../site.mjs';
+
+type Author = keyof typeof AUTHORS;
+
+export function getStaticPaths() {
+  return Object.keys(AUTHORS).map((author) => ({ params: { author } }));
+}
+
+const author = Astro.params.author as Author;
+const name = authorName(author);
+const url = authorUrl(author);
+const written = (await posts()).filter((post) => post.data.author === author);
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'ProfilePage',
+    url,
+    mainEntity: { '@type': 'Person', name, url },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: BLOG_NAME, item: BLOG_URL },
+      { '@type': 'ListItem', position: 2, name, item: url },
+    ],
+  },
+];
+---
+
+<Base
+  title={`${name} | ${BLOG_NAME}`}
+  description={`Articles written by ${name}.`}
+  canonical={url}
+  ogType="profile"
+  jsonLd={jsonLd}
+>
+  <header class="blog-hero">
+    <p class="blog-kicker"><a href={BLOG_URL}>Blog</a></p>
+    <h1 class="blog-hero__title">{name}</h1>
+    <p class="blog-hero__lead">Articles written by {name}.</p>
+  </header>
+  <section aria-labelledby="blog-author-posts">
+    <h2 class="blog-section-title" id="blog-author-posts">All articles</h2>
+    <div class="blog-grid">
+      {written.map((post, index) => <PostCard post={post} eager={index < 3} />)}
+    </div>
+  </section>
+</Base>

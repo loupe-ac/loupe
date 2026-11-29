@@ -297,6 +297,7 @@ audit:
     npm audit
     cd e2e && npm audit
     cd website && npm audit
+    cd blog && npm audit
 
 # Not part of `ci`, unlike `audit` above: needs host tooling as well as outbound
 # network, and scans all of history rather than the current tree. gitleaks matches
@@ -673,6 +674,27 @@ docs-build: docs-install
 # Serve the built site, to check the real output rather than the dev server.
 docs-preview: docs-build
     cd website && npx astro preview
+
+# --- Blog (Astro, reads blog/posts/) ---
+
+# Runs on the host, like the docs. First run installs into blog/node_modules.
+blog-install:
+    cd blog && npm install
+
+# Live-reloading preview of the blog at http://localhost:4321/blog (Ctrl-C to
+# stop). The site bar and footer stay markers until the prod stamp.
+blog *args: blog-install
+    cd blog && npx astro dev "$@"
+
+# Static build into blog/dist, then the check of pages, feeds and links.
+blog-build: blog-install
+    cd blog && npx astro build && node check-blog-build.mjs
+
+# Upload the images of an Outrank export to the public media bucket. Run it
+# once after the terraform apply that creates the bucket, with the Spaces key
+# pair in SPACES_ACCESS_KEY_ID and SPACES_SECRET_ACCESS_KEY.
+blog-upload-images export_dir:
+    bin/blog-upload-images "{{export_dir}}" "$(just tf-output -raw media_bucket_name | tail -1)" "$(just tf-output -raw media_bucket_region | tail -1)"
 
 # Expose the dev app on the reserved ngrok domain (OAuth callbacks, Stripe
 # dashboard webhooks, phone testing). Requires an authenticated ngrok agent

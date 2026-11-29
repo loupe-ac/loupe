@@ -30,5 +30,6 @@ resource "digitalocean_project_resources" "app" {
     "do:app:${module.app.app_id}",
     var.create_db_cluster ? "do:dbaas:${module.app.db_cluster_id}" : "",
     var.create_export_bucket ? digitalocean_spaces_bucket.exports[0].urn : "",
+    local.media_enabled ? digitalocean_spaces_bucket.media[0].urn : "",
   ])
 }

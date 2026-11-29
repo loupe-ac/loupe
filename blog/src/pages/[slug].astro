@@ -1,0 +1,136 @@
+---
+import { render } from 'astro:content';
+import Base from '../components/Base.astro';
+import PostCard from '../components/PostCard.astro';
+import {
+  authorName,
+  authorUrl,
+  displayDate,
+  isoDate,
+  postUrl,
+  posts,
+  readingMinutes,
+  wordCount,
+  type Post,
+} from '../posts';
+import { BLOG_NAME, BLOG_ORIGIN, BLOG_URL } from '../site.mjs';
+
+export async function getStaticPaths() {
+  const all = await posts();
+
+  return all.map((post) => ({
+    params: { slug: post.id },
+    props: { post, related: all.filter((other) => other.id !== post.id).slice(0, 3) },
+  }));
+}
+
+interface Props {
+  post: Post;
+  related: Post[];
+}
+
+const { post, related } = Astro.props;
+const { Content, headings } = await render(post);
+const { data } = post;
+const url = postUrl(post);
+const words = wordCount(post);
+const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
+const author = authorName(data.author);
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BlogPosting',
+    headline: data.title,
+    description: data.description,
+    url,
+    mainEntityOfPage: { '@type': 'WebPage', '@id': url },
+    datePublished: data.publishedAt,
+    dateModified: data.publishedAt,
+    inLanguage: 'en',
+    wordCount: words,
+    image: [data.image.src],
+    keywords: data.tags.join(', '),
+    author: { '@type': 'Person', name: author, url: authorUrl(data.author) },
+    publisher: { '@type': 'Organization', '@id': `${BLOG_URL}#organization`, name: BLOG_NAME, url: BLOG_ORIGIN },
+    isPartOf: { '@id': `${BLOG_URL}#blog` },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: BLOG_NAME, item: BLOG_URL },
+      { '@type': 'ListItem', position: 2, name: data.title, item: url },
+    ],
+  },
+];
+---
+
+<Base
+  title={`${data.title} | ${BLOG_NAME}`}
+  description={data.description}
+  canonical={url}
+  ogType="article"
+  image={data.image.src}
+  imageAlt={data.title}
+  jsonLd={jsonLd}
+>
+  <Fragment slot="head">
+    <meta property="article:published_time" content={isoDate(data.publishedAt)} />
+    <meta property="article:modified_time" content={isoDate(data.publishedAt)} />
+    {data.tags.map((tag) => <meta property="article:tag" content={tag} />)}
+  </Fragment>
+
+  <article class="blog-post">
+    <header class="blog-post__header">
+      <p class="blog-kicker"><a href={BLOG_URL}>Blog</a></p>
+      <h1 class="blog-post__title">{data.title}</h1>
+      <p class="blog-post__dek">{data.description}</p>
+      <p class="blog-meta">
+        <a href={authorUrl(data.author)} rel="author">{author}</a>
+        <span aria-hidden="true">·</span>
+        <time datetime={isoDate(data.publishedAt)}>{displayDate(data.publishedAt)}</time>
+        <span aria-hidden="true">·</span>
+        <span>{readingMinutes(words)} min read</span>
+      </p>
+    </header>
+    <figure class="blog-post__cover">
+      <img
+        src={data.image.src}
+        alt={data.title}
+        width={data.image.width}
+        height={data.image.height}
+        loading="eager"
+        fetchpriority="high"
+      />
+    </figure>
+    <div class="blog-post__layout">
+      {
+        toc.length > 0 && (
+          <aside class="blog-toc" aria-label="In this article">
+            <details open>
+              <summary>In this article</summary>
+              <ol>
+                {toc.map((heading) => (
+                  <li class={`blog-toc__item--${heading.depth}`}>
+                    <a href={`#${heading.slug}`}>{heading.text}</a>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          </aside>
+        )
+      }
+      <div class="blog-prose">
+        <Content />
+      </div>
+    </div>
+  </article>
+
+  <section class="blog-related" aria-labelledby="blog-related-title">
+    <h2 class="blog-section-title" id="blog-related-title">Keep reading</h2>
+    <div class="blog-grid">
+      {related.map((other) => <PostCard post={other} />)}
+    </div>
+  </section>
+</Base>

@@ -13,6 +13,14 @@ if [ -n "${SITE_HOST:-}" ] && [ -d /var/www/docs-build ] && [[ "$*" == *"/etc/su
     su-exec www-data bin/console app:site:stamp-docs
 fi
 
+# The same for the blog, when this instance serves it. nginx-config.sh decides
+# the same way, so a blog that nginx serves is always stamped.
+blog_static=${BLOG_STATIC:-}
+if [ -n "${SITE_HOST:-}" ] && [ -z "${BLOG_PROXY_HOST:-}" ] && [[ "${blog_static,,}" =~ ^(1|true|yes|on)$ ]] \
+    && [ -d /var/www/blog-build ] && [[ "$*" == *"/etc/supervisord.conf" ]]; then
+    su-exec www-data bin/console app:site:stamp-blog
+fi
+
 # nginx-config.sh writes the blog forward, the docs location and, when the site
 # has a host of its own, the site server.
 "$(dirname "$0")/nginx-config.sh"
