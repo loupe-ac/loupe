@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -170,13 +171,24 @@ func withoutCredentials(remote string) string {
 	if len(remote) > maxRemoteURL {
 		return ""
 	}
-	if u, err := url.Parse(remote); err == nil && u.User != nil {
+	u, err := url.Parse(remote)
+	if err != nil {
+		return redactURLs(remote)
+	}
+	if u.User != nil {
 		u.User = nil
 
 		return u.String()
 	}
 
 	return remote
+}
+
+var urlUser = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s'"]*@`)
+
+// redactURLs drops the user and password of every URL in text.
+func redactURLs(text string) string {
+	return urlUser.ReplaceAllString(text, "$1")
 }
 
 // listWorktrees reads `git worktree list --porcelain` in dir. It reads git

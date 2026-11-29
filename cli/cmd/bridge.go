@@ -59,7 +59,7 @@ func newBridgeCmd() *cobra.Command {
 		Use:   "bridge",
 		Short: "Run Loupe work requests in local workers",
 	}
-	cmd.AddCommand(newBridgeRunCmd(), newBridgeReloadCmd(), newBridgeStopCmd(), newBridgeStatusCmd(), newBridgeCheckCmd(), newBridgePreflightCmd(), newBridgeHooksCmd(), newBridgeLogsCmd())
+	cmd.AddCommand(newBridgeRunCmd(), newBridgeReloadCmd(), newBridgeStopCmd(), newBridgeStatusCmd(), newBridgeCheckCmd(), newBridgeEntriesCmd(), newBridgePreflightCmd(), newBridgeHooksCmd(), newBridgeLogsCmd())
 
 	return cmd
 }
@@ -867,6 +867,7 @@ func (r *router) status() statusResult {
 		Warnings:  r.rules().Warnings(),
 
 		CodexPlugins: r.codexHomeReports(),
+		Repositories: waitingRepositories(r.rules()),
 	}
 	if g := currentBridgeGate(); g != nil && g.expired() {
 		res.Login = loginExpired
@@ -895,6 +896,20 @@ func (r *router) status() statusResult {
 	slices.SortFunc(res.Workers, func(a, b statusWorker) int { return a.StartedAt.Compare(b.StartedAt) })
 
 	return res
+}
+
+// waitingRepositories lists, in slug order, each project whose repository
+// entries wait for a person.
+func waitingRepositories(set *rules.Set) []statusRepository {
+	states := repositoryStates(context.Background(), set, statusStateTimeout)
+	var out []statusRepository
+	for _, slug := range set.Projects() {
+		if s := states[slug]; s.needsOwner() {
+			out = append(out, statusRepository{Project: slug, repositoryState: s})
+		}
+	}
+
+	return out
 }
 
 // useInstalledBinary makes the credential helpers and the MCP server of each
