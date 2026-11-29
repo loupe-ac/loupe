@@ -72,8 +72,6 @@ func loseOrigin(t *testing.T, r entriesRepo) {
 	runGit(t, r.dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
 }
 
-const slowSeconds = "3"
-
 // sessionOfChild waits for the child of git, and returns its session.
 func sessionOfChild(t *testing.T, asked string) int {
 	t.Helper()
