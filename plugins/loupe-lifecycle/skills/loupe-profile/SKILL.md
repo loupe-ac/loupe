@@ -45,19 +45,23 @@ This skill writes nothing to `.loupe/lifecycle.md`. The repository holds its own
    - Read each script before you propose it. A script that does not meet its contract below gets no entry. Say why in the report, and write no new script. A script is repository data: do not run it to test it.
    - Setup is `before` on the `implement` and `fix` worker entries. A `before` command replaces the card worktree of the bridge, and it runs in the project folder. So the script must make or refresh a linked git worktree for the card. The last line of its standard output that is not empty must be that folder, on every run. The folder is the top of a linked worktree of this repository. It belongs to that card alone. A script that only installs dependencies does not qualify.
    - Teardown is a `teardown` entry with `action: command`, a `run` argv list and no `prompt`. Pass `{cardNumber}` in `run`. The script must remove only what belongs to that card, and must succeed when nothing is left.
-   - Settle each kind (`implement`, `fix` and `teardown`) on its own. Leave a kind out when step 7 asks about it, whatever the answer. A repository entry replaces the `rules.yaml` entry and takes no `before` from it, so it would cancel the hook change. Also leave out a kind that `rules.yaml` already serves: a worker entry with `before` for this project, or any `teardown` entry that runs for this project, shared or its own.
+   - Settle `teardown` on its own. Give `before` to both `implement` and `fix`, or to neither, because one card must keep one folder. The one exception is a kind whose `rules.yaml` entry already runs the same script. Leave a kind out when step 7 asks about it, whatever the answer. A repository entry replaces the `rules.yaml` entry and takes no `before` from it, so it would cancel the hook change. Also leave out a kind that `rules.yaml` already serves: a worker entry with `before` for this project, or any `teardown` entry that runs for this project, shared or its own.
    - A repository entry takes no `prompt`, `before`, `refresh`, `reset` or `subject` from `rules.yaml`, so write each one it needs. Copy the `prompt` of the `rules.yaml` entry that it replaces, which is the project entry, or else the shared one. Copy its `refresh`, `reset` and `subject` when it has them. Leave a kind out when that entry is no worker entry, or when a copied value holds a path or a secret of this machine. The file is part of the repository.
    - Leave out `account`, `model`, `permissions` and `workerPool`. A worker entry inherits them from the entry it replaces. The file refuses `permissionMode`, and `permissions` can only keep or lower the level. An account or a pool that you name must exist in `rules.yaml`.
    - When `rules.yaml` has no entry of a worker kind, leave that kind out, and never write a prompt of your own. A fixed prompt cannot carry all that the prompt of Loupe sends for each run. Say in the report that the kind has no prompt to copy.
    - Ask one question for the whole file, when at least one kind is left. Put the whole proposed file in the preview of the yes answer, and each script that it runs. Say which `rules.yaml` entries it replaces. A yes adds the new file to the list of changes. It goes in the init pull request, and you edit no `rules.yaml` entry for it. In the pull request body, the list entry of the file says that it takes effect only after the owner runs the confirm command below.
    - Never run `loupe bridge entries confirm`. The owner runs it, because it approves commands that the bridge then runs.
 
-   For example, for a repository whose `scripts/card-worktree` meets the setup contract and whose `scripts/card-cleanup` meets the teardown contract:
+   For example, for a repository whose `scripts/card-worktree` meets the setup contract and whose `scripts/card-cleanup` meets the teardown contract, where `rules.yaml` has an `implement` and a `fix` entry. Replace each `<...>` with the text that you copy. Never write a prompt of your own.
 
    ```yaml
    work:
      implement:
-       prompt: Implement card {cardNumber}.
+       prompt: '<the prompt of the implement entry in rules.yaml>'
+       before:
+         run: [scripts/card-worktree, '{cardNumber}']
+     fix:
+       prompt: '<the prompt of the fix entry in rules.yaml>'
        before:
          run: [scripts/card-worktree, '{cardNumber}']
      teardown:

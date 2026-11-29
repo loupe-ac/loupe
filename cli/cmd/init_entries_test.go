@@ -220,11 +220,11 @@ func TestInitDrop(t *testing.T) {
 	t.Run("bridge", func(t *testing.T) {
 		t.Setenv("TMPDIR", "/tmp")
 		w := newEntriesWorld(t, goneBuild)
-		fakeBridge(t, w.path, statusOps(says("its flags \x1b[2J refuse it")))
+		fakeBridge(t, w.path, statusOps(says("its check \x1b[2J refuses it")))
 
 		out := w.run(t, "y\n")
 
-		wantOutput(t, whatRemains(t, out), dropped, `its flags \x1b[2J refuse it`)
+		wantOutput(t, whatRemains(t, out), dropped, `its check \x1b[2J refuses it`)
 		// A later run stores nothing, and the bridge still drops the copy.
 		wantOutput(t, whatRemains(t, w.run(t, "")), dropped)
 	})

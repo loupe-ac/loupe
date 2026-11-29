@@ -2589,3 +2589,33 @@ func TestInitAllowHTTPSignsInToAPlainHTTPInstanceAndLoadsTheLogin(t *testing.T) 
 		t.Errorf("stored login = %+v, %v", stored, err)
 	}
 }
+
+// A pipe is no terminal, also when it holds a yes.
+func TestInitAutoUpdateReadsNoAnswerFromAPipe(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rules.yaml")
+	if err := os.WriteFile(path, []byte("projects: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = read.Close() })
+	if _, err := write.WriteString("y\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := write.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetIn(read)
+	cmd.SetOut(&out)
+
+	initAutoUpdate(cmd, path)
+
+	on, present, err := rules.ReadAutoUpdate(path)
+	if err != nil || !present || on || strings.Contains(out.String(), "Turn on automatic updates?") {
+		t.Fatalf("on = %v, present = %v, err = %v, output:\n%s", on, present, err, out.String())
+	}
+}

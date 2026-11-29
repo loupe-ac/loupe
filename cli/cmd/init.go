@@ -1455,15 +1455,18 @@ func initAutoUpdate(cmd *cobra.Command, path string) bool {
 		return false
 	}
 
-	stdin := cmd.InOrStdin()
-	in := lineReader(stdin)
-	// A stray yes, typed during an earlier step, must not turn updates on.
-	if err := discardTypedInput(stdin, in); err != nil {
-		step(out, "Auto-update", "failed", err.Error())
+	on = false
+	// The raw reader says whether it is a terminal. A buffered one does not.
+	if stdin := cmd.InOrStdin(); isTerminal(stdin) {
+		in := lineReader(stdin)
+		// A stray yes, typed during an earlier step, must not turn updates on.
+		if err := discardTypedInput(stdin, in); err != nil {
+			step(out, "Auto-update", "failed", err.Error())
 
-		return false
+			return false
+		}
+		on = confirmNo(out, in, "Turn on automatic updates?")
 	}
-	on = confirmNo(out, in, "Turn on automatic updates?")
 	if _, err := rules.SetAutoUpdate(path, on); err != nil {
 		step(out, "Auto-update", "failed", err.Error())
 

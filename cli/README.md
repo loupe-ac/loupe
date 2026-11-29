@@ -431,8 +431,7 @@ loupe init --repoint             # point a rule file entry that maps another fol
    the project has a confirmed copy, or the last fetched ref holds the file.
    When the rule file cannot be read, there is no such line. The list also
    holds a confirmed copy that the running bridge drops, also on a later run,
-   because the bridge checks it with its own `--permission-mode` and `--model`
-   flags. When the confirmed copy fails its check, the bridge check line names
+   with the reason that the bridge reports. When the confirmed copy fails its check, the bridge check line names
    the command, so no second line follows a failure.
 
     When the Loupe GitHub App does not cover the repository of the `origin` remote, step 13 asks the server about it with the lookup route of the public API. A repository that the App reaches and no project holds prints `Shared with Loupe, not in this project.`, and the link opens the picker with that repository ticked (`/projects/<id>/github/install?repository=owner/name`). This needs CLI 2.6.0 and a server that has the route. An older server, or a failed call, leaves the plain install link.

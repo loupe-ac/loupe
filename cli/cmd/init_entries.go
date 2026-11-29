@@ -113,7 +113,7 @@ func signOfRepositoryFile(ctx context.Context, configDir, slug, dir string) bool
 
 // droppedCopyAction is the line the owner owes when the running bridge drops
 // the confirmed copy of slug, and is empty when it does not. A bridge checks
-// the copy with its own flags, which init does not know.
+// the copy itself, and its answer can differ from the check of init.
 func droppedCopyAction(path, slug string) string {
 	sock, err := socketPath(path)
 	if err != nil || !initBridgeRuns(path) {
@@ -126,7 +126,7 @@ func droppedCopyAction(path, slug string) string {
 		return ""
 	}
 
-	return escapedLine(fmt.Sprintf("Fix %s or the flags of the running bridge. The running bridge runs no entry of %s for project %s, because %s. It checks the file with its own --permission-mode and --model flags.", path, repoentries.FilePath, slug, reason))
+	return escapedLine(fmt.Sprintf("Check %s. The running bridge runs no entry of %s for project %s, because %s.", path, repoentries.FilePath, slug, reason))
 }
 
 func ruleProjectDirs(path string) (map[string]string, error) {

@@ -202,7 +202,7 @@ The step never stops `loupe init`. It does not change the exit status, and it do
 
 - With no terminal, or without a yes, a line that gives the command that confirms the change.
 - After a failure, a line that gives the command that confirms the entries. A failed fetch gives this line only when the project has a confirmed copy, or the last fetched ref holds the file. Without either, the step only prints `skipped`.
-- A confirmed copy that the running bridge drops, also on a later run. The bridge checks the copy with its own `--permission-mode` and `--model` flags, so it can drop a copy that passed the check of `loupe init`. The line asks you to fix the rule file or those flags.
+- A confirmed copy that the running bridge drops, also on a later run. The running bridge checks the copy itself, so its answer can differ from the check of `loupe init`. The line gives the reason that the bridge reports.
 
 When the rule file cannot be read, the step adds no line. When the confirmed copy fails its check, the [bridge check](#the-bridge-check-in-the-last-lines) names the command. The step then adds no second line after a failure. It also adds no line for a dropped copy then, or after a failed start or reload of the bridge.
 
