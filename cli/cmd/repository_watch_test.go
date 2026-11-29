@@ -69,11 +69,16 @@ func loseOrigin(t *testing.T, r entriesRepo) {
 }
 
 // slowOrigin points the clone at an origin that does not answer for a while.
-func slowOrigin(t *testing.T, r entriesRepo) {
+// asked exists once git calls it, and gaveUp once it ends on its own.
+func slowOrigin(t *testing.T, r entriesRepo) (asked, gaveUp string) {
 	t.Helper()
-	t.Setenv("GIT_SSH_COMMAND", "sleep 8 #")
+	dir := t.TempDir()
+	asked, gaveUp = filepath.Join(dir, "asked"), filepath.Join(dir, "gave-up")
+	t.Setenv("GIT_SSH_COMMAND", "touch '"+asked+"'; sleep 8; touch '"+gaveUp+"' #")
 	t.Setenv("GIT_SSH_VARIANT", "simple")
 	runGit(t, r.dir, "remote", "set-url", "origin", "ssh://host.invalid/repo")
+
+	return asked, gaveUp
 }
 
 func TestAFetchReportsAChangeThatWaits(t *testing.T) {
@@ -170,9 +175,16 @@ func TestAFailedFetchKeepsTheLastRefAndTheLastGoodTime(t *testing.T) {
 func TestAFailedFetchDoesNotOverwriteTheRecord(t *testing.T) {
 	shortConfigHome(t)
 	r := newEntriesRepo(t, repoBuild)
-	_, w, set := watchOf(t, r)
-	fetchNow(w, set)
-	good := fetchTime(t, set, "loupe")
+	h, w, set := watchOf(t, r)
+	dir, err := config.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An old time, so a new write cannot give the same one.
+	good := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	if err := writeLastFetch(dir, "loupe", r.dir, r.origin, good); err != nil {
+		t.Fatal(err)
+	}
 	// The same URL, with nothing behind it.
 	if err := os.Rename(r.origin, r.origin+"-away"); err != nil {
 		t.Fatal(err)
@@ -181,7 +193,8 @@ func TestAFailedFetchDoesNotOverwriteTheRecord(t *testing.T) {
 
 	fetchNow(w, set)
 
-	if at := fetchTime(t, set, "loupe"); good == nil || at == nil || !at.Equal(*good) {
+	h.only(t, "repository_fetch_failed")
+	if at := fetchTime(t, set, "loupe"); at == nil || !at.Equal(good) {
 		t.Fatalf("last fetch = %v, want %v", at, good)
 	}
 }
@@ -304,18 +317,24 @@ func TestCloseEndsAFetchOfASlowOrigin(t *testing.T) {
 	shortConfigHome(t)
 	r := newEntriesRepo(t, repoBuild)
 	h, w, set := watchOf(t, r)
-	slowOrigin(t, r)
+	asked, gaveUp := slowOrigin(t, r)
 
-	began := time.Now()
 	w.fetchAll(set)
-	if took := time.Since(began); took > time.Second {
-		t.Fatalf("the start of the fetch took %s", took)
+	deadline := time.After(30 * time.Second)
+	for !exists(asked) {
+		select {
+		case <-deadline:
+			t.Fatal("git never called the origin")
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
-	time.Sleep(200 * time.Millisecond)
+	if exists(gaveUp) {
+		t.Fatal("fetchAll waited for the origin")
+	}
 	w.close()
 
-	if took := time.Since(began); took > 5*time.Second {
-		t.Fatalf("close took %s", took)
+	if exists(gaveUp) {
+		t.Fatal("close waited for the origin")
 	}
 	if got := h.events(t, "repository_fetch_failed"); len(got) != 0 {
 		t.Fatalf("a fetch that the shutdown ended is reported: %v", got)
