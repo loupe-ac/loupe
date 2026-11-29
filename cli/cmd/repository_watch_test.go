@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/loupe-ac/loupe/cli/internal/config"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 	"github.com/spf13/cobra"
+	"golang.org/x/sys/unix"
 )
 
 // watched gives h an open repository watch over its rule set.
@@ -68,13 +70,53 @@ func loseOrigin(t *testing.T, r entriesRepo) {
 	runGit(t, r.dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
 }
 
+const slowSeconds = "3"
+
+// sessionOfChild waits for the child of git, and returns its session.
+func sessionOfChild(t *testing.T, asked string) int {
+	t.Helper()
+	deadline := time.After(30 * time.Second)
+	for !exists(asked) {
+		select {
+		case <-deadline:
+			t.Fatal("git never called the origin")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	data, err := os.ReadFile(asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, err := unix.Getsid(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return sid
+}
+
+func ownSession(t *testing.T) int {
+	t.Helper()
+	sid, err := unix.Getsid(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return sid
+}
+
 // slowOrigin points the clone at an origin that does not answer for a while.
-// asked exists once git calls it, and gaveUp once it ends on its own.
+// asked holds the pid of the child of git once git calls it, and gaveUp exists
+// once that child ends on its own.
 func slowOrigin(t *testing.T, r entriesRepo) (asked, gaveUp string) {
 	t.Helper()
 	dir := t.TempDir()
 	asked, gaveUp = filepath.Join(dir, "asked"), filepath.Join(dir, "gave-up")
-	t.Setenv("GIT_SSH_COMMAND", "touch '"+asked+"'; sleep 8; touch '"+gaveUp+"' #")
+	t.Setenv("GIT_SSH_COMMAND", "echo $$ > '"+asked+".tmp'; mv '"+asked+".tmp' '"+asked+"'; sleep "+slowSeconds+"; touch '"+gaveUp+"' #")
 	t.Setenv("GIT_SSH_VARIANT", "simple")
 	runGit(t, r.dir, "remote", "set-url", "origin", "ssh://host.invalid/repo")
 
@@ -119,8 +161,163 @@ func TestAFetchAsksOriginForItsDefaultBranch(t *testing.T) {
 	if line := h.only(t, "repository_entries_pending"); str(t, line, "branch") != "next" {
 		t.Fatalf("line = %v", line)
 	}
-	if got := recordedDefaultBranch(context.Background(), r.dir); got != "next" {
-		t.Fatalf("recorded default branch = %q", got)
+	if got := recordedDefaultBranch(context.Background(), r.dir); got != "main" {
+		t.Fatalf("origin/HEAD = %q", got)
+	}
+	if got := stateIn(t, set).Branch; got != "next" {
+		t.Fatalf("the state reads %q", got)
+	}
+}
+
+func stateIn(t *testing.T, set *rules.Set) repositoryState {
+	t.Helper()
+
+	return repositoryStates(context.Background(), set, checkStateTimeout)["loupe"]
+}
+
+// handSet gives the clone of r a default branch that a person chose.
+func handSet(t *testing.T, r entriesRepo, branch string) {
+	t.Helper()
+	runGit(t, r.origin, "branch", branch)
+	r.fetch(t)
+	runGit(t, r.dir, "remote", "set-head", "origin", branch)
+}
+
+func seedRecord(t *testing.T, dir, origin, branch string, at time.Time) {
+	t.Helper()
+	configDir, err := config.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeLastFetch(configDir, "loupe", fetchRecord{Dir: dir, OriginURL: origin, Branch: branch, FetchedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func recordOf(t *testing.T, r entriesRepo) (fetchRecord, bool) {
+	t.Helper()
+	configDir, err := config.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return readFetchRecord(configDir, "loupe", r.dir, r.origin)
+}
+
+var oldFetch = time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+
+func TestAFetchLeavesAHandSetDefaultBranch(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, "")
+	handSet(t, r, "develop")
+	r.commit(t, repoBuild)
+	h, w, set := watchOf(t, r)
+
+	// The start and each reload run this fetch.
+	fetchNow(w, set)
+
+	if got := recordedDefaultBranch(context.Background(), r.dir); got != "develop" {
+		t.Fatalf("origin/HEAD = %q", got)
+	}
+	if got := stateIn(t, set); got.Branch != "main" || got.State != repositoryPending || got.PendingBlob != r.blob(t) {
+		t.Fatalf("state = %+v", got)
+	}
+	if line := h.only(t, "repository_entries_pending"); str(t, line, "branch") != "main" {
+		t.Fatalf("line = %v", line)
+	}
+}
+
+// A detached HEAD on origin names no default branch, so git's own record is a
+// guess.
+func TestAFetchDoesNotRecordAGuessedDefaultBranch(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, repoBuild)
+	handSet(t, r, "develop")
+	runGit(t, r.origin, "checkout", "--detach")
+	_, w, set := watchOf(t, r)
+
+	fetchNow(w, set)
+
+	if got, ok := recordOf(t, r); !ok || got.Branch != "" {
+		t.Fatalf("record = %+v, %v", got, ok)
+	}
+
+	seedRecord(t, r.dir, r.origin, "main", oldFetch)
+	fetchNow(w, set)
+
+	if got, ok := recordOf(t, r); !ok || got.Branch != "main" || !got.FetchedAt.After(oldFetch) {
+		t.Fatalf("record = %+v, %v", got, ok)
+	}
+}
+
+func TestAWorktreeFetchKeepsTheBranchThatOriginReported(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, repoBuild)
+	handSet(t, r, "develop")
+	_, w, _ := watchOf(t, r)
+	seedRecord(t, r.dir, r.origin, "main", oldFetch)
+
+	w.worktreeFetched("loupe", r.dir, "develop", true)
+	w.wg.Wait()
+
+	if got, ok := recordOf(t, r); !ok || got.Branch != "main" || !got.FetchedAt.Equal(oldFetch) {
+		t.Fatalf("a fetch of another branch changed the record: %+v, %v", got, ok)
+	}
+
+	w.worktreeFetched("loupe", r.dir, "main", true)
+	w.wg.Wait()
+
+	if got, ok := recordOf(t, r); !ok || got.Branch != "main" || !got.FetchedAt.After(oldFetch) {
+		t.Fatalf("record = %+v, %v", got, ok)
+	}
+}
+
+func TestAWorktreeFetchRecordsNoBranchOfItsOwn(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, repoBuild)
+	_, w, _ := watchOf(t, r)
+	// A record of another origin counts for nothing.
+	seedRecord(t, r.dir, "https://example.com/old.git", "old", oldFetch)
+
+	w.worktreeFetched("loupe", r.dir, "main", true)
+	w.wg.Wait()
+
+	if got, ok := recordOf(t, r); !ok || got.Branch != "" {
+		t.Fatalf("record = %+v, %v", got, ok)
+	}
+}
+
+func TestTheStateIgnoresTheBranchOfAnotherFolderOrOrigin(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, repoBuild)
+	_, _, set := watchOf(t, r)
+	for name, tc := range map[string]struct{ folder, origin string }{
+		"another folder": {t.TempDir(), r.origin},
+		"another origin": {r.dir, "https://example.com/old.git"},
+	} {
+		seedRecord(t, tc.folder, tc.origin, "old", oldFetch)
+		if got := stateIn(t, set); got.Branch != "main" || got.State != repositoryPending {
+			t.Errorf("%s: state = %+v", name, got)
+		}
+	}
+}
+
+func TestConfirmReplacesAStaleRecord(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, repoBuild)
+	handSet(t, r, "develop")
+	path := entriesRules(t, "loupe", r.dir)
+	seedRecord(t, r.dir, r.origin, "develop", oldFetch)
+
+	confirmNow(t, path, "loupe")
+
+	if got, ok := recordOf(t, r); !ok || got.Branch != "main" || !got.FetchedAt.After(oldFetch) {
+		t.Fatalf("record = %+v, %v", got, ok)
+	}
+	wantState(t, stateOf(t, path, "loupe"), repositoryConfirmed, "main", r.blob(t), "")
+	// Confirm still records the default branch for git.
+	if got := recordedDefaultBranch(context.Background(), r.dir); got != "main" {
+		t.Fatalf("origin/HEAD = %q", got)
 	}
 }
 
@@ -148,6 +345,127 @@ func TestEachPendingBlobIsReportedOnce(t *testing.T) {
 		str(t, got[1], "confirmed_blob") != confirmed {
 		t.Fatalf("lines = %v", got)
 	}
+}
+
+// The confirmed copy names an account that the rule file no longer has.
+func TestAChangeThatWaitsBehindAnInvalidCopyIsReported(t *testing.T) {
+	for name, change := range map[string]func(*testing.T, entriesRepo) string{
+		"another file": func(t *testing.T, r entriesRepo) string {
+			r.commit(t, repoBuild)
+
+			return r.blob(t)
+		},
+		"a removed file": func(t *testing.T, r entriesRepo) string {
+			r.remove(t)
+
+			return ""
+		},
+		"no change": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			shortConfigHome(t)
+			r := newEntriesRepo(t, "work:\n  fix: {prompt: y, account: claude}\n")
+			path := entriesRules(t, "loupe", r.dir)
+			confirmNow(t, path, "loupe")
+			confirmed := r.blob(t)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(strings.NewReplacer("  claude:\n", "  main:\n", "account: claude", "account: main").Replace(string(data))), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			set, err := rules.Load(path, rules.Defaults{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var log syncBuffer
+			w := newRepositoryWatch(newBridgeLogger(&log), path, func() *rules.Set { return set })
+			w.open(context.Background())
+			t.Cleanup(w.close)
+			h := &harness{log: &log}
+			pending := ""
+			if change != nil {
+				pending = change(t, r)
+			}
+
+			fetchNow(w, set)
+
+			if got := stateIn(t, set); got.State != repositoryInvalid || got.Reason == "" {
+				t.Fatalf("state = %+v", got)
+			}
+			if change == nil {
+				if got := h.events(t, "repository_entries_pending"); len(got) != 0 {
+					t.Fatalf("lines = %v", got)
+				}
+
+				return
+			}
+			line := h.only(t, "repository_entries_pending")
+			if str(t, line, "pending_blob") != pending || str(t, line, "confirmed_blob") != confirmed {
+				t.Fatalf("line = %v", line)
+			}
+		})
+	}
+}
+
+func TestAPendingBlobThatComesBackIsReportedAgain(t *testing.T) {
+	const b, c = "work:\n  ship: {action: command, run: [ship]}\n", "work:\n  ship: {action: command, run: [ship, all]}\n"
+	for name, between := range map[string]func(*testing.T, entriesRepo, *harness, *repositoryWatch, *rules.Set){
+		// The watch sees no state between the two fetches of b.
+		"after a confirm of another blob": func(t *testing.T, r entriesRepo, h *harness, _ *repositoryWatch, _ *rules.Set) {
+			r.commit(t, c)
+			confirmNow(t, h.router.rulesPath, "loupe")
+		},
+		"after nothing waits": func(t *testing.T, r entriesRepo, _ *harness, w *repositoryWatch, set *rules.Set) {
+			r.commit(t, repoBuild)
+			fetchNow(w, set)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			shortConfigHome(t)
+			r := newEntriesRepo(t, repoBuild)
+			h, w, set := watchOf(t, r)
+			confirmNow(t, h.router.rulesPath, "loupe")
+			r.commit(t, b)
+			first := r.blob(t)
+			fetchNow(w, set)
+			between(t, r, h, w, set)
+			r.commit(t, b)
+
+			fetchNow(w, set)
+
+			got := h.events(t, "repository_entries_pending")
+			if len(got) != 2 || str(t, got[0], "pending_blob") != first || str(t, got[1], "pending_blob") != first {
+				t.Fatalf("lines = %v", got)
+			}
+		})
+	}
+}
+
+// A state that git cannot read says nothing about what waits.
+func TestAnUnreadableStateDoesNotRepeatTheLine(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, repoBuild)
+	h, w, set := watchOf(t, r)
+	fetchNow(w, set)
+	if err := os.Rename(r.dir+"/.git", r.dir+"/.git-away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.dir+"/.git", []byte("no repository"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.report(context.Background(), "loupe")
+	if err := os.Remove(r.dir + "/.git"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(r.dir+"/.git-away", r.dir+"/.git"); err != nil {
+		t.Fatal(err)
+	}
+
+	w.report(context.Background(), "loupe")
+
+	h.only(t, "repository_entries_pending")
 }
 
 func TestAFailedFetchKeepsTheLastRefAndTheLastGoodTime(t *testing.T) {
@@ -182,7 +500,7 @@ func TestAFailedFetchDoesNotOverwriteTheRecord(t *testing.T) {
 	}
 	// An old time, so a new write cannot give the same one.
 	good := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-	if err := writeLastFetch(dir, "loupe", r.dir, r.origin, good); err != nil {
+	if err := writeLastFetch(dir, "loupe", fetchRecord{Dir: r.dir, OriginURL: r.origin, FetchedAt: good}); err != nil {
 		t.Fatal(err)
 	}
 	// The same URL, with nothing behind it.
@@ -206,10 +524,11 @@ func TestARecordCountsOnlyForItsFolderAndOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-	if err := writeLastFetch(dir, "loupe", "/work/loupe", "https://example.com/a.git", at); err != nil {
+	record := fetchRecord{Dir: "/work/loupe", OriginURL: "https://example.com/a.git", FetchedAt: at}
+	if err := writeLastFetch(dir, "loupe", record); err != nil {
 		t.Fatal(err)
 	}
-	if got := lastFetch(dir, "loupe", "/work/loupe/", "https://example.com/a.git"); got == nil || !got.Equal(at) {
+	if got, ok := readFetchRecord(dir, "loupe", "/work/loupe/", "https://example.com/a.git"); !ok || !got.FetchedAt.Equal(at) {
 		t.Fatalf("last fetch = %v", got)
 	}
 	for name, tc := range map[string]struct{ slug, folder, origin string }{
@@ -217,11 +536,11 @@ func TestARecordCountsOnlyForItsFolderAndOrigin(t *testing.T) {
 		"another origin":  {"loupe", "/work/loupe", "https://example.com/b.git"},
 		"another project": {"other", "/work/loupe", "https://example.com/a.git"},
 	} {
-		if got := lastFetch(dir, tc.slug, tc.folder, tc.origin); got != nil {
+		if got, ok := readFetchRecord(dir, tc.slug, tc.folder, tc.origin); ok {
 			t.Errorf("%s: last fetch = %v", name, got)
 		}
 	}
-	if err := writeLastFetch(dir, "../escape", "/work/loupe", "x", at); err == nil {
+	if err := writeLastFetch(dir, "../escape", record); err == nil {
 		t.Fatal("a slug that names another file passed")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "repository-entries")); !errors.Is(err, os.ErrNotExist) {
@@ -252,7 +571,7 @@ func TestAFetchRunsBesideAnotherFetchOfTheSameRef(t *testing.T) {
 		done := make(chan error, 2)
 		for range 2 {
 			go func() {
-				_, _, err := fetchOriginDefault(context.Background(), r.dir)
+				_, _, err := fetchOriginDefault(context.Background(), t.TempDir(), "loupe", r.dir)
 				done <- err
 			}()
 		}
@@ -320,13 +639,9 @@ func TestCloseEndsAFetchOfASlowOrigin(t *testing.T) {
 	asked, gaveUp := slowOrigin(t, r)
 
 	w.fetchAll(set)
-	deadline := time.After(30 * time.Second)
-	for !exists(asked) {
-		select {
-		case <-deadline:
-			t.Fatal("git never called the origin")
-		case <-time.After(10 * time.Millisecond):
-		}
+	// With no terminal, ssh cannot ask a question.
+	if sessionOfChild(t, asked) == ownSession(t) {
+		t.Fatal("an unattended fetch runs in the session of the bridge")
 	}
 	if exists(gaveUp) {
 		t.Fatal("fetchAll waited for the origin")
@@ -338,6 +653,32 @@ func TestCloseEndsAFetchOfASlowOrigin(t *testing.T) {
 	}
 	if got := h.events(t, "repository_fetch_failed"); len(got) != 0 {
 		t.Fatalf("a fetch that the shutdown ended is reported: %v", got)
+	}
+	// A child that outlived the kill would end on its own by now.
+	time.Sleep(4 * time.Second)
+	if exists(gaveUp) {
+		t.Fatal("the child of git outlived close")
+	}
+}
+
+func TestTheFetchOfConfirmKeepsTheTerminalSession(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, repoBuild)
+	asked, _ := slowOrigin(t, r)
+	configDir, err := config.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _, _ = readOriginFile(ctx, configDir, "loupe", r.dir)
+	}()
+	defer func() { cancel(); <-done }()
+
+	if sessionOfChild(t, asked) != ownSession(t) {
+		t.Fatal("confirm runs git away from its terminal")
 	}
 }
 
@@ -543,7 +884,7 @@ func TestBridgeCheckShowsTheLastGoodFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeLastFetch(dir, "loupe", r.dir, r.origin, time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)); err != nil {
+	if err := writeLastFetch(dir, "loupe", fetchRecord{Dir: r.dir, OriginURL: r.origin, FetchedAt: oldFetch}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -575,7 +916,7 @@ func TestBridgeStatusShowsTheLastGoodFetchOfEachProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-	if err := writeLastFetch(dir, "loupe", none.dir, none.origin, at); err != nil {
+	if err := writeLastFetch(dir, "loupe", fetchRecord{Dir: none.dir, OriginURL: none.origin, FetchedAt: at}); err != nil {
 		t.Fatal(err)
 	}
 	h := newHarness(t)

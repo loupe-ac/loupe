@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -147,10 +148,13 @@ func (c *entriesConfirm) project(ctx context.Context, slug string, named bool) (
 		return false, nil
 	}
 
-	read, found, err := readOriginFile(ctx, c.dirs[slug])
+	read, found, err := readOriginFile(ctx, c.configDir, slug, c.dirs[slug])
 	// A file that fails a check below still came with a good fetch.
 	if !read.fetchedAt.IsZero() {
-		if werr := writeLastFetch(c.configDir, slug, c.dirs[slug], read.origin, read.fetchedAt); werr != nil {
+		fetched := fetchRecord{Dir: c.dirs[slug], OriginURL: read.origin, Branch: read.branch, FetchedAt: read.fetchedAt}
+		if werr := writeLastFetch(c.configDir, slug, fetched); werr != nil {
+			// An old record would override the branch that confirm read.
+			removeFetchRecord(c.configDir, slug)
 			fmt.Fprintln(c.out, escapedLine(fmt.Sprintf("Warning: the time of the fetch of %s is not recorded: %v", slug, werr)))
 		}
 	}
@@ -226,15 +230,18 @@ type originFile struct {
 // readOriginFile fetches the default branch of origin and reads the repository
 // file on it. It resolves the blob once and reads the text by that id, so a ref
 // that moves afterwards changes nothing. found is false for a folder with no
-// git or no origin. After the fetch, it records the branch as the default one,
-// which the state check reads.
-func readOriginFile(ctx context.Context, dir string) (read originFile, found bool, err error) {
+// git or no origin. After the fetch, it records the branch as the default one
+// of origin, because the owner asked for it.
+func readOriginFile(ctx context.Context, configDir, slug, dir string) (read originFile, found bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	fetched, found, err := fetchOriginDefault(ctx, dir)
+	fetched, found, err := fetchOriginDefault(ctx, configDir, slug, dir)
 	read.origin, read.branch = fetched.origin, fetched.branch
 	if err != nil || !found {
 		return read, found, err
+	}
+	if _, err := readGit(ctx, dir, nil, "remote", "set-head", "origin", read.branch); err != nil {
+		return read, true, fmt.Errorf("could not record %s as the default branch of origin: %w", read.branch, err)
 	}
 	read.fetchedAt = time.Now()
 	file, err := repositoryFileOn(ctx, dir, read.branch, nil)
@@ -261,11 +268,11 @@ func readOriginFile(ctx context.Context, dir string) (read originFile, found boo
 }
 
 // originDefaultBranch asks origin for its default branch, because the one git
-// recorded can be old. When origin does not say, the recorded one stands in,
-// and the fetch that follows still has to reach origin.
-func originDefaultBranch(ctx context.Context, dir string) (string, error) {
+// recorded can be old. When origin does not say, last or else the one of git
+// stands in, reported is false, and the fetch that follows still has to reach
+// origin. last is the branch of the fetch record.
+func originDefaultBranch(ctx context.Context, dir, last string) (branch string, reported bool, err error) {
 	out, askErr := readGit(ctx, dir, nil, "ls-remote", "--symref", "origin", "HEAD")
-	branch := ""
 	for line := range strings.SplitSeq(string(out), "\n") {
 		if ref, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
 			if name, _, found := strings.Cut(ref, "\t"); found {
@@ -273,23 +280,24 @@ func originDefaultBranch(ctx context.Context, dir string) (string, error) {
 			}
 		}
 	}
+	reported = branch != ""
 	if branch == "" {
-		branch = recordedDefaultBranch(ctx, dir)
+		branch = cmp.Or(last, recordedDefaultBranch(ctx, dir))
 	}
 	if branch == "" {
 		if askErr != nil {
-			return "", fmt.Errorf("could not fetch the default branch of origin: %w", askErr)
+			return "", false, fmt.Errorf("could not fetch the default branch of origin: %w", askErr)
 		}
 
-		return "", errors.New("could not fetch: origin names no default branch")
+		return "", false, errors.New("could not fetch: origin names no default branch")
 	}
 	// The name comes from origin. A refspec must read it as a branch alone, and
 	// set-head must not read it as an option.
 	if _, err := readGit(ctx, dir, nil, "check-ref-format", "refs/heads/"+branch); err != nil || strings.HasPrefix(branch, "-") {
-		return "", fmt.Errorf("origin names the default branch %q, which is no branch name", branch)
+		return "", false, fmt.Errorf("origin names the default branch %q, which is no branch name", branch)
 	}
 
-	return branch, nil
+	return branch, reported, nil
 }
 
 // check loads the rule file with the new text of one project, as the bridge

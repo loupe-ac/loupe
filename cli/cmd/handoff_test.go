@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,6 +112,40 @@ func (h *harness) frozen() (paused, frozen bool) {
 	defer h.router.mu.Unlock()
 
 	return h.router.paused, h.router.frozen
+}
+
+// A fetch must end before the exec, which runs no deferred close.
+func TestAHandoverEndsTheRepositoryWatchAndReopensItAfterAFailedExec(t *testing.T) {
+	h, b, _ := newTestHandoff(t)
+	w := watched(t, h)
+	var ended atomic.Bool
+	w.spawn(func(ctx context.Context) {
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond)
+		ended.Store(true)
+	})
+	var endedAtExec, openAtExec bool
+	b.exec = func(string, []string, []string) error {
+		endedAtExec, openAtExec = ended.Load(), watchIsOpen(w)
+
+		return errExecCaptured
+	}
+
+	b.handover(h.router, "1.0.0")(context.Background(), candidate(t, "1.2.0"), "/staged/loupe")
+
+	if !endedAtExec || openAtExec {
+		t.Fatalf("at the exec, the fetch ended = %v and the watch was open = %v", endedAtExec, openAtExec)
+	}
+	if !watchIsOpen(w) {
+		t.Fatal("the watch stayed closed after a failed exec")
+	}
+}
+
+func watchIsOpen(w *repositoryWatch) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.ctx != nil && w.ctx.Err() == nil
 }
 
 // A staged binary that fails its preflight is rejected before the router

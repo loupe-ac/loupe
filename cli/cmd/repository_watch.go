@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -43,17 +44,20 @@ func branchRefspec(branch string) string {
 // originFetch is a fetch of the default branch of origin.
 type originFetch struct {
 	origin, branch string
+	// reported says that origin named the branch. If not, it is a local guess.
+	reported bool
 }
 
-// fetchOriginDefault asks origin for its default branch, fetches that branch
-// and records it as the default one, which the state check reads. found is
-// false for a folder with no git or no origin. The caller bounds ctx.
-func fetchOriginDefault(ctx context.Context, dir string) (out originFetch, found bool, err error) {
+// fetchOriginDefault asks origin for its default branch and fetches it. It
+// never writes origin/HEAD, which a person can set and a new worktree reads.
+// found is false for a folder with no git or no origin. The caller bounds ctx.
+func fetchOriginDefault(ctx context.Context, configDir, slug, dir string) (out originFetch, found bool, err error) {
 	out.origin, found, err = repositoryOrigin(ctx, dir)
 	if err != nil || !found {
 		return out, found, err
 	}
-	if out.branch, err = originDefaultBranch(ctx, dir); err != nil {
+	last, _ := readFetchRecord(configDir, slug, dir, out.origin)
+	if out.branch, out.reported, err = originDefaultBranch(ctx, dir, last.Branch); err != nil {
 		return out, true, err
 	}
 	err = retryRefLock(func() error {
@@ -64,11 +68,14 @@ func fetchOriginDefault(ctx context.Context, dir string) (out originFetch, found
 	if err != nil {
 		return out, true, fmt.Errorf("could not fetch %s from origin: %w", out.branch, err)
 	}
-	if _, err := readGit(ctx, dir, nil, "remote", "set-head", "origin", out.branch); err != nil {
-		return out, true, fmt.Errorf("could not record %s as the default branch of origin: %w", out.branch, err)
-	}
 
 	return out, true, nil
+}
+
+// stateBranch is the branch that the state compares with: the one of the fetch
+// record, then origin/HEAD, then the one of the confirmed copy.
+func stateBranch(fetched, originHead, confirmed string) string {
+	return cmp.Or(fetched, originHead, confirmed)
 }
 
 // fetchRecordFolder holds the last good fetch of each project, in the config
@@ -77,8 +84,11 @@ const fetchRecordFolder = "repository-fetches"
 
 // fetchRecord counts only for the folder and the origin that it names.
 type fetchRecord struct {
-	Dir       string    `json:"dir"`
-	OriginURL string    `json:"originUrl"`
+	Dir       string `json:"dir"`
+	OriginURL string `json:"originUrl"`
+	// Branch is the default branch of origin as origin or a confirm gave it,
+	// and "" when neither did.
+	Branch    string    `json:"branch,omitempty"`
 	FetchedAt time.Time `json:"fetchedAt"`
 }
 
@@ -90,12 +100,13 @@ func fetchRecordPath(configDir, slug string) (string, error) {
 	return filepath.Join(configDir, fetchRecordFolder, slug+".json"), nil
 }
 
-func writeLastFetch(configDir, slug, dir, origin string, at time.Time) error {
+func writeLastFetch(configDir, slug string, r fetchRecord) error {
 	path, err := fetchRecordPath(configDir, slug)
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(fetchRecord{Dir: filepath.Clean(dir), OriginURL: origin, FetchedAt: at.UTC().Truncate(time.Second)})
+	r.Dir, r.FetchedAt = filepath.Clean(r.Dir), r.FetchedAt.UTC().Truncate(time.Second)
+	data, err := json.Marshal(r)
 	if err != nil {
 		return err
 	}
@@ -106,23 +117,28 @@ func writeLastFetch(configDir, slug, dir, origin string, at time.Time) error {
 	return update.ReplaceFile(path, data, 0o600, nil)
 }
 
-// lastFetch is the time of the last good fetch of a project, and nil when no
-// record of this folder and origin can be read.
-func lastFetch(configDir, slug, dir, origin string) *time.Time {
+func removeFetchRecord(configDir, slug string) {
+	if path, err := fetchRecordPath(configDir, slug); err == nil {
+		_ = os.Remove(path)
+	}
+}
+
+// readFetchRecord is the record of the last good fetch of a project. ok is
+// false when no record of this folder and origin can be read.
+func readFetchRecord(configDir, slug, dir, origin string) (r fetchRecord, ok bool) {
 	path, err := fetchRecordPath(configDir, slug)
 	if err != nil {
-		return nil
+		return fetchRecord{}, false
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return fetchRecord{}, false
 	}
-	var r fetchRecord
 	if json.Unmarshal(data, &r) != nil || r.Dir != filepath.Clean(dir) || r.OriginURL != origin || r.FetchedAt.IsZero() {
-		return nil
+		return fetchRecord{}, false
 	}
 
-	return &r.FetchedAt
+	return r, true
 }
 
 type fetchObserverKey struct{}
@@ -134,6 +150,9 @@ func observeFetch(ctx context.Context, branch string, ok bool) {
 		f(branch, ok)
 	}
 }
+
+// unattendedKey marks a ctx whose git calls have nobody to answer a question.
+type unattendedKey struct{}
 
 // repositoryWatch fetches the default branch of each project, and says when a
 // change to its repository file waits for the owner. It never applies one. A
@@ -150,12 +169,16 @@ type repositoryWatch struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-	// told holds each project and pending blob that the log already names.
-	told map[[2]string]bool
+	// told holds, for each project with a change that waits, the confirmed and
+	// pending blobs that the log named last.
+	told map[string][2]string
+
+	// recordMu keeps one write of a fetch record from undoing another.
+	recordMu sync.Mutex
 }
 
 func newRepositoryWatch(log *slog.Logger, rulesPath string, set func() *rules.Set) *repositoryWatch {
-	return &repositoryWatch{log: log, rulesPath: rulesPath, set: set, slots: make(chan struct{}, stateReaders), told: map[[2]string]bool{}}
+	return &repositoryWatch{log: log, rulesPath: rulesPath, set: set, slots: make(chan struct{}, stateReaders), told: map[string][2]string{}}
 }
 
 func (w *repositoryWatch) open(ctx context.Context) {
@@ -164,7 +187,7 @@ func (w *repositoryWatch) open(ctx context.Context) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.ctx, w.cancel = context.WithCancel(ctx)
+	w.ctx, w.cancel = context.WithCancel(context.WithValue(ctx, unattendedKey{}, true))
 }
 
 // close ends each fetch and waits for it.
@@ -223,9 +246,13 @@ func (w *repositoryWatch) fetchAll(set *rules.Set) {
 }
 
 func (w *repositoryWatch) fetch(ctx context.Context, slug, dir string) {
+	configDir, err := config.Dir()
+	if err != nil {
+		return
+	}
 	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	got, found, err := fetchOriginDefault(fetchCtx, dir)
+	got, found, err := fetchOriginDefault(fetchCtx, configDir, slug, dir)
 	switch {
 	case ctx.Err() != nil:
 		// The watch closed, so the failure says nothing about origin.
@@ -233,16 +260,20 @@ func (w *repositoryWatch) fetch(ctx context.Context, slug, dir string) {
 		// Info, so an offline start leaves the last error of the status alone.
 		w.log.Info("repository_fetch_failed", "project", slug, "error", err.Error())
 	case found:
-		w.record(slug, dir, got.origin, time.Now())
+		at := time.Now()
+		w.recordMu.Lock()
+		defer w.recordMu.Unlock()
+		last, _ := readFetchRecord(configDir, slug, dir, got.origin)
+		if got.reported {
+			last.Branch = got.branch
+		}
+		w.record(configDir, slug, fetchRecord{Dir: dir, OriginURL: got.origin, Branch: last.Branch, FetchedAt: at})
 	}
 }
 
-func (w *repositoryWatch) record(slug, dir, origin string, at time.Time) {
-	configDir, err := config.Dir()
-	if err == nil {
-		err = writeLastFetch(configDir, slug, dir, origin, at)
-	}
-	if err != nil {
+// record writes r. The caller holds recordMu.
+func (w *repositoryWatch) record(configDir, slug string, r fetchRecord) {
+	if err := writeLastFetch(configDir, slug, r); err != nil {
 		w.log.Info("repository_fetch_not_recorded", "project", slug, "error", err.Error())
 	}
 }
@@ -259,27 +290,43 @@ func (w *repositoryWatch) observe(ctx context.Context, slug, dir string) context
 	})
 }
 
-// worktreeFetched takes the fetch that a new worktree ran. It records a good
-// one only when the state reads the branch it brought, which is the one that
-// git records as the default of origin.
+// worktreeFetched takes the fetch that a new worktree ran. It records the time
+// of a good one only when the state reads the branch it brought. That branch is
+// a local choice, so the record keeps its own.
 func (w *repositoryWatch) worktreeFetched(slug, dir, branch string, ok bool) {
 	at := time.Now()
 	w.spawn(func(ctx context.Context) {
 		if ok {
-			readCtx, cancel := context.WithTimeout(ctx, checkStateTimeout)
-			defer cancel()
-			if recordedDefaultBranch(readCtx, dir) == branch {
-				if origin, found, err := repositoryOrigin(readCtx, dir); err == nil && found {
-					w.record(slug, dir, origin, at)
-				}
-			}
+			w.recordWorktreeFetch(ctx, slug, dir, branch, at)
 		}
 		w.report(ctx, slug)
 	})
 }
 
-// report logs a pending change once for each project and blob. The level is
-// Info, because nothing failed, and `loupe bridge status` lists the project.
+func (w *repositoryWatch) recordWorktreeFetch(ctx context.Context, slug, dir, branch string, at time.Time) {
+	configDir, err := config.Dir()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, checkStateTimeout)
+	defer cancel()
+	origin, found, err := repositoryOrigin(ctx, dir)
+	if err != nil || !found {
+		return
+	}
+	head := recordedDefaultBranch(ctx, dir)
+	confirmed, _ := repoentries.Read(configDir, slug)
+	w.recordMu.Lock()
+	defer w.recordMu.Unlock()
+	last, _ := readFetchRecord(configDir, slug, dir, origin)
+	if stateBranch(last.Branch, head, confirmed.Branch) == branch {
+		w.record(configDir, slug, fetchRecord{Dir: dir, OriginURL: origin, Branch: last.Branch, FetchedAt: at})
+	}
+}
+
+// report logs a change that waits, once until the confirmed or the pending blob
+// changes, or until nothing waits. A confirmed copy that fails its check can
+// also have one. The level is Info, because nothing failed.
 func (w *repositoryWatch) report(ctx context.Context, slug string) {
 	configDir, err := config.Dir()
 	if err != nil {
@@ -288,15 +335,20 @@ func (w *repositoryWatch) report(ctx context.Context, slug string) {
 	ctx, cancel := context.WithTimeout(ctx, checkStateTimeout)
 	defer cancel()
 	state := repositoryStateOf(ctx, w.set(), configDir, slug)
-	if state.State != repositoryPending {
+	// An unreadable ref says nothing about what waits.
+	if state.compared == repositoryUnreadable {
 		return
 	}
-	key := [2]string{slug, state.PendingBlob}
+	blobs := [2]string{state.ConfirmedBlob, state.PendingBlob}
 	w.mu.Lock()
-	told := w.told[key]
-	w.told[key] = true
+	last, told := w.told[slug]
+	if state.compared == repositoryPending {
+		w.told[slug] = blobs
+	} else {
+		delete(w.told, slug)
+	}
 	w.mu.Unlock()
-	if told {
+	if state.compared != repositoryPending || told && last == blobs {
 		return
 	}
 	w.log.Info("repository_entries_pending", "project", slug, "branch", state.Branch,
