@@ -686,7 +686,7 @@ func (s *Set) CommandEntries() []CommandEntry {
 	}
 	for _, slug := range s.Projects() {
 		// A covered copy never holds a command, because no experiment covers one.
-		for _, kind := range s.ownKinds(slug) {
+		for _, kind := range s.OwnKinds(slug) {
 			if e, _, _ := s.ownEntryFor(slug, kind); e.Action == ActionCommand {
 				out = append(out, CommandEntry{Name: kind, Entry: e, Slug: slug})
 			}

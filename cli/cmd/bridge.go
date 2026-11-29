@@ -336,6 +336,7 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 	warnUnknownModes(r.log, set)
 	warnMovedHooks(r.log, set)
 	warnAgentsOff(r.log, set)
+	warnRepositoryEntries(r.log, set)
 	warnCommandEntriesCut(r.log, set)
 	warnAccountsOff(r.log, accounts)
 
@@ -387,6 +388,16 @@ func warnMovedHooks(log *slog.Logger, set *rules.Set) {
 		if e.Moved() {
 			log.Warn("hook_package_moved", "hook", e.ID(), "fix", "loupe bridge hooks install "+e.CanonicalID()+"@"+e.Ref)
 		}
+	}
+}
+
+// warnRepositoryEntries names each project whose repository entries the set
+// dropped, and why.
+func warnRepositoryEntries(log *slog.Logger, set *rules.Set) {
+	problems := set.RepositoryProblems()
+	for _, slug := range slices.Sorted(maps.Keys(problems)) {
+		log.Warn("repository_entries_invalid", "project", slug, "error", problems[slug],
+			"message", "The bridge runs no entry of the repository file of this project.")
 	}
 }
 

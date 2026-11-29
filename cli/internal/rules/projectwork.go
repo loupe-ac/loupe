@@ -75,9 +75,9 @@ func (s *Set) OwnEntryFor(slug, kind string) (WorkEntry, Layer, bool) {
 	return s.ownEntryFor(slug, kind)
 }
 
-// ownKinds lists the kinds for which a project has an entry of its own, in name
+// OwnKinds lists the kinds for which a project has an entry of its own, in name
 // order.
-func (s *Set) ownKinds(slug string) []string {
+func (s *Set) OwnKinds(slug string) []string {
 	var out []string
 	for _, layer := range []map[string]map[string]WorkEntry{s.repoWork, s.projectWork, s.coveredWork} {
 		out = slices.AppendSeq(out, maps.Keys(layer[slug]))
@@ -108,7 +108,7 @@ func (s *Set) allEntries() []WorkEntry {
 		out = append(out, s.work[kind])
 	}
 	for _, slug := range s.workSlugs() {
-		for _, kind := range s.ownKinds(slug) {
+		for _, kind := range s.OwnKinds(slug) {
 			w, _, _ := s.ownEntryFor(slug, kind)
 			out = append(out, w)
 		}
