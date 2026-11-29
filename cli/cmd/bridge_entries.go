@@ -110,16 +110,18 @@ func confirmEntries(cmd *cobra.Command, rulesPath, project string, yes bool) err
 	}
 
 	var failed []error
-	stored := false
+	var changed []string
 	for _, slug := range targets {
 		wrote, err := c.project(cmd.Context(), slug, project != "")
-		stored = stored || wrote
+		if wrote {
+			changed = append(changed, slug)
+		}
 		if err != nil {
 			failed = append(failed, fmt.Errorf("%s: %w", slug, err))
 		}
 	}
-	if stored {
-		if err := reloadAfterConfirm(cmd, path); err != nil {
+	if len(changed) > 0 {
+		if err := reloadAfterConfirm(cmd, configDir, path, changed); err != nil {
 			failed = append(failed, err)
 		}
 	} else if project == "" && len(failed) == 0 {
@@ -148,11 +150,15 @@ func (c *entriesConfirm) project(ctx context.Context, slug string, named bool) (
 		return false, err
 	}
 	if !found {
-		if hasCopy {
-			return false, fmt.Errorf("the folder %s has no git origin, and a copy is confirmed", c.dirs[slug])
+		if !hasCopy {
+			return nothing(c.dirs[slug] + " has no git origin")
 		}
-
-		return nothing(c.dirs[slug] + " has no git origin")
+		// With no origin there is no file, so the one change left is to remove
+		// the copy.
+		read.lost = "the folder " + c.dirs[slug] + " has no git origin"
+		if !isDir(c.dirs[slug]) {
+			read.lost = "the folder " + c.dirs[slug] + " does not exist"
+		}
 	}
 	if read.blob == "" && !hasCopy {
 		return nothing("origin/" + read.branch + " holds no " + repoentries.FilePath)
@@ -199,16 +205,19 @@ func (c *entriesConfirm) project(ctx context.Context, slug string, named bool) (
 }
 
 // originFile is the repository file on the default branch of origin. blob and
-// text are empty when the branch holds no such file.
+// text are empty when the branch holds no such file. lost says why a folder
+// has no origin to read.
 type originFile struct {
 	origin, branch, blob string
 	text                 []byte
+	lost                 string
 }
 
 // readOriginFile fetches the default branch of origin and reads the repository
 // file on it. It resolves the blob once and reads the text by that id, so a ref
 // that moves afterwards changes nothing. found is false for a folder with no
-// git or no origin.
+// git or no origin. After the fetch, it records the branch as the default one,
+// which the state check reads.
 func readOriginFile(ctx context.Context, dir string) (read originFile, found bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
@@ -223,7 +232,10 @@ func readOriginFile(ctx context.Context, dir string) (read originFile, found boo
 	if _, err := readGit(ctx, dir, nil, "fetch", "--no-tags", "--no-recurse-submodules", "origin", ref); err != nil {
 		return read, true, fmt.Errorf("could not fetch %s from origin: %w", read.branch, err)
 	}
-	file, err := repositoryFileOn(ctx, dir, read.branch)
+	if _, err := readGit(ctx, dir, nil, "remote", "set-head", "origin", read.branch); err != nil {
+		return read, true, fmt.Errorf("could not record %s as the default branch of origin: %w", read.branch, err)
+	}
+	file, err := repositoryFileOn(ctx, dir, read.branch, nil)
 	if err != nil || file.id == "" {
 		return read, true, err
 	}
@@ -269,8 +281,9 @@ func originDefaultBranch(ctx context.Context, dir string) (string, error) {
 
 		return "", errors.New("could not fetch: origin names no default branch")
 	}
-	// The name comes from origin, and a refspec must read it as a branch alone.
-	if _, err := readGit(ctx, dir, localOnly, "check-ref-format", "refs/heads/"+branch); err != nil {
+	// The name comes from origin. A refspec must read it as a branch alone, and
+	// set-head must not read it as an option.
+	if _, err := readGit(ctx, dir, nil, "check-ref-format", "refs/heads/"+branch); err != nil || strings.HasPrefix(branch, "-") {
 		return "", fmt.Errorf("origin names the default branch %q, which is no branch name", branch)
 	}
 
@@ -302,6 +315,12 @@ func (c *entriesConfirm) check(slug string, read originFile) error {
 	}
 	after, err := rules.ParseWith(data, rules.Defaults{}, next)
 	if err != nil {
+		// A removal cannot break a rule file that already fails to load, such as
+		// one that maps a folder that is gone.
+		if read.blob == "" && before == nil {
+			return nil
+		}
+
 		return fmt.Errorf("nothing is confirmed, because the rule file %s does not load with these entries: %w", c.rulesPath, err)
 	}
 	if problem := after.RepositoryProblems()[slug]; problem != "" {
@@ -320,7 +339,9 @@ func (c *entriesConfirm) check(slug string, read originFile) error {
 func (c *entriesConfirm) show(slug string, read originFile, record repoentries.Record, hasCopy bool, readErr error) error {
 	var b strings.Builder
 	var entries map[string]string
-	if read.blob == "" {
+	if read.lost != "" {
+		fmt.Fprintf(&b, "%s: %s, so a yes removes the confirmed copy.\n", slug, read.lost)
+	} else if read.blob == "" {
 		fmt.Fprintf(&b, "%s: origin/%s of %s holds no %s, so a yes removes the confirmed copy.\n", slug, read.branch, read.origin, repoentries.FilePath)
 	} else {
 		fmt.Fprintf(&b, "%s: %s on origin/%s of %s, blob %s\n", slug, repoentries.FilePath, read.branch, read.origin, read.blob)
@@ -337,7 +358,7 @@ func (c *entriesConfirm) show(slug string, read originFile, record repoentries.R
 		}
 		if readErr != nil || err != nil {
 			fmt.Fprintln(&b, "The confirmed copy cannot be read, so each entry shows as added.")
-		} else if record.OriginURL != read.origin {
+		} else if read.lost == "" && record.OriginURL != read.origin {
 			fmt.Fprintf(&b, "The confirmed copy came from another origin: %s\n", record.OriginURL)
 		}
 	}
@@ -461,25 +482,71 @@ func lineRuns(then, now []string) []string {
 }
 
 // reloadAfterConfirm asks the bridge that reads the rule file to reload, as
-// `loupe bridge reload` does.
-func reloadAfterConfirm(cmd *cobra.Command, path string) error {
+// `loupe bridge reload` does. rules.yaml can change while a question waits, so
+// it then fails for each changed project whose copy a bridge drops.
+func reloadAfterConfirm(cmd *cobra.Command, configDir, path string, changed []string) error {
 	sock, err := socketPath(path)
 	if err != nil {
 		return err
 	}
 	res, err := requestReload(sock)
-	if connRefused(err) || errors.Is(err, fs.ErrNotExist) {
+	running := true
+	switch {
+	case connRefused(err) || errors.Is(err, fs.ErrNotExist):
+		running = false
 		fmt.Fprintln(cmd.OutOrStdout(), "No running bridge reads "+path+". A bridge reads the entries when it starts.")
-
+	case err != nil:
+		return fmt.Errorf("the entries are stored, but the reload failed, so run `loupe bridge reload`: %w", err)
+	case !res.OK:
+		return fmt.Errorf("the entries are stored, but the bridge did not apply them: %s", strings.Join(res.Problems, "; "))
+	default:
+		printReload(cmd.OutOrStdout(), path, res)
+	}
+	// A removal leaves no copy that a bridge can drop.
+	var kept []string
+	for _, slug := range changed {
+		if _, err := repoentries.Read(configDir, slug); !errors.Is(err, fs.ErrNotExist) {
+			kept = append(kept, slug)
+		}
+	}
+	if len(kept) == 0 {
 		return nil
 	}
+	problems, err := droppedCopies(sock, path, running)
 	if err != nil {
-		return fmt.Errorf("the entries are stored, but the reload failed, so run `loupe bridge reload`: %w", err)
+		return err
 	}
-	if !res.OK {
-		return fmt.Errorf("the entries are stored, but the bridge did not apply them: %s", strings.Join(res.Problems, "; "))
+	var failed []error
+	for _, slug := range kept {
+		if reason, ok := problems[slug]; ok {
+			failed = append(failed, fmt.Errorf("%s: the entries are stored, but the bridge drops them: %s", slug, reason))
+		}
 	}
-	printReload(cmd.OutOrStdout(), path, res)
 
-	return nil
+	return errors.Join(failed...)
+}
+
+// droppedCopies maps each project whose copy the bridge drops to the reason. A
+// running bridge says it in its status. With no answer from one, it loads the
+// rule file here as a bridge does.
+func droppedCopies(sock, path string, running bool) (map[string]string, error) {
+	if running {
+		// A refusal holds problems, and no repository.
+		if res, err := requestStatus(sock); err == nil && len(res.Problems) == 0 {
+			out := map[string]string{}
+			for _, r := range res.Repositories {
+				if r.State == repositoryInvalid {
+					out[r.Project] = r.Reason
+				}
+			}
+
+			return out, nil
+		}
+	}
+	set, err := rules.Load(path, rules.Defaults{})
+	if err != nil {
+		return nil, fmt.Errorf("the entries are stored, but the rule file no longer loads: %w", err)
+	}
+
+	return set.RepositoryProblems(), nil
 }

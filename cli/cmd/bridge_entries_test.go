@@ -568,3 +568,146 @@ func TestRedactURLsDropsTheCredentials(t *testing.T) {
 		t.Errorf("withoutCredentials = %q", got)
 	}
 }
+
+// The state check reads the origin/HEAD that git recorded, so a confirmation
+// has to record the branch that it stored.
+func TestConfirmRecordsARenamedDefaultBranch(t *testing.T) {
+	for name, prune := range map[string]bool{"with the old ref": false, "after a prune": true} {
+		t.Run(name, func(t *testing.T) {
+			shortConfigHome(t)
+			r := newEntriesRepo(t, repoBuild)
+			path := entriesRules(t, "loupe", r.dir)
+			confirmNow(t, path, "loupe")
+			runGit(t, r.origin, "branch", "-m", "main", "next")
+			r.commit(t, "work:\n  ship: {action: command, run: [ship]}\n")
+			if prune {
+				runGit(t, r.dir, "fetch", "--prune", "origin")
+			}
+
+			confirmNow(t, path, "loupe")
+
+			wantState(t, stateOf(t, path, "loupe"), repositoryConfirmed, "next", r.blob(t), "")
+		})
+	}
+}
+
+func TestConfirmRefusesABranchNameThatReadsAsAnOption(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, repoBuild)
+	runGit(t, r.origin, "update-ref", "refs/heads/-d", "HEAD")
+	runGit(t, r.origin, "symbolic-ref", "HEAD", "refs/heads/-d")
+	path := entriesRules(t, "loupe", r.dir)
+
+	_, err := runConfirm(t, noTerminal(t), "--project", "loupe", "--rules", path, "--yes")
+
+	if err == nil || !strings.Contains(err.Error(), "no branch name") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := runGit(t, r.dir, "symbolic-ref", "refs/remotes/origin/HEAD"); got != "refs/remotes/origin/main" {
+		t.Fatalf("origin/HEAD = %q", got)
+	}
+}
+
+func TestConfirmReadsTheFileInATreelessClone(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, "")
+	runGit(t, r.origin, "config", "uploadpack.allowFilter", "true")
+	dir := filepath.Join(t.TempDir(), "treeless")
+	// A path as the URL would copy the objects and ignore the filter.
+	runGit(t, r.origin, "clone", "--filter=tree:0", "file://"+r.origin, dir)
+	r.commit(t, repoBuild)
+	path := entriesRules(t, "loupe", dir)
+
+	confirmNow(t, path, "loupe")
+
+	if record, _ := storedCopy(t, "loupe"); record.Text != repoBuild {
+		t.Fatalf("record = %+v", record)
+	}
+}
+
+func TestConfirmOffersToRemoveTheCopyOfAFolderWithNoOrigin(t *testing.T) {
+	for name, tc := range map[string]struct {
+		lose func(t *testing.T, dir string)
+		want string
+	}{
+		"no origin": {func(t *testing.T, dir string) { runGit(t, dir, "remote", "remove", "origin") }, "has no git origin"},
+		"no folder": {func(t *testing.T, dir string) {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+		}, "does not exist"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			shortConfigHome(t)
+			r := newEntriesRepo(t, repoBuild)
+			path := entriesRules(t, "loupe", r.dir)
+			confirmNow(t, path, "loupe")
+			tc.lose(t, r.dir)
+
+			for _, in := range []io.Reader{strings.NewReader("n\n"), noTerminal(t)} {
+				if out, err := runConfirm(t, in, "--project", "loupe", "--rules", path); err == nil {
+					t.Fatalf("a removal passed with no yes:\n%s", out)
+				}
+				if _, ok := storedCopy(t, "loupe"); !ok {
+					t.Fatal("the copy is gone with no yes")
+				}
+			}
+			out, err := runConfirm(t, strings.NewReader("y\n"), "--project", "loupe", "--rules", path)
+			if err != nil {
+				t.Fatalf("err = %v\n%s", err, out)
+			}
+			wantOutput(t, out, tc.want, "a yes removes the confirmed copy", "build (removed)", "removed: build\nRun these entries for loupe? [y/N]")
+			if _, ok := storedCopy(t, "loupe"); ok {
+				t.Fatal("the copy is still there")
+			}
+		})
+	}
+}
+
+// rules.yaml can change while the question waits, and the bridge then drops the
+// copy that the command just stored.
+func TestConfirmReportsACopyThatTheBridgeDrops(t *testing.T) {
+	const text = "work:\n  fix: {prompt: y, account: claude}\n"
+	renameAccount := func(t *testing.T, path string) func() {
+		return func() {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			changed := strings.NewReplacer("  claude:\n", "  main:\n", "account: claude", "account: main").Replace(string(data))
+			if err := os.WriteFile(path, []byte(changed), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Run("with no running bridge", func(t *testing.T) {
+		shortConfigHome(t)
+		r := newEntriesRepo(t, text)
+		path := entriesRules(t, "loupe", r.dir)
+
+		out, err := runConfirm(t, &movingAnswer{move: renameAccount(t, path)}, "--project", "loupe", "--rules", path)
+
+		if err == nil || !strings.Contains(err.Error(), "loupe: the entries are stored, but the bridge drops them") || !strings.Contains(err.Error(), "claude") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+	})
+	t.Run("as the running bridge says", func(t *testing.T) {
+		shortConfigHome(t)
+		r := newEntriesRepo(t, repoBuild)
+		path := entriesRules(t, "loupe", r.dir)
+		fakeBridge(t, path, controlOps{
+			reload: func(context.Context) reloadResult { return reloadResult{OK: true} },
+			status: func() statusResult {
+				return statusResult{Repositories: []statusRepository{
+					{Project: "loupe", repositoryState: repositoryState{State: repositoryInvalid, Reason: "too many kinds"}},
+				}}
+			},
+		})
+
+		out, err := runConfirm(t, noTerminal(t), "--project", "loupe", "--rules", path, "--yes")
+
+		if err == nil || !strings.Contains(err.Error(), "loupe: the entries are stored, but the bridge drops them: too many kinds") {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+	})
+}

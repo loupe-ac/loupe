@@ -584,12 +584,13 @@ confirmed. The command needs the next release of the CLI after v2.10.2.
 For each project, the command:
 
 1. Asks origin for its default branch. When origin does not say, it uses the `origin/HEAD` that git recorded.
-2. Fetches that branch. A failed fetch is an error, and nothing is confirmed.
+2. Fetches that branch. A failed fetch is an error, and nothing is confirmed. It then runs `git remote set-head origin <branch>`, so the [state check](../extending/cli-bridge.md#the-state-of-a-repository-file) reads the same branch. It does this also when you answer no. It refuses a branch name that starts with `-`.
 3. Reads `.loupe/bridge.yaml` on the fetched branch once, by its blob id.
 4. Checks the file against the rule file and the other confirmed copies. A file that fails is not confirmed. When the file passes but makes the bridge drop the entries of another project, the command prints a warning.
 5. Prints each entry and each change against the confirmed copy. Under `Summary for <slug>:` it then lists the added, changed, removed and unchanged kinds.
 6. Asks `Run these entries for <slug>? [y/N]`.
 7. Stores the bytes that it read, and asks a running bridge to reload. With no running bridge, it says so.
+8. Reads the status of the running bridge, and reports each stored copy that the bridge drops. `rules.yaml` can change while the question waits. With no running bridge or no status, it loads the rule file itself.
 
 A value of an entry can hold a character that you cannot see: one that does not
 print, or one that prints as blank space or as nothing. Examples are a tab, a
@@ -608,12 +609,19 @@ entry as added.
 A file that the branch no longer holds is a change. A yes then removes the
 confirmed copy. When nothing changed, the command says so.
 
+A project folder can lose its git origin, or the folder can be gone, while a
+copy is confirmed. The command then offers to remove the copy. The same question
+and the same rules for `--yes` and for no terminal apply. When the rule file
+already fails to load, such as for a folder that is gone, that failure does not
+block a removal.
+
 Without `--project`, it asks about each project that has a change, one at a time.
 It skips a project with no git origin and no confirmed copy.
 
 With no terminal on stdin and no `--yes`, it confirms nothing. The command exits
-with status 1 when it does not confirm a change, also after a no. It exits with
-status 0 when each change is confirmed, or when there is none.
+with status 1 when it does not confirm a change, also after a no. It also exits
+with status 1 when it stored a copy that the bridge then drops. It exits with
+status 0 in the other cases: each change is confirmed, or there is none.
 
 ## `loupe bridge check`
 

@@ -2206,7 +2206,9 @@ prints each entry, each change and a summary of the changed kinds, and asks
 `Run these entries for <slug>? [y/N]`. After a yes it stores the bytes that it
 showed, and asks a running bridge to reload. A failed fetch or a file that fails its check confirms
 nothing. With no terminal on stdin and no `--yes`, it confirms nothing. It exits
-with status 1 when it does not confirm a change.
+with status 1 when it does not confirm a change, or when the bridge drops a copy
+that it stored. For a project folder with no git origin, it offers to remove the
+confirmed copy.
 
 ## `loupe bridge reload`
 

@@ -78,7 +78,8 @@ func readGit(ctx context.Context, dir string, env []string, args ...string) ([]b
 	return stdout.Bytes(), nil
 }
 
-// localOnly keeps git from fetching an object that a partial clone lacks.
+// localOnly keeps git from fetching an object that a partial clone lacks. The
+// state check sets it, because it makes no network call.
 var localOnly = []string{"GIT_NO_LAZY_FETCH=1"}
 
 // repositoryOrigin is the origin remote of the repository in dir, without
@@ -87,7 +88,7 @@ func repositoryOrigin(ctx context.Context, dir string) (url string, found bool, 
 	if !isDir(dir) {
 		return "", false, nil
 	}
-	if _, err := readGit(ctx, dir, localOnly, "config", "--get", "remote.origin.url"); err != nil {
+	if _, err := readGit(ctx, dir, nil, "config", "--get", "remote.origin.url"); err != nil {
 		var exit *exec.ExitError
 		if ctx.Err() == nil && errors.As(err, &exit) && exit.ExitCode() == 1 {
 			return "", false, nil
@@ -95,7 +96,7 @@ func repositoryOrigin(ctx context.Context, dir string) (url string, found bool, 
 
 		return "", false, err
 	}
-	out, err := readGit(ctx, dir, localOnly, "remote", "get-url", "origin")
+	out, err := readGit(ctx, dir, nil, "remote", "get-url", "origin")
 	if err != nil {
 		return "", false, err
 	}
@@ -107,7 +108,7 @@ func repositoryOrigin(ctx context.Context, dir string) (url string, found bool, 
 // it, and "" when it records none. A clone records it, and a remote added by
 // hand records nothing.
 func recordedDefaultBranch(ctx context.Context, dir string) string {
-	out, err := readGit(ctx, dir, localOnly, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+	out, err := readGit(ctx, dir, nil, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
 	if err != nil {
 		return ""
 	}
@@ -124,10 +125,10 @@ type treeEntry struct {
 
 // repositoryFileOn reads the entry of the repository file on the last fetched
 // ref of branch. An error means that git cannot read the ref, which differs
-// from a ref with no such file.
-func repositoryFileOn(ctx context.Context, dir, branch string) (treeEntry, error) {
+// from a ref with no such file. env goes to git.
+func repositoryFileOn(ctx context.Context, dir, branch string, env []string) (treeEntry, error) {
 	// --full-tree reads the path from the root, also in a folder below it.
-	out, err := readGit(ctx, dir, localOnly, "ls-tree", "--full-tree", "refs/remotes/origin/"+branch, "--", repoentries.FilePath)
+	out, err := readGit(ctx, dir, env, "ls-tree", "--full-tree", "refs/remotes/origin/"+branch, "--", repoentries.FilePath)
 	if err != nil {
 		return treeEntry{}, err
 	}
@@ -176,7 +177,7 @@ func compareWithRef(ctx context.Context, dir string, record repoentries.Record, 
 	if out.Branch == "" {
 		return unreadable("git records no default branch of origin; run `git remote set-head origin --auto` in " + dir)
 	}
-	file, err := repositoryFileOn(ctx, dir, out.Branch)
+	file, err := repositoryFileOn(ctx, dir, out.Branch, localOnly)
 	if err != nil {
 		return unreadable(err.Error())
 	}
