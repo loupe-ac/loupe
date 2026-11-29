@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Module\Inbox\Controller;
 
+use App\Module\Bridge\Command\ClaimWorkRequestCommand;
+use App\Module\Bridge\Command\ClaimWorkRequestHandler;
+use App\Module\Bridge\Command\SettleWorkRequestCommand;
+use App\Module\Bridge\Command\SettleWorkRequestHandler;
 use App\Module\Bridge\Entity\Bridge;
 use App\Module\Bridge\Entity\WorkRequest;
 use App\Module\Bridge\ValueObject\WorkRequestState;
@@ -257,13 +261,20 @@ final class InboxConfirmEntriesControllerTest extends WebTestCase
         $this->client->request(Request::METHOD_POST, $url, [$formName => ['_token' => 'csrf-token']], [], ['HTTP_REFERER' => 'http://localhost'.$url]);
     }
 
+    /** Claims and settles as the bridge does: it starts no agent, so its claim names no account. */
     private function settle(InboxItem $item, WorkRequestState $state, ?string $reason = null): void
     {
-        $request = $this->em()->find(WorkRequest::class, $this->onlyAction($item)->workRequestId) ?? throw new \LogicException('Stored.');
-        $request->state = $state;
-        $request->reason = $reason;
-        $request->settledAt = new \DateTimeImmutable();
+        $requestId = $this->onlyAction($item)->workRequestId ?? throw new \LogicException('A confirmation has a request.');
+        $owner = ($this->em()->find(Project::class, $this->project->id) ?? throw new \LogicException('Stored.'))->owner;
+        $bridge = $this->em()->find(Bridge::class, ['owner' => $owner, 'id' => $this->bridge->id]) ?? throw new \LogicException('Stored.');
+        $bridge->accounts = [['name' => 'claude', 'harness' => 'claude-code', 'state' => 'ready', 'reason' => null, 'kinds' => [], 'appPrompts' => true]];
         $this->em()->flush();
+
+        $claim = $this->service(ClaimWorkRequestHandler::class)(new ClaimWorkRequestCommand($owner, $this->bridge->id, $requestId, null));
+        self::assertNull($claim->refusal);
+        $token = $claim->request->claimToken ?? throw new \LogicException('A claimed request has a token.');
+        $result = $this->service(SettleWorkRequestHandler::class)(new SettleWorkRequestCommand($owner, $this->bridge->id, $requestId, $token, $state, $reason));
+        self::assertNull($result->refusal);
     }
 
     /** @return list<InboxAction> */

@@ -221,6 +221,14 @@ Each row of `repositories` holds these fields:
 | `path` | required. The folder of the project in the rule file, with `~/` expanded, 1 to 4096 characters |
 | `remoteUrl` | optional. The `origin` remote of that folder, at most 2048 characters. An empty value says the bridge could not read one |
 
+The server stamps a report time from its own clock when a heartbeat carries a
+`commandEntries`, `worktrees`, `repositories` or `gitIdentities` list, an empty list included. A
+heartbeat with no list keeps the rows and their time. A heartbeat with no
+`gitIdentities` list and no `git-identities` capability comes from an older
+CLI, which pushes with the git setup of the machine. It clears the git identity
+rows and their time. The
+[`bridge_list`](../using/mcp.md) tool shows the entries to a worker.
+
 ### Repository entries
 
 Each row of `repositoryEntries` says how `.loupe/bridge.yaml` of one project
@@ -261,14 +269,6 @@ is turned on.
 
 A heartbeat with no `repositoryEntries` list keeps the stored rows, so the
 notices follow those rows.
-
-The server stamps a report time from its own clock when a heartbeat carries a
-`commandEntries`, `worktrees`, `repositories` or `gitIdentities` list, an empty list included. A
-heartbeat with no list keeps the rows and their time. A heartbeat with no
-`gitIdentities` list and no `git-identities` capability comes from an older
-CLI, which pushes with the git setup of the machine. It clears the git identity
-rows and their time. The
-[`bridge_list`](../using/mcp.md) tool shows the entries to a worker.
 
 ### Skipped requests
 
@@ -818,6 +818,10 @@ record holds no claim token.
 | 422 | `unknown_bridge` | the server has no heartbeat of this bridge from this account |
 | 422 | `capability_missing` | the bridge does not report `work-requests` and `waits`, or the capability the request needs |
 | 429 | `rate_limited` | more than 60 claims in one minute from one token |
+
+A request with the capability `add-entry` or `confirm-entries` is the one
+exception to `account_unknown`. The bridge starts no agent for it, so its claim
+names no account, and the server takes that claim.
 
 A refused claim leaves the request open and spends no retry. The bridge tries
 again at the next offer. A bridge from before the account field sends no

@@ -394,6 +394,30 @@ final class ClaimWorkRequestHandlerTest extends KernelTestCase
         self::assertSame(null === $refusal ? WorkRequestState::Claimed : null, $result->request?->state);
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function requestsTheBridgeAnswersItself(): iterable
+    {
+        yield 'add an entry' => [Bridge::CAPABILITY_ADD_ENTRY];
+        yield 'confirm the repository entries' => [Bridge::CAPABILITY_CONFIRM_ENTRIES];
+    }
+
+    /** The bridge starts no agent for these, so it names no account, whatever its app prompts account takes. */
+    #[DataProvider('requestsTheBridgeAnswersItself')]
+    public function test_a_request_the_bridge_answers_itself_needs_no_account(string $capability): void
+    {
+        [$owner, $bridge] = $this->scenario('claim-handler-bridge-answered', WorkRequestState::Open);
+        $bridge->capabilities = [Bridge::CAPABILITY_WORK_REQUESTS, Bridge::CAPABILITY_WAITS, $capability];
+        $bridge->workKinds = ['implement'];
+        $bridge->accounts[] = ['name' => 'prompts', 'harness' => 'claude', 'state' => 'ready', 'reason' => null, 'kinds' => [], 'appPrompts' => true];
+        $project = $this->em()->find(Project::class, Uuid::fromString($bridge->projects[0])) ?? throw new \LogicException('The scenario seeds a project.');
+        $request = $this->seedWorkRequest($this->em(), $project, kind: $capability, capability: $capability, subject: new WorkSubject(InboxItem::SUBJECT_TYPE, Uuid::v7()));
+
+        $result = $this->claim($owner, $bridge, $request, null);
+
+        self::assertNull($result->refusal);
+        self::assertSame(WorkRequestState::Claimed, $result->request?->state);
+    }
+
     public function test_a_bridge_that_lists_no_account_claims_nothing(): void
     {
         [$owner, $bridge, $request] = $this->scenario('claim-handler-no-accounts', WorkRequestState::Open);

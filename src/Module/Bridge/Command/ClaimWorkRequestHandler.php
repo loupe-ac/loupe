@@ -74,7 +74,8 @@ final readonly class ClaimWorkRequestHandler
 
             $account = $command->account;
             $workKind = Bridge::workKindOf($request->subjectType, $request->kind);
-            $known = null === $account ? $bridge->runsOnNoAccount($workKind) : $bridge->accountRuns($account, $workKind);
+            // The app prompts account takes each kind that the bridge does not map, so only the request itself says that no agent runs.
+            $known = null === $account ? $request->isAnsweredByBridge() || $bridge->runsOnNoAccount($workKind) : $bridge->accountRuns($account, $workKind);
             if (!$known) {
                 $this->bridgeClaimRefusals->put(
                     $command->owner->id ?? throw new \LogicException('An authenticated user always has an id.'),
