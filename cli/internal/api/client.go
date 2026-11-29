@@ -698,6 +698,9 @@ type Heartbeat struct {
 	// Repositories follows the same rule: nil sends no key and keeps the rows
 	// the server holds.
 	Repositories []RepositoryReport `json:"repositories,omitzero"`
+	// RepositoryEntries follows the same rule: nil sends no key and keeps the
+	// rows the server holds, and an empty list sends [].
+	RepositoryEntries []RepositoryEntryReport `json:"repositoryEntries,omitzero"`
 	// InteractiveSessions holds one reading for each session the last reply
 	// named in WatchSessions. An empty list sends no key.
 	InteractiveSessions []InteractiveSessionReading `json:"interactiveSessions,omitempty"`
@@ -725,11 +728,33 @@ type InteractiveSessionReading struct {
 
 // The most rows of each list a heartbeat carries.
 const (
-	MaxCommandEntries = 50
-	MaxWorktrees      = 200
-	MaxRepositories   = 500
-	MaxGitIdentities  = 500
+	MaxCommandEntries    = 50
+	MaxWorktrees         = 200
+	MaxRepositories      = 500
+	MaxGitIdentities     = 500
+	MaxRepositoryEntries = 500
 )
+
+// The longest branch and blob id of a repository entry row.
+const (
+	maxEntryBranch = 255
+	maxEntryBlob   = 64
+)
+
+// RepositoryEntryReport says how the repository file of one followed project
+// compares with the copy that the owner confirmed. Each key is always sent.
+// Only a pending row has a Diff, and an empty PendingBlob then means that the
+// branch no longer holds the file. DiffTruncated says that Diff does not show
+// the whole change.
+type RepositoryEntryReport struct {
+	ProjectID     string `json:"projectId"`
+	State         string `json:"state"`
+	Branch        string `json:"branch"`
+	ConfirmedBlob string `json:"confirmedBlob"`
+	PendingBlob   string `json:"pendingBlob"`
+	Diff          string `json:"diff"`
+	DiffTruncated bool   `json:"diffTruncated"`
+}
 
 // CommandEntryReport is one command entry of the rule file. Run holds the
 // argv with its placeholders unfilled.
@@ -951,6 +976,16 @@ func (c *Client) Heartbeat(ctx context.Context, bridgeID string, hb Heartbeat) (
 	}
 	if len(hb.Repositories) > MaxRepositories {
 		hb.Repositories = hb.Repositories[:MaxRepositories]
+	}
+	if hb.RepositoryEntries != nil {
+		rows := make([]RepositoryEntryReport, 0, min(len(hb.RepositoryEntries), MaxRepositoryEntries))
+		for _, row := range hb.RepositoryEntries[:min(len(hb.RepositoryEntries), MaxRepositoryEntries)] {
+			row.Branch = clip(row.Branch, maxEntryBranch)
+			row.ConfirmedBlob = clip(row.ConfirmedBlob, maxEntryBlob)
+			row.PendingBlob = clip(row.PendingBlob, maxEntryBlob)
+			rows = append(rows, row)
+		}
+		hb.RepositoryEntries = rows
 	}
 	if len(hb.GitIdentities) > MaxGitIdentities {
 		hb.GitIdentities = hb.GitIdentities[:MaxGitIdentities]

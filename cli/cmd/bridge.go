@@ -675,6 +675,9 @@ func subscribe(cmd *cobra.Command, cfg config.Config, r *router) error {
 		hb.onReply, hb.onLost = r.onHeartbeatReply, r.loseClaims
 		hb.worktrees = func(ctx context.Context) []api.WorktreeReport { return worktreeReports(ctx, r.rules()) }
 		hb.repositories = func(ctx context.Context) []api.RepositoryReport { return repositoryReports(ctx, r.rules()) }
+		hb.repositoryEntries = func(ctx context.Context) []api.RepositoryEntryReport {
+			return repositoryEntryReports(ctx, r.rules(), r.rulesPath)
+		}
 		hb.gitIdentities = func(context.Context) ([]api.GitIdentityReport, time.Duration) {
 			return r.identities.rows(identityTargets(r.rules()))
 		}
@@ -818,7 +821,7 @@ func heartbeatBody(set *rules.Set) api.Heartbeat {
 
 	caps := set.Capabilities()
 	if set.AcceptEntries() {
-		caps = append(caps, rules.CapabilityAddEntry)
+		caps = append(caps, rules.EntryCapabilities...)
 	}
 
 	return api.Heartbeat{Projects: ids, CLIVersion: cliVersion(), Capabilities: caps, WorkKinds: set.WorkKindsOn(), Name: &name, Accounts: accountReports(set), CommandEntries: commandEntryReports(set)}

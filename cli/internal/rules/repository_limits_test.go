@@ -142,7 +142,7 @@ func TestARepositoryPastTheCapabilitiesOfAHeartbeatIsDropped(t *testing.T) {
 		room := maxReportCapabilities - len(BridgeCapabilities) - 1
 		if accept {
 			machine = "acceptEntries: true\n" + machine
-			room--
+			room -= len(EntryCapabilities)
 		}
 		noProblems(t, parseRepo(t, machine, map[string]string{"loupe": subjects(room)}))
 		droppedFor(t, parseRepo(t, machine, map[string]string{"loupe": subjects(room + 1)}), "capabilities")

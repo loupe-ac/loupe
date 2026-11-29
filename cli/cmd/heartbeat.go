@@ -71,6 +71,10 @@ type heartbeater struct {
 	// repositories reads the folder and origin remote of each followed project
 	// when a heartbeat goes out. It may be nil.
 	repositories func(context.Context) []api.RepositoryReport
+	// repositoryEntries reads the state of the repository file of each followed
+	// project when a heartbeat goes out. It returns nil on a failure, which
+	// sends no list. It may be nil.
+	repositoryEntries func(context.Context) []api.RepositoryEntryReport
 	// gitIdentities reads the cached git identities when a heartbeat goes out.
 	// It may be nil.
 	gitIdentities func(context.Context) ([]api.GitIdentityReport, time.Duration)
@@ -406,6 +410,9 @@ func (h *heartbeater) dispatch() {
 		}
 		if h.repositories != nil {
 			body.Repositories = h.repositories(ctx)
+		}
+		if h.repositoryEntries != nil {
+			body.RepositoryEntries = h.repositoryEntries(ctx)
 		}
 		if h.gitIdentities != nil {
 			var age time.Duration

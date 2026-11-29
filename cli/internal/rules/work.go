@@ -26,11 +26,15 @@ const (
 	CapabilityInteractive  = "interactive"
 	CapabilityAppPrompts   = "app-prompts"
 	CapabilitySession      = "session"
-	// CapabilityRunCommand and CapabilityAddEntry are not part of Capabilities.
-	// The first is always on, and the second needs acceptEntries.
-	CapabilityRunCommand = "run-command"
-	CapabilityAddEntry   = "add-entry"
+	// CapabilityRunCommand and those of EntryCapabilities are not part of
+	// Capabilities. The first is always on, and the others need acceptEntries.
+	CapabilityRunCommand     = "run-command"
+	CapabilityAddEntry       = "add-entry"
+	CapabilityConfirmEntries = "confirm-entries"
 )
+
+// EntryCapabilities names what acceptEntries adds to the heartbeat.
+var EntryCapabilities = []string{CapabilityAddEntry, CapabilityConfirmEntries}
 
 // TeardownKind is the work kind that ends the work of a card. With worktree
 // isolation, the bridge removes the card's worktree, after the command of a
@@ -580,6 +584,15 @@ const (
 	RefuseWriteFailed  = "write-failed"
 	RefuseFileChanged  = "file-changed"
 	RefuseReloadFailed = "reload-failed"
+)
+
+// The reasons a bridge refuses a confirm-entries request, next to
+// RefuseNotAccepted, RefuseWriteFailed and RefuseReloadFailed.
+const (
+	RefuseUnknownProject = "unknown-project"
+	RefuseFetchFailed    = "fetch-failed"
+	RefuseBlobChanged    = "blob-changed"
+	RefuseCheckFailed    = "check-failed"
 )
 
 // runsCommand reports whether w asks for the run of a command entry by name,

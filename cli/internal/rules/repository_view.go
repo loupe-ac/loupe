@@ -38,6 +38,14 @@ func ProjectDirs(data []byte) (map[string]string, error) {
 	return out, nil
 }
 
+// AcceptsEntries reports whether a rule file sets acceptEntries. It checks no
+// more of the file than its keys.
+func AcceptsEntries(data []byte) (bool, error) {
+	f, _, err := decodeFile(data)
+
+	return f.AcceptEntries, err
+}
+
 // The most that the entries of one file may print. A longer text pushes its
 // first entries out of reach before the question.
 const (

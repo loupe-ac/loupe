@@ -1596,11 +1596,18 @@ this file, after the owner confirms. The bridge then reports the capability
 acceptEntries: true
 ```
 
+The same key lets Loupe confirm a change to the work entries that a repository
+commits. The bridge then also reports the capability `confirm-entries`. This
+needs the next release of the CLI after v2.10.2.
+[Confirm from the inbox](../docs/extending/cli-bridge.md#confirm-from-the-inbox)
+describes the request, its checks and its reason codes.
+
 You must set the key by hand. The bridge never sets it.
 
 The cost: a compromised server could then add any command entry and run it. It
-could run any program as the bridge user. Turn the key on only when you accept
-that risk.
+could run any program as the bridge user. It could also confirm a file that
+somebody pushed to the default branch of a repository. Turn the key on only when
+you accept that risk.
 
 When the owner chooses **Add to rules.yaml** in Loupe, the server sends a work
 request with the capability `add-entry` to this bridge. The entry text is in
@@ -1863,7 +1870,7 @@ missing cache heals. When the bridge cannot find its config directory, it runs
 with no cache. An update hands the pause to the new version directly. Each
 heartbeat sends `paused` with the state the bridge applies, and
 `capabilities: ["commands", "rerun-command", "session-usage", "run-command", "git-identities", "waits"]`,
-with `add-entry` when `acceptEntries` is on, and with the capabilities of the
+with `add-entry` and `confirm-entries` when `acceptEntries` is on, and with the capabilities of the
 work map.
 
 The project owner sends a stop, a resume, a rerun or a pause from the web UI.
@@ -2216,8 +2223,10 @@ loupe bridge check --project loupe --json
 ## `loupe bridge entries confirm`
 
 A repository can commit work entries in `.loupe/bridge.yaml`. The bridge runs
-only the copy that this command confirmed. It needs a CLI released after
-v2.10.2.
+only a copy that you confirmed, with this command, with `loupe init`, or from
+the inbox of Loupe on a bridge that sets
+[`acceptEntries: true`](#accepting-entries-from-loupe). This command and the
+inbox path need a CLI released after v2.10.2.
 [Work entries of a repository](../docs/extending/cli-bridge.md#work-entries-of-a-repository)
 describes the file, its permission rules and its states.
 

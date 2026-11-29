@@ -415,11 +415,15 @@ func (w *repositoryWatch) report(ctx context.Context, slug string) {
 	if err != nil {
 		return
 	}
+	var state repositoryState
+	// It runs after the unlock, because it can reach origin.
+	parent := ctx
+	defer func() { w.bringBlob(parent, w.set().Dir(slug), state) }()
 	w.reportMu.Lock()
 	defer w.reportMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, checkStateTimeout)
 	defer cancel()
-	state := repositoryStateOf(ctx, w.set(), configDir, slug)
+	state = repositoryStateOf(ctx, w.set(), configDir, slug)
 	// An unreadable ref says nothing about what waits.
 	if state.compared == repositoryUnreadable {
 		return
@@ -440,4 +444,16 @@ func (w *repositoryWatch) report(ctx context.Context, slug string) {
 		"confirmed_blob", state.ConfirmedBlob, "pending_blob", state.PendingBlob,
 		"message", fmt.Sprintf("A change to %s waits for the owner. The bridge does not apply it. Run `%s` to confirm it.",
 			repoentries.FilePath, confirmCommand(slug, w.rulesPath)))
+}
+
+// bringBlob makes git hold the blob of a change that waits. The heartbeat
+// shows that blob and fetches nothing, and a partial clone lacks it.
+func (w *repositoryWatch) bringBlob(ctx context.Context, dir string, state repositoryState) {
+	if state.compared != repositoryPending || state.file.kind != "blob" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	// A failure shows in the diff of the heartbeat.
+	_, _ = readGit(ctx, dir, nil, "cat-file", "-s", state.file.id)
 }

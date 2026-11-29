@@ -819,7 +819,7 @@ func TestTheFetchOfConfirmKeepsTheTerminalSession(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _, _ = readOriginFile(ctx, r.dir, true)
+		_, _, _ = readOriginFile(ctx, r.dir, true, nil)
 	}()
 	defer func() { cancel(); <-done }()
 

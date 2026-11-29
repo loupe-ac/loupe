@@ -32,7 +32,7 @@ const (
 func (s *Set) reportCounts() (kinds, capabilities, commands int) {
 	capabilities = len(BridgeCapabilities) + len(s.Capabilities())
 	if s.acceptEntries {
-		capabilities++
+		capabilities += len(EntryCapabilities)
 	}
 
 	return len(s.advertisedLocked()), capabilities, len(s.CommandEntries())
