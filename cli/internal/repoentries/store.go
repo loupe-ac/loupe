@@ -171,9 +171,8 @@ func removeCopy(path string) error {
 	return nil
 }
 
-// locked runs fn while no other writer of the copy at path runs, in this
-// process or another. Each change of a copy goes through it, so a check that fn
-// makes still holds at its write.
+// locked runs fn while no other writer of the copy at path runs, in any
+// process. Each change of a copy goes through it, so a check in fn holds.
 func locked(path string, fn func() error) error {
 	folder := filepath.Dir(path)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
@@ -246,9 +245,8 @@ func (s Saved) unchanged() error {
 	return nil
 }
 
-// Replace puts r in place of the copy, or removes the copy for a nil r, only
-// while the file is still as s saved it. left is what this call put there,
-// which no later writer can change.
+// Replace writes r, or removes the copy for a nil r, only while the file is as
+// s saved it. left holds the bytes of this call, never those of a later writer.
 func (s Saved) Replace(r *Record) (left Saved, err error) {
 	left = Saved{path: s.path}
 	if r != nil {

@@ -513,9 +513,8 @@ func (r *router) confirmFromInbox(ctx context.Context, projectID, seen string) (
 	if set.Slug(projectID) != slug || set.Dir(slug) != dir || dirs[slug] != dir {
 		return refuse(rules.RefuseUnknownProject, "the rule file no longer maps %s to %s", slug, dir)
 	}
-	// This read comes before the ref check. A confirmation in the terminal that
-	// lands after it makes the write below fail, and one that landed before it
-	// has moved the ref.
+	// Read this before the ref check, so that a terminal confirmation of a newer
+	// file either moves the ref or makes the write below fail.
 	before, err := repoentries.Save(configDir, slug)
 	if err != nil {
 		return refuse(rules.RefuseWriteFailed, "%w", err)

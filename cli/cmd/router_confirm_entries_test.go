@@ -434,8 +434,8 @@ func TestAFailedReloadKeepsACopyThatSomebodyElseWrote(t *testing.T) {
 	}
 }
 
-// A confirmation from the terminal can also land between the ref check and the
-// write. The fake git stores that copy when the check reads the ref.
+// The fake git stores the copy of a terminal confirmation when the bridge
+// checks the ref, which is before its write.
 func TestAConfirmationNeverReplacesACopyThatLandsDuringIt(t *testing.T) {
 	for name, old := range map[string]string{"no old copy": "", "an old copy": "work: {}\n"} {
 		t.Run(name, func(t *testing.T) {
