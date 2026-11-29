@@ -285,10 +285,15 @@ func (c *entriesConfirm) store(slug string, read originFile) error {
 		return repoentries.Remove(c.configDir, slug)
 	}
 
-	return repoentries.Write(c.configDir, slug, repoentries.Record{
+	return repoentries.Write(c.configDir, slug, c.record(read))
+}
+
+// record is the copy that a confirmation of read stores.
+func (c *entriesConfirm) record(read originFile) repoentries.Record {
+	return repoentries.Record{
 		Text: string(read.text), BlobID: read.blob, OriginURL: read.origin, Branch: read.branch,
 		ConfirmedAt: time.Now().UTC(), Via: c.via,
-	})
+	}
 }
 
 // originFile is the repository file on the default branch of origin. blob and

@@ -3,8 +3,10 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -429,6 +431,47 @@ func TestAFailedReloadKeepsACopyThatSomebodyElseWrote(t *testing.T) {
 	b.wantResults(t, "refused "+rules.RefuseReloadFailed)
 	if record, _ := storedCopy(t, "loupe"); record.Text != repoTest {
 		t.Fatalf("record = %+v", record)
+	}
+}
+
+// A confirmation from the terminal can also land between the ref check and the
+// write. The fake git stores that copy when the check reads the ref.
+func TestAConfirmationNeverReplacesACopyThatLandsDuringIt(t *testing.T) {
+	for name, old := range map[string]string{"no old copy": "", "an old copy": "work: {}\n"} {
+		t.Run(name, func(t *testing.T) {
+			shortConfigHome(t)
+			r := newEntriesRepo(t, repoBuild)
+			b := newInboxBridge(t, r, true)
+			storeEntries(t, "loupe", repoTest)
+			landing := filepath.Join(t.TempDir(), "landing")
+			if err := os.Rename(copyFile(t), landing); err != nil {
+				t.Fatal(err)
+			}
+			want, err := os.ReadFile(landing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if old != "" {
+				storeEntries(t, "loupe", old)
+			}
+			git, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			script := fmt.Sprintf("#!/bin/sh\ncase \"$GIT_NO_LAZY_FETCH $*\" in\n1\\ *ls-tree*) [ -f '%[1]s' ] && mv '%[1]s' '%[2]s' ;;\nesac\nexec '%[3]s' \"$@\"\n", landing, copyFile(t), git)
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			b.ask(1, r.blob(t))
+
+			b.wantResults(t, "refused "+rules.RefuseWriteFailed)
+			if got := copyBytes(t); got != string(want) {
+				t.Fatalf("copy = %q, want %q", got, want)
+			}
+		})
 	}
 }
 

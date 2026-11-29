@@ -2472,7 +2472,7 @@ The bridge refuses a request with one of these reason codes:
 | `fetch-failed` | The fetch failed, or the folder has no git origin. In the second case only the terminal can remove the copy |
 | `blob-changed` | The default branch no longer holds the file that you saw |
 | `check-failed` | The file fails its check, or its entries are too long to print. Also when it makes the bridge drop the copy of another project, which the terminal only warns about |
-| `write-failed` | The bridge could not read or write the copy or the record of the fetch |
+| `write-failed` | The bridge could not read or write the copy or the record of the fetch. Also when another confirmation, such as one in the terminal, changed the copy during the request. The bridge then keeps that copy |
 | `reload-failed` | The reload failed |
 
 After a failed reload, the bridge puts the old copy back, byte for byte, also

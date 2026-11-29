@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -19,7 +20,10 @@ import (
 // storeFolder holds one confirmed copy for each project, in the config folder.
 const storeFolder = "repository-entries"
 
-const copySuffix = ".yaml"
+const (
+	copySuffix = ".yaml"
+	lockSuffix = ".lock"
+)
 
 // Via is the path by which the owner confirmed a copy.
 type Via string
@@ -131,25 +135,69 @@ func Write(configDir, slug string, r Record) error {
 	if err != nil {
 		return err
 	}
+	data, err := encode(r)
+	if err != nil {
+		return err
+	}
+
+	return locked(path, func() error { return writeCopy(path, data) })
+}
+
+func encode(r Record) ([]byte, error) {
 	if err := r.check(); err != nil {
-		return fmt.Errorf("write the confirmed copy: %w", err)
+		return nil, fmt.Errorf("write the confirmed copy: %w", err)
 	}
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
-		return fmt.Errorf("write the confirmed copy: %w", err)
+		return nil, fmt.Errorf("write the confirmed copy: %w", err)
 	}
-	folder := Dir(configDir)
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return fmt.Errorf("write the confirmed copy: %w", err)
-	}
-	if err := os.Chmod(folder, 0o700); err != nil {
-		return fmt.Errorf("write the confirmed copy: %w", err)
-	}
+
+	return data, nil
+}
+
+func writeCopy(path string, data []byte) error {
 	if err := update.ReplaceFile(path, data, 0o600, nil); err != nil {
 		return fmt.Errorf("write the confirmed copy: %w", err)
 	}
 
 	return nil
+}
+
+func removeCopy(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove the confirmed copy: %w", err)
+	}
+
+	return nil
+}
+
+// locked runs fn while no other writer of the copy at path runs, in this
+// process or another. Each change of a copy goes through it, so a check that fn
+// makes still holds at its write.
+func locked(path string, fn func() error) error {
+	folder := filepath.Dir(path)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return fmt.Errorf("lock the confirmed copy: %w", err)
+	}
+	if err := os.Chmod(folder, 0o700); err != nil {
+		return fmt.Errorf("lock the confirmed copy: %w", err)
+	}
+	f, err := os.OpenFile(strings.TrimSuffix(path, copySuffix)+lockSuffix, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("lock the confirmed copy: %w", err)
+	}
+	defer f.Close()
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("lock the confirmed copy: %w", err)
+	}
+
+	return fn()
 }
 
 // ErrChanged marks a stored file that another writer replaced.
@@ -185,35 +233,55 @@ func saveFile(path string) (Saved, error) {
 	return Saved{path: path, data: data, exists: true}, nil
 }
 
-// Restore puts s back while the file is still as left saved it, so it never
-// undoes the write of somebody else.
-func (s Saved) Restore(left Saved) error {
-	unchanged := func() error {
-		now, err := saveFile(s.path)
-		if err != nil {
-			return err
-		}
-		if now.exists != left.exists || !bytes.Equal(now.data, left.data) {
-			return ErrChanged
-		}
-
-		return nil
+// unchanged returns ErrChanged unless the file is still as s saved it.
+func (s Saved) unchanged() error {
+	now, err := saveFile(s.path)
+	if err != nil {
+		return err
 	}
-	if !s.exists {
-		if err := unchanged(); err != nil {
-			return err
-		}
-		if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("restore the confirmed copy: %w", err)
-		}
-
-		return nil
-	}
-	if err := update.ReplaceFile(s.path, s.data, 0o600, unchanged); err != nil {
-		return fmt.Errorf("restore the confirmed copy: %w", err)
+	if now.exists != s.exists || !bytes.Equal(now.data, s.data) {
+		return ErrChanged
 	}
 
 	return nil
+}
+
+// Replace puts r in place of the copy, or removes the copy for a nil r, only
+// while the file is still as s saved it. left is what this call put there,
+// which no later writer can change.
+func (s Saved) Replace(r *Record) (left Saved, err error) {
+	left = Saved{path: s.path}
+	if r != nil {
+		if left.data, err = encode(*r); err != nil {
+			return Saved{}, err
+		}
+		left.exists = true
+	}
+	if err := s.put(left); err != nil {
+		return Saved{}, err
+	}
+
+	return left, nil
+}
+
+// Restore puts s back while the file is still as left saved it, so it never
+// undoes the write of somebody else.
+func (s Saved) Restore(left Saved) error {
+	return left.put(s)
+}
+
+// put writes next while the file is still as s saved it.
+func (s Saved) put(next Saved) error {
+	return locked(s.path, func() error {
+		if err := s.unchanged(); err != nil {
+			return err
+		}
+		if !next.exists {
+			return removeCopy(s.path)
+		}
+
+		return writeCopy(s.path, next.data)
+	})
 }
 
 // Remove deletes the copy of a project. A project with none is no error.
@@ -222,9 +290,6 @@ func Remove(configDir, slug string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove the confirmed copy: %w", err)
-	}
 
-	return nil
+	return locked(path, func() error { return removeCopy(path) })
 }

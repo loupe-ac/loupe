@@ -513,6 +513,13 @@ func (r *router) confirmFromInbox(ctx context.Context, projectID, seen string) (
 	if set.Slug(projectID) != slug || set.Dir(slug) != dir || dirs[slug] != dir {
 		return refuse(rules.RefuseUnknownProject, "the rule file no longer maps %s to %s", slug, dir)
 	}
+	// This read comes before the ref check. A confirmation in the terminal that
+	// lands after it makes the write below fail, and one that landed before it
+	// has moved the ref.
+	before, err := repoentries.Save(configDir, slug)
+	if err != nil {
+		return refuse(rules.RefuseWriteFailed, "%w", err)
+	}
 	// A confirmation in the terminal can have fetched a newer file meanwhile,
 	// and this older one must not replace it.
 	// An older git can fetch although localOnly forbids it, and a reload
@@ -544,19 +551,17 @@ func (r *router) confirmFromInbox(ctx context.Context, projectID, seen string) (
 		}
 	}
 
-	before, err := repoentries.Save(configDir, slug)
-	if err != nil {
-		return refuse(rules.RefuseWriteFailed, "%w", err)
-	}
 	record, readErr := repoentries.Read(configDir, slug)
 	// A repeat of a request finds its work done, and only reloads.
 	done := readErr == nil && read.blob != "" && read.stored(record) || read.blob == "" && errors.Is(readErr, fs.ErrNotExist)
 	restore := func() error { return nil }
 	if !done {
-		if err := c.store(slug, read); err != nil {
-			return refuse(rules.RefuseWriteFailed, "%w", err)
+		var next *repoentries.Record
+		if read.blob != "" {
+			confirmed := c.record(read)
+			next = &confirmed
 		}
-		left, err := repoentries.Save(configDir, slug)
+		left, err := before.Replace(next)
 		if err != nil {
 			return refuse(rules.RefuseWriteFailed, "%w", err)
 		}
