@@ -163,14 +163,16 @@ func writeLastFetchIf(configDir, slug string, r fetchRecord, accept func(branch 
 				return nil
 			}
 		}
-		if !same && newer {
+		// An older result of another check says nothing about the newer one.
+		if newer && (!same || r.Branch != "" && r.Branch != last.Branch) {
 			return nil
 		}
 		if same {
 			if r.Branch == "" || newer {
 				r.Branch, r.AskedAt = last.Branch, last.AskedAt
 			}
-			if last.FetchedAt.After(r.FetchedAt) && !last.FetchedAt.After(now) {
+			// The time of a fetch of another branch does not count.
+			if r.Branch == last.Branch && last.FetchedAt.After(r.FetchedAt) && !last.FetchedAt.After(now) {
 				r.FetchedAt = last.FetchedAt
 			}
 		}

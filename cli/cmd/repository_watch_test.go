@@ -586,7 +586,15 @@ func TestAnOlderResultDoesNotReplaceTheRecord(t *testing.T) {
 	}{
 		"an older check of another branch": {
 			late: fetchRecord{Dir: newer.Dir, OriginURL: "a", Branch: "main", AskedAt: asked.Add(-time.Second), FetchedAt: fetched.Add(time.Second)},
+			want: newer,
+		},
+		"an older check of the same branch": {
+			late: fetchRecord{Dir: newer.Dir, OriginURL: "a", Branch: "develop", AskedAt: asked.Add(-time.Second), FetchedAt: fetched.Add(time.Second)},
 			want: fetchRecord{Dir: newer.Dir, OriginURL: "a", Branch: "develop", AskedAt: asked, FetchedAt: fetched.Add(time.Second)},
+		},
+		"a later check of another branch with an earlier time": {
+			late: fetchRecord{Dir: newer.Dir, OriginURL: "a", Branch: "main", AskedAt: asked.Add(time.Second), FetchedAt: fetched.Add(-time.Second)},
+			want: fetchRecord{Dir: newer.Dir, OriginURL: "a", Branch: "main", AskedAt: asked.Add(time.Second), FetchedAt: fetched.Add(-time.Second)},
 		},
 		"an older fetch time": {
 			late: fetchRecord{Dir: newer.Dir, OriginURL: "a", AskedAt: asked.Add(time.Second), FetchedAt: fetched.Add(-time.Second)},

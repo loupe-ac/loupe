@@ -2450,7 +2450,7 @@ branch. The record counts only for that folder and that origin. The bridge,
 `loupe bridge entries confirm` and `loupe init` write it.
 
 Fetches can end out of order. The record then keeps the branch of the fetch
-that asked origin last, and the newest time. A lock on
+that asked origin last, and the newest time of a fetch of that branch. A lock on
 `repository-fetches/<slug>.lock` orders the writes of all processes.
 
 The bridge stores only a branch name that origin gave. `confirm` and
