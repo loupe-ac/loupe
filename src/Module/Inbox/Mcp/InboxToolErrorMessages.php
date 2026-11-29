@@ -142,6 +142,7 @@ final readonly class InboxToolErrorMessages
             RunInboxActionHandler::SESSION_PROMPT_TOO_LONG => \sprintf('A session prompt must be at most %d characters on this instance.', $this->promptLimit->maxLength()),
             RunInboxActionHandler::COMMAND_LIVE => 'This command is already queued or running for this item.',
             RunInboxActionHandler::COMMAND_CHANGED => 'The command changed on the bridge, or the digest is not the one of the last preview. Call again without runDigest, show the new preview to the owner, then call with the new digest.',
+            RunInboxActionHandler::ENTRIES_CHANGED => 'The waiting change of the repository entries was updated. Read it on the inbox page, then confirm it.',
             RunCommandResolver::RUNNING => 'This command is queued or running.',
             RunCommandResolver::NO_BRIDGE => 'No bridge that follows this project asked for this command.',
             RunCommandResolver::UNSUPPORTED => 'The bridge cannot run commands from the inbox. The owner must update the CLI.',

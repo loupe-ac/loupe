@@ -1,6 +1,7 @@
 {#- The card where the owner answers one open item: one form with the fields the item takes, a hint, Dismiss and the split button.
    Params: item, card (ReplyCard), form (FormView), actionParams, responseFrame, cardDrawer, refusedForm,
-   runCommand (RunCommandView or null), commandDialog, addEntryDialog, sessionRow (ThreadAction or null), sessionMain (whether Start session is the main button). -#}
+   runCommand (RunCommandView or null), commandDialog, addEntryDialog, sessionRow (ThreadAction or null), sessionMain (whether Start session is the main button),
+   entryChange (InboxRepositoryEntryChange or null, the one the thread shows above this card). -#}
 {% set names = card.fields|map(field => field.value) %}
 {% set kind = item.kind.value %}
 {% set answers = not item.isAutomatic() and kind in ['question', 'workflow'] %}
@@ -160,6 +161,10 @@
         {% endif %}
         {% if not verdictField %}<twig:Ds:FieldErrors :fieldView="form" />{% endif %}
         {{ form_widget(form._token) }}
+        {% if entryChange %}
+            {# Written by hand from the shown change, because a refused form would post its old value again. #}
+            <input type="hidden" name="{{ form.vars.full_name }}[entriesDigest]" value="{{ entryChange.shownDigest }}" data-inbox-entry-change-digest>
+        {% endif %}
         <div class="lp-comment-composer__actions">
             {% if main and main.action.runCommand %}
                 {% set hint = runCommand.onSuccess.value == 'resumes-run' ? 'inbox.run_command.dialog.success_run'|trans : '' %}

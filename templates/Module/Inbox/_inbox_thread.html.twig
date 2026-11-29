@@ -214,7 +214,7 @@
             {% if reviewDenied %}
                 <p role="status">{{ 'inbox.review.error.target_unavailable'|trans }}</p>
             {% elseif showCard %}
-                {% include '@Inbox/_reply_card.html.twig' with {item: item, card: card, form: form, actionParams: actionParams, responseFrame: responseFrame, cardDrawer: cardDrawer ?? false, refusedForm: refusedForm ?? null, runCommand: runCommand, commandDialog: commandDialog, addEntryDialog: addEntryDialog, sessionRow: sessionRow, sessionMain: sessionMain} only %}
+                {% include '@Inbox/_reply_card.html.twig' with {item: item, card: card, form: form, actionParams: actionParams, responseFrame: responseFrame, cardDrawer: cardDrawer ?? false, refusedForm: refusedForm ?? null, runCommand: runCommand, commandDialog: commandDialog, addEntryDialog: addEntryDialog, sessionRow: sessionRow, sessionMain: sessionMain, entryChange: entryChange} only %}
             {% endif %}
             {% if closedSession %}
                 {% include '@Inbox/_session_card.html.twig' with {item: item, row: closedSession, form: inbox_reply_form(item, refusedForm ?? null), actionParams: actionParams, responseFrame: responseFrame} only %}

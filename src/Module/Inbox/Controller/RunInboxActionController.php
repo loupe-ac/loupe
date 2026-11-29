@@ -90,6 +90,7 @@ final class RunInboxActionController extends AppController
                     branch: '' === ($data->branch ?? '') ? null : $data->branch,
                     params: [] === $data->params ? null : $data->params,
                     runDigest: $data->runDigest,
+                    entriesDigest: $data->entriesDigest,
                     sessionPrompt: $data->sessionPrompt,
                     selectedOptions: $data->selectedOptions ?? '',
                     verdict: $data->verdict,

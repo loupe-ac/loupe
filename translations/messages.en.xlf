@@ -6250,6 +6250,7 @@
             <trans-unit id="inbox.action.run-command.run"><source>inbox.action.run-command.run</source><target>Run %entry% on %branch%</target></trans-unit>
             <trans-unit id="inbox.action.add-entry.label"><source>inbox.action.add-entry.label</source><target>Add to rules.yaml</target></trans-unit>
             <trans-unit id="inbox.action.add-entry.effect"><source>inbox.action.add-entry.effect</source><target>Adds the proposed command to the rule file of your bridge, after you confirm it. Nothing runs.</target></trans-unit>
+            <trans-unit id="inbox.action.error.confirm_entries_changed"><source>inbox.action.error.confirm_entries_changed</source><target>The change was updated since you opened this page. Read it again, then confirm it.</target></trans-unit>
             <trans-unit id="inbox.action.confirm-entries.label"><source>inbox.action.confirm-entries.label</source><target>Confirm</target></trans-unit>
             <trans-unit id="inbox.action.confirm-entries.effect"><source>inbox.action.confirm-entries.effect</source><target>Tells the bridge to run this version of the repository entries.</target></trans-unit>
             <trans-unit id="inbox.action.confirm-entries.disabled.live"><source>inbox.action.confirm-entries.disabled.live</source><target>A confirmation of this change waits for the bridge, or the bridge works on it.</target></trans-unit>

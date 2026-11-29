@@ -71,4 +71,10 @@ class InboxRepositoryEntryChange
             throw new \InvalidArgumentException('A repository entry change belongs to a notice.');
         }
     }
+
+    /** Names what the notice shows of the change. A heartbeat rewrites it in place, so a confirmation sends back the one its page showed. */
+    public function shownDigest(): string
+    {
+        return hash('sha256', json_encode([$this->pendingBlob, $this->confirmedBlob, $this->branch, $this->diff, $this->diffTruncated], \JSON_THROW_ON_ERROR));
+    }
 }

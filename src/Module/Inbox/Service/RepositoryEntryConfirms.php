@@ -32,6 +32,12 @@ final readonly class RepositoryEntryConfirms
     ) {
     }
 
+    /** The digest of the change as it is stored now, for a caller that shows no diff, so nothing it read can go stale. */
+    public function currentDigest(InboxItem $item): ?string
+    {
+        return $this->inboxRepositoryEntryChanges->findOneForItem($item)?->shownDigest();
+    }
+
     /**
      * @param list<InboxItem> $items
      *

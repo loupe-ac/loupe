@@ -435,7 +435,9 @@ needs a key of the owner of the project.
    final, so a second one answers `409` `item_not_open`. An action that does not
    fit the item now answers `422`. `confirm-entries` confirms the change of a
    [repository entry notice](../../using/inbox.md#a-change-to-the-repository-entries).
-   The API returns no diff, so read the change on the inbox page first.
+   The API returns no diff, so read the change on the inbox page first. It also
+   takes no digest of what you read. It confirms the version that waits when the
+   request arrives.
 3. `run-command` takes two calls. `GET .../inbox/items/{itemId}/command` shows
    the command, with the entry, the bridge, the branch, the argv, the params
    and a `runDigest`. Nothing runs. Show it to the owner. Then send the action

@@ -901,6 +901,11 @@ each code. After a refusal, an expired request or a cancel, you can try again.
 - The bridge no longer follows the project.
 - A confirmation of the notice is queued, or the bridge works on it.
 
+The bridge can report the same version in another way, for example with another
+confirmed copy or another diff. The notice then changes in place. When it
+changed after you opened the page, Loupe refuses **Confirm** and asks you to
+read the change again. The page then shows the new text.
+
 You confirm on this page, or through the [API](../reference/api/index.md) with a
 key of yours. The `inbox_action_run` tool refuses this action, so an agent in a
 chat cannot confirm for you.

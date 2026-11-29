@@ -116,6 +116,65 @@ final class InboxConfirmEntriesControllerTest extends WebTestCase
     }
 
     /** @return iterable<string, array{string, string}> */
+    public static function rewrites(): iterable
+    {
+        yield 'another diff' => ['diff', "implement (changed)\n+ run: [bin/other]\n"];
+        yield 'another confirmed copy' => ['confirmedBlob', 'd0d'];
+        yield 'another branch' => ['branch', 'trunk'];
+    }
+
+    /** A rewrite keeps the item and the pending blob, so only what the owner read tells the two versions apart. */
+    #[DataProvider('rewrites')]
+    public function test_a_confirm_of_a_notice_that_changed_since_the_page_loaded_is_refused(string $field, string $value): void
+    {
+        $item = $this->notice();
+        $read = $this->shownDigest($item);
+        $this->rewrite([$field => $value]);
+
+        $this->confirm($item, $read);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('#inbox-item-'.$item->number, 'The change was updated since you opened this page. Read it again, then confirm it.');
+        self::assertSame([], $this->actionsOf($item));
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM work_requests'));
+        // The refused page shows the new version and carries its digest, so the owner can confirm what it shows.
+        $fresh = (string) $this->client->getCrawler()->filter('[data-inbox-entry-change-digest]')->attr('value');
+        self::assertNotSame($read, $fresh);
+        $this->confirm($item, $fresh);
+        self::assertCount(1, $this->actionsOf($item));
+    }
+
+    /** @return iterable<string, array{?string}> */
+    public static function digestsThatNameNothing(): iterable
+    {
+        yield 'no digest' => [null];
+        yield 'an empty digest' => [''];
+        yield 'a wrong digest' => [str_repeat('0', 64)];
+    }
+
+    #[DataProvider('digestsThatNameNothing')]
+    public function test_a_confirm_from_the_page_needs_the_digest_of_what_it_showed(?string $digest): void
+    {
+        $item = $this->notice();
+
+        $this->post($this->actionPath($item, 'confirm-entries'), 'inbox_response_'.$item->id, null === $digest ? [] : ['entriesDigest' => $digest]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('#inbox-item-'.$item->number, 'Read it again, then confirm it.');
+        self::assertSame([], $this->actionsOf($item));
+    }
+
+    public function test_the_reply_form_carries_the_digest_of_the_shown_change(): void
+    {
+        $item = $this->notice();
+
+        $digest = $this->page($item)->filter('#inbox-item-'.$item->number.' form.lp-inbox-thread__reply input[type="hidden"][name="inbox_response_'.$item->id.'[entriesDigest]"]');
+
+        self::assertCount(1, $digest);
+        self::assertMatchesRegularExpression('/^[0-9a-f]{64}$/', (string) $digest->attr('value'));
+    }
+
+    /** @return iterable<string, array{string, string}> */
     public static function disabledCases(): iterable
     {
         yield 'a bridge that does not accept entries' => ['capability', 'This bridge takes no confirmation from Loupe. Set acceptEntries in its rule file and update the CLI, or run the command on its machine.'];
@@ -198,9 +257,10 @@ final class InboxConfirmEntriesControllerTest extends WebTestCase
     public function test_a_stranger_cannot_confirm(): void
     {
         $item = $this->notice();
+        $read = $this->shownDigest($item);
         $this->client->loginUser($this->signedUpUser($this->em(), 'inbox-confirm-stranger'));
 
-        $this->confirm($item);
+        $this->confirm($item, $read);
 
         self::assertResponseStatusCodeSame(403);
         self::assertSame([], $this->actionsOf($item));
@@ -250,15 +310,36 @@ final class InboxConfirmEntriesControllerTest extends WebTestCase
         return '/projects/'.$this->project->id.'/inbox/items/'.$item->id.'/actions/'.$kind;
     }
 
-    private function confirm(InboxItem $item): void
+    /** Posts what a page loaded now carries, unless the test names the digest of an older page. */
+    private function confirm(InboxItem $item, ?string $digest = null): void
     {
-        $this->post($this->actionPath($item, 'confirm-entries'), 'inbox_response_'.$item->id);
+        $this->post($this->actionPath($item, 'confirm-entries'), 'inbox_response_'.$item->id, ['entriesDigest' => $digest ?? $this->shownDigest($item)]);
     }
 
-    private function post(string $url, string $formName): void
+    private function shownDigest(InboxItem $item): string
+    {
+        $digest = $this->page($item)->filter('#inbox-item-'.$item->number.' [data-inbox-entry-change-digest]');
+
+        // A page with no reply card carries none, such as the page while a confirmation is live.
+        return 0 === $digest->count() ? '' : (string) $digest->attr('value');
+    }
+
+    /** @param array<string, string> $fields what the next heartbeat of the bridge reports otherwise, for the same blob */
+    private function rewrite(array $fields): void
+    {
+        $bridge = $this->em()->find(Bridge::class, ['owner' => $this->project->owner, 'id' => $this->bridge->id]) ?? throw new \LogicException('Stored.');
+        $rows = $bridge->repositoryEntries ?? throw new \LogicException('The notice came from a row.');
+        $bridge->repositoryEntries = [[...$rows[0], ...$fields]];
+        $this->em()->flush();
+        $project = $this->em()->find(Project::class, $this->project->id) ?? throw new \LogicException('Stored.');
+        $this->service(RepositoryEntryChangeReconciler::class)->reconcile($project);
+    }
+
+    /** @param array<string, string> $fields */
+    private function post(string $url, string $formName, array $fields = []): void
     {
         // 'csrf-token' is the SameOriginCsrfTokenManager sentinel, which a same-origin Referer lets stand in for a signed token.
-        $this->client->request(Request::METHOD_POST, $url, [$formName => ['_token' => 'csrf-token']], [], ['HTTP_REFERER' => 'http://localhost'.$url]);
+        $this->client->request(Request::METHOD_POST, $url, [$formName => [...$fields, '_token' => 'csrf-token']], [], ['HTTP_REFERER' => 'http://localhost'.$url]);
     }
 
     /** Claims and settles as the bridge does: it starts no agent, so its claim names no account. */

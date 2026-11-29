@@ -58,6 +58,7 @@ final readonly class RunInboxActionHandler
 
     public const string COMMAND_LIVE = 'inbox.action.error.run_command_live';
     public const string COMMAND_CHANGED = 'inbox.action.error.run_command_changed';
+    public const string ENTRIES_CHANGED = 'inbox.action.error.confirm_entries_changed';
 
     public const string SESSION_RULE_ID = PersonWork::RULE_PREFIX.'start-session';
     public const string RUN_COMMAND_RULE_ID = PersonWork::RULE_PREFIX.'run-command';
@@ -470,6 +471,9 @@ final readonly class RunInboxActionHandler
     {
         $item = $command->item;
         $change = $this->inboxRepositoryEntryChanges->findOneForItem($item) ?? throw new DomainErrors(['action' => self::NOT_AVAILABLE]);
+        if (null === $command->entriesDigest || !hash_equals($change->shownDigest(), $command->entriesDigest)) {
+            throw new DomainErrors(['action' => self::ENTRIES_CHANGED]);
+        }
 
         // The row commits first, because the request names it. A refused request removes it again.
         $action = $this->newAction($command, $item, InboxActionKind::ConfirmEntries, $note);
