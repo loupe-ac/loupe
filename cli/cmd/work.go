@@ -515,7 +515,11 @@ func (r *router) confirmFromInbox(ctx context.Context, projectID, seen string) (
 	}
 	// A confirmation in the terminal can have fetched a newer file meanwhile,
 	// and this older one must not replace it.
-	file, err := repositoryFileOn(ctx, dir, read.branch, localOnly)
+	// An older git can fetch although localOnly forbids it, and a reload
+	// waits for this lock.
+	readCtx, cancel := context.WithTimeout(context.WithValue(ctx, unattendedKey{}, true), checkStateTimeout)
+	defer cancel()
+	file, err := repositoryFileOn(readCtx, dir, read.branch, localOnly)
 	if err != nil {
 		return refuse(rules.RefuseFetchFailed, "%w", err)
 	}
@@ -528,7 +532,9 @@ func (r *router) confirmFromInbox(ctx context.Context, projectID, seen string) (
 	}
 	// The terminal warns about this and goes on. The owner cannot read a
 	// warning in Loupe before the click.
-	for _, other := range slices.Sorted(maps.Keys(dropped)) {
+	if len(dropped) > 0 {
+		other := slices.Min(slices.Collect(maps.Keys(dropped)))
+
 		return refuse(rules.RefuseCheckFailed, "with these entries, the bridge drops the repository entries of project %s: %s", other, dropped[other])
 	}
 	if read.blob != "" {

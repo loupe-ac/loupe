@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -147,6 +148,34 @@ func TestAConfirmationFromTheInboxKeepsOriginHead(t *testing.T) {
 	}
 	set := b.router.rules()
 	wantState(t, stateIn(t, set), repositoryConfirmed, "next", r.blob(t), "")
+}
+
+// The heartbeat reads the branch of the fetch record, so an origin that names
+// no default branch must not send the request to another one.
+func TestOnlyAConfirmationFromTheInboxFallsBackToTheRecordedBranch(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, "")
+	runGit(t, r.origin, "checkout", "-b", "next")
+	r.commit(t, repoBuild)
+	blob := r.blob(t)
+	b := newInboxBridge(t, r, true)
+	seedRecord(t, r.dir, r.origin, "next", oldFetch)
+	runGit(t, r.origin, "checkout", "--detach")
+	configDir, err := config.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	initFlow := &entriesConfirm{configDir: configDir, dirs: map[string]string{"loupe": r.dir}, via: repoentries.ViaInit, keepOriginHead: true, out: io.Discard}
+	if read, _, err := initFlow.fetch(context.Background(), "loupe"); err != nil || read.branch != "main" {
+		t.Fatalf("init reads %q, %v", read.branch, err)
+	}
+	// The record of the fetch above would win over a seed.
+	removeFetchRecord(configDir, "loupe")
+	seedRecord(t, r.dir, r.origin, "next", oldFetch)
+
+	b.ask(1, blob)
+
+	b.wantResults(t, "done")
 }
 
 func TestARepeatedConfirmationReloadsAndIsDone(t *testing.T) {

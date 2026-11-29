@@ -251,9 +251,9 @@ var errFetchNotRecorded = errors.New("could not record the fetch")
 func (c *entriesConfirm) fetch(ctx context.Context, slug string) (originFile, bool, error) {
 	dir := c.dirs[slug]
 	var last func(string) string
-	if c.keepOriginHead {
-		// As the watch does, so a confirm reads the branch that the state names
-		// when origin names none.
+	if c.via == repoentries.ViaInbox {
+		// The owner saw the branch of the heartbeat, which reads the record
+		// first. So it stands in when origin names no default branch.
 		last = func(origin string) string {
 			r, _ := readFetchRecord(c.configDir, slug, dir, origin)
 

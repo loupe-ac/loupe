@@ -2317,7 +2317,7 @@ differ.
 
 A repository can commit its own work entries in `.loupe/bridge.yaml`, at its
 root. The bridge runs them for the project whose folder holds that repository.
-It runs only the copy that you confirmed on this machine. This needs the next
+It runs only a copy that you confirmed for this machine. This needs the next
 release of the CLI after v2.10.2.
 
 ```yaml
