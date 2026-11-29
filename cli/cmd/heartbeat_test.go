@@ -774,6 +774,23 @@ func TestHeartbeatReadsTheRepositoriesWhenItGoesOut(t *testing.T) {
 	}
 }
 
+func TestHeartbeatReadsTheRepositoryEntriesWhenItGoesOut(t *testing.T) {
+	client := &fakeHeartbeats{}
+	rows := []api.RepositoryEntryReport{{ProjectID: testProject, State: repositoryPending, Diff: "d"}}
+	hh := startHeartbeater(t, client, time.Minute, func(h *heartbeater) {
+		h.repositoryEntries = func(context.Context) []api.RepositoryEntryReport { return rows }
+	})
+	hh.h.setBody(api.Heartbeat{Projects: []string{testProject}, CLIVersion: "v"})
+	eventually(t, "the second heartbeat", func() bool { return client.count() == 2 })
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	for i, hb := range client.sent {
+		if !slices.Equal(hb.RepositoryEntries, rows) {
+			t.Errorf("heartbeat %d repository entries = %+v", i, hb.RepositoryEntries)
+		}
+	}
+}
+
 // The ids a reply watches get a reading in the next heartbeat, and a bridge
 // with an empty watch list sends none.
 func TestTheNextHeartbeatReadsTheSessionsTheReplyWatches(t *testing.T) {

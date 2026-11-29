@@ -248,6 +248,12 @@ class WorkRequest
             && !str_ends_with($branch, '.');
     }
 
+    /** Whether the bridge does the work itself, such as a command entry or a change of its rule file. It starts no agent, so its claim names no account. */
+    public function isAnsweredByBridge(): bool
+    {
+        return \in_array($this->capability, [Bridge::CAPABILITY_RUN_COMMAND, Bridge::CAPABILITY_ADD_ENTRY, Bridge::CAPABILITY_CONFIRM_ENTRIES], true);
+    }
+
     public function subject(): WorkSubject
     {
         return new WorkSubject($this->subjectType, $this->subjectId);

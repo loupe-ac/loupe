@@ -1,6 +1,7 @@
 {#- The card where the owner answers one open item: one form with the fields the item takes, a hint, Dismiss and the split button.
    Params: item, card (ReplyCard), form (FormView), actionParams, responseFrame, cardDrawer, refusedForm,
-   runCommand (RunCommandView or null), commandDialog, addEntryDialog, sessionRow (ThreadAction or null), sessionMain (whether Start session is the main button). -#}
+   runCommand (RunCommandView or null), commandDialog, addEntryDialog, sessionRow (ThreadAction or null), sessionMain (whether Start session is the main button),
+   entryChange (InboxRepositoryEntryChange or null, the one the thread shows above this card). -#}
 {% set names = card.fields|map(field => field.value) %}
 {% set kind = item.kind.value %}
 {% set answers = not item.isAutomatic() and kind in ['question', 'workflow'] %}
@@ -22,6 +23,10 @@
 {% if controllers %}{% set attrs = attrs|merge({'data-controller': controllers|join(' ')}) %}{% endif %}
 <div class="lp-inbox-item__actions">
     {{ form_start(form, {action: path('app_inbox_item_action', actionParams|merge({kind: mainPost ?? 'resume-run'})), attr: attrs}) }}
+        {% set confirmOff = main and main.action.kind.value == 'confirm-entries' ? main.action.disabledReasonKey : null %}
+        {% if confirmOff %}
+            <p class="lp-run-command__why-off" data-inbox-confirm-entries-off>{{ confirmOff|trans }}</p>
+        {% endif %}
         {% if card.targetGone %}
             <p role="status">{{ 'inbox.review.error.target_unavailable'|trans }}</p>
         {% else %}
@@ -38,9 +43,9 @@
             {% endif %}
             {% if entryProposed %}
                 {% if runCommand.acceptsEntries %}
-                    <twig:Ds:CodeBlock :label="'inbox.run_command.missing.label_add'|trans" :text="runCommand.entryYaml|trim" :copy="false" data-inbox-run-command-proposed />
+                    <twig:Ds:CodeBlock :label="'inbox.run_command.missing.label_add'|trans" :text="runCommand.entryYaml|trim" :copy="false" :wrap="true" data-inbox-run-command-proposed />
                 {% else %}
-                    <twig:Ds:CodeBlock :label="'inbox.run_command.missing.label'|trans" :text="runCommand.entryYaml|trim" :copyLabel="'inbox.run_command.missing.copy'|trans" :copiedLabel="'inbox.run_command.missing.copied'|trans" data-inbox-run-command-proposed />
+                    <twig:Ds:CodeBlock :label="'inbox.run_command.missing.label'|trans" :text="runCommand.entryYaml|trim" :copyLabel="'inbox.run_command.missing.copy'|trans" :copiedLabel="'inbox.run_command.missing.copied'|trans" :wrap="true" data-inbox-run-command-proposed />
                     <twig:Ds:Hint>{{ 'inbox.run_command.missing.hint'|trans({'%command%': 'loupe bridge reload'}) }}</twig:Ds:Hint>
                 {% endif %}
             {% endif %}
@@ -156,6 +161,10 @@
         {% endif %}
         {% if not verdictField %}<twig:Ds:FieldErrors :fieldView="form" />{% endif %}
         {{ form_widget(form._token) }}
+        {% if entryChange %}
+            {# Written by hand from the shown change, because a refused form would post its old value again. #}
+            <input type="hidden" name="{{ form.vars.full_name }}[entriesDigest]" value="{{ entryChange.shownDigest }}" data-inbox-entry-change-digest>
+        {% endif %}
         <div class="lp-comment-composer__actions">
             {% if main and main.action.runCommand %}
                 {% set hint = runCommand.onSuccess.value == 'resumes-run' ? 'inbox.run_command.dialog.success_run'|trans : '' %}
@@ -176,6 +185,8 @@
                         <twig:Ds:Button variant="primary" size="sm" class="inbox-split__main" type="button" data-action="click->modal#open" data-inbox-action="add-entry">{{ 'inbox.action.add-entry.label'|trans }}</twig:Ds:Button>
                     {% elseif main and main.action.runCommand %}
                         <twig:Ds:Button variant="primary" size="sm" class="inbox-split__main" type="button" :disabled="not runCommand.canOpenDialog" :title="runCommand.canOpenDialog ? null : runCommand.disabledReasonKey|trans" data-action="click->modal#open" data-inbox-action="run-command">{{ 'inbox.action.run-command.run'|trans({'%entry%': runCommand.entry, '%branch%': runCommand.branch}) }}</twig:Ds:Button>
+                    {% elseif confirmOff %}
+                        <twig:Ds:Button variant="primary" size="sm" class="inbox-split__main" type="button" :disabled="true" :title="confirmOff|trans" data-inbox-action="confirm-entries">{{ main.action.labelKey|trans(main.action.labelParams) }}</twig:Ds:Button>
                     {% elseif main %}
                         <twig:Ds:Button variant="primary" size="sm" class="inbox-split__main" type="submit" :formaction="path('app_inbox_item_action', actionParams|merge({kind: main.action.kind.value}))" data-inbox-action="{{ main.action.kind.value }}">{{ main.action.labelKey|trans(main.action.labelParams) }}</twig:Ds:Button>
                     {% endif %}

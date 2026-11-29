@@ -430,10 +430,14 @@ needs a key of the owner of the project.
    withdraws answers `409` `item_not_withdrawable`.
 2. `POST .../inbox/items/{itemId}/actions` takes `{action}` and runs it. The
    actions are `answer`, `complete`, `dismiss`, `resume-run`, `retry-card`,
-   `send-agent`, `start-session`, `run-command` and `add-entry`. `answer`
-   takes `selectedOptions` and `note`. A response is final, so a second one
-   answers `409` `item_not_open`. An action that does not fit the item now
-   answers `422`.
+   `send-agent`, `start-session`, `run-command`, `add-entry` and
+   `confirm-entries`. `answer` takes `selectedOptions` and `note`. A response is
+   final, so a second one answers `409` `item_not_open`. An action that does not
+   fit the item now answers `422`. `confirm-entries` confirms the change of a
+   [repository entry notice](../../using/inbox.md#a-change-to-the-repository-entries).
+   The API returns no diff, so read the change on the inbox page first. It also
+   takes no digest of what you read. It confirms the version that waits when the
+   request arrives.
 3. `run-command` takes two calls. `GET .../inbox/items/{itemId}/command` shows
    the command, with the entry, the bridge, the branch, the argv, the params
    and a `runDigest`. Nothing runs. Show it to the owner. Then send the action

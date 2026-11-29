@@ -1800,7 +1800,7 @@ projects:
 - A project experiment covers the entry that the project runs for each kind in `covers`. That entry is the project's own entry, or the shared entry when the project lists none.
 - A variant keeps the `before`, `refresh` and prompt of that entry, and sets only its model, account and permissions.
 - A project experiment of a kind replaces a top-level experiment of the same kind for that project. `loupe bridge check` warns about the overlap.
-- A kind in `covers` needs an entry in the project or in `work`. A project experiment cannot cover `repair`, the old name of `recover`.
+- A kind in `covers` needs an entry in the project, in `work` or in the confirmed [repository file](#work-entries-of-a-repository) of the project. A project experiment cannot cover `repair`, the old name of `recover`. [A copy that fails its check](#a-copy-that-fails-its-check) says what happens while the bridge drops a copy.
 - Two experiments with the same name cannot sit in the top-level block and in a project, because the app would join them into one trial. Two projects can use the same name.
 - Cards are counted per project, so a trial on two projects shows as one trial on each project page.
 - `loupe bridge reload` names a shared entry that a project experiment covers as `<slug>/<kind>`.
@@ -2292,15 +2292,300 @@ work:
 Here `make-plans` gets the shared entry and a plain worktree, and `loupe` gets
 its own `before` command.
 
-- A project entry has the same fields as a shared entry, except `action: command`. A command entry stays in the shared `work` map, because the heartbeat reports command entries with no project.
+- A project entry has the same fields as a shared entry. It can be a [command entry](#command-action), with `action: command`.
+- A project entry replaces the shared entry of its kind, whatever the action of each one. So a project that lists a worker entry does not run a shared command of that name.
 - The bridge reports one list of kinds for all its projects. A kind that only one project lists is advertised and claimed. A request of that kind for another project runs the app prompt when `appPrompts` is on, and is skipped otherwise.
-- A top-level experiment covers the shared entry only. A project entry of a covered kind runs without its variants. To run a trial on a project, put an `experiments:` block under the project, as [Experiments of a project](#experiments-of-a-project) says.
+- A top-level experiment covers the shared entry only. A project entry of a covered kind runs without its variants. To run a trial on a project, put an `experiments:` block under the project, as [Experiments of a project](#experiments-of-a-project) says. An experiment covers only a worker entry about a card, so it never covers a command entry.
 - `loupe bridge check` and `loupe bridge status` warn about a relative setup command that its project folder lacks, and about a kind that a project cannot run.
 - `loupe bridge reload` names a project entry as `<slug>/<kind>` in its added, changed and removed lists.
+- A [repository entry](#work-entries-of-a-repository) replaces both the project entry and the shared entry of its kind.
 
 A bridge on a CLI older than this change refuses a `work` key under a project.
 Move an entry under its project only after the CLI of the bridge machine is
 updated.
+
+A command entry under a project needs a CLI released after v2.10.2. An older CLI
+refuses to load the whole rule file. Update the Loupe server before the CLI. An
+older server ignores the heartbeat keys `projectId` and `exceptProjects`, so it
+matches command entries by name alone. It can then show a project the command of
+another project, or a shared command that the project replaces. The bridge still
+checks the run against its own entry. It refuses the run as `entry-missing` when
+the project has no such command, and as `entry-changed` when the `run` lists
+differ.
+
+## Work entries of a repository
+
+A repository can commit its own work entries in `.loupe/bridge.yaml`, at its
+root. The bridge runs them for the project whose folder holds that repository.
+It runs only a copy that you confirmed for this machine. This needs the next
+release of the CLI after v2.10.2.
+
+```yaml
+work:
+  implement:
+    prompt: Implement card {cardNumber}.
+    before:
+      run: [bin/worktrees/bridge-before.sh, '{cardNumber}']
+  check:
+    action: command
+    run: [make, check]
+    timeout: 10m
+```
+
+For its project, a repository entry replaces the entry of the same kind in
+`rules.yaml`. That covers the [entry of the project](#work-entries-of-a-project)
+and the shared entry. A kind that the repository does not list keeps its entry
+from `rules.yaml`. A kind that only the repository lists is advertised and
+claimed.
+
+### The file
+
+- The file holds one YAML document with the single key `work`. Write `work: {}` to list no entry.
+- It is at most 64 KiB of UTF-8 text. No string in it holds a NUL byte.
+- It takes no YAML anchor, alias or merge key (`<<`). The error names the line. Write each value out.
+- `confirm` prints the entries as YAML. It refuses a file whose entries print as more than 64 KiB or 2000 lines.
+- On the default branch it must be a regular file. `confirm` refuses a link.
+- An entry takes the keys of an entry in `rules.yaml`, with the same rules for each `action`. It refuses `permissionMode`, so use `permissions`.
+- An `account` and a `workerPool` must exist in `rules.yaml`. The file declares no account, pool, hook or launch command of its own.
+- `action: interactive` needs `launch.command` in `rules.yaml`.
+- The `timeout` of a command entry is at most 20 characters long, such as `10m`.
+
+### What an entry inherits
+
+A worker entry takes each of `account`, `model`, `permissions` and `workerPool`
+that it leaves out from the `rules.yaml` entry that it replaces. An interactive
+entry takes `account`, `model` and `permissions` the same way. A command entry
+takes nothing. No entry takes `prompt`, `before`, `refresh`, `reset` or
+`subject`, so write each one that you need.
+
+An experiment of the project in `rules.yaml` can cover a repository entry, also
+of a kind that only the repository lists. The file then loads only while a
+confirmed copy lists that kind, or while the bridge drops a copy that
+[may list it](#a-copy-that-fails-its-check). With no copy at all, the kind has
+no entry and the file fails to load.
+A top-level experiment covers the shared entry only.
+
+### Permission rules
+
+A repository entry cannot raise what an agent may do. The bridge compares it
+with the `rules.yaml` entry that it replaces, as that entry is written. It does
+not read the variants of an experiment. The levels, from tight to loose, are
+`read-only`, `workspace` and `full`.
+
+An entry that has a level, its own or an inherited one:
+
+- `read-only` always passes.
+- A higher level must not be looser than the level of the `rules.yaml` entry.
+- When that entry names no level, `defaults.permissions` is the limit. This holds only when both entries run a worker, and neither of their accounts sets `permissionMode`.
+- When neither of these gives a limit, the repository entry can name `read-only` only.
+
+An agent entry that ends with no level must pass each rule here:
+
+- A worker entry cannot replace an interactive entry that has no level. Set `permissions: read-only`, or keep `action: interactive`.
+- An interactive entry cannot replace a worker. A session with no level takes its mode from the folder settings, and a flag of the bridge can limit any worker. With `appPrompts: true`, a kind that `rules.yaml` does not list runs a worker too. A level on the `rules.yaml` entry is inherited, so the interactive entry then has that level.
+- An entry on another account than the `rules.yaml` entry passes when both accounts have the same harness, and the files give both the same mode. A mode that no file names is unknown, so it never passes this way. A worker entry also passes when `defaults.permissions` is set and neither account sets `permissionMode`. Otherwise set `permissions: read-only`, drop `account`, or set a level on the entry of `rules.yaml`. With no entry in `rules.yaml`, the comparison is with `defaults.account`.
+
+These rules read no flag of `loupe bridge run`, so each load agrees.
+
+A command entry has no level. It runs its command with your rights, so read each
+command before you confirm it.
+
+### Confirm the entries
+
+Anybody who can commit to the default branch can change the file. The bridge
+therefore runs only the bytes that you confirmed:
+
+```bash
+loupe bridge entries confirm --project loupe
+```
+
+The command asks origin for its default branch, fetches it and reads the file on
+it. It prints each entry and each change against the confirmed copy, and asks
+`Run these entries for loupe? [y/N]`. After a yes it stores those bytes in
+`repository-entries/<slug>.yaml` in the config directory. It then asks the
+running bridge to reload. See
+[`loupe bridge entries confirm`](../reference/cli.md#loupe-bridge-entries-confirm).
+
+A confirmation covers the text of the entries. It does not cover a script that a
+command runs, and such a script can change with no new confirmation.
+
+`loupe init` runs the same flow for the project of the repository, in its
+entries step. [`loupe init`](../reference/cli.md#loupe-init) describes that
+step. A running bridge asks you nothing, and never confirms a change on its own.
+After a change of the file reaches the default branch, run one of the two
+commands, or [confirm from the inbox](#confirm-from-the-inbox).
+
+When `loupe init` starts its blocker agent, the agent can propose a first
+`.loupe/bridge.yaml` for a repository that holds setup or teardown scripts. The
+file goes in the `loupe/init` pull request. After the merge, you still confirm
+it. This needs the `loupe-lifecycle` plugin 0.4.27 or later.
+
+### Confirm from the inbox
+
+A bridge can also take your confirmation from Loupe. It needs
+[`acceptEntries: true`](#accept-entries-from-loupe) in `rules.yaml`, the key
+that also lets Loupe add a command entry. This needs the next release of the CLI
+after v2.10.2, and a Loupe server that sends the request.
+
+Each [heartbeat](../reference/bridge-heartbeat.md) sends the key
+`repositoryEntries`, with one row for each followed project. A row holds the
+[state](#the-state-of-a-repository-file), the branch and the two blob ids. A
+project with a change that waits reads `pending`, also behind a confirmed copy
+that fails its check. The bridge sends this key with and without
+`acceptEntries`. The capability `confirm-entries` goes out only with it.
+
+Only a `pending` row holds a diff. It is the text that
+`loupe bridge entries confirm` prints before its question, with the same
+escapes. So Loupe receives the text of your entries and of the confirmed copy,
+and the origin URL without its user and password.
+
+The row marks its diff as cut in these cases. Confirm such a change in the
+terminal.
+
+- The diff is longer than 16 KiB. The bridge cuts it after a whole line when it can.
+- The diffs of all projects take more than 512 KiB of the heartbeat. Each later one that does not fit is replaced by the command to run.
+- The change cannot be shown. The file does not parse, is not a regular file or is too large. The diff then holds the reason.
+
+The heartbeat reads local git alone, within 5 seconds for all projects. A
+project that git cannot read in that time reads `unreadable`. A partial clone
+lacks the blob of a new file, so the bridge fetches that blob after it notices
+the change.
+
+For a confirmation, Loupe sends a work request with the capability
+`confirm-entries` to one bridge. The `prompt` field holds the id of the blob
+that you saw, and is empty when you confirm the removal of the file. Loupe sends
+no file text. The bridge starts no agent and takes no worker slot. It does this:
+
+1. It checks that `acceptEntries` is on.
+2. It fetches the default branch of origin, as it does to [notice a change](#how-the-bridge-notices-a-change). It never changes `origin/HEAD`, and `ssh` cannot ask you anything.
+3. It compares the blob on that branch with the blob of the request. It never gives the id of the request to git.
+4. It waits for a reload that already runs. It then checks again that `acceptEntries` is on, in the running rules and in `rules.yaml`, and that the project still has the same folder. It also checks that the fetched ref still holds the blob.
+5. It checks the file as `loupe bridge entries confirm` does.
+6. It stores the copy, with `inbox` as the path of the confirmation, or removes it. It then reloads, and settles the request as `done`. A request for a blob that is already confirmed reloads and is done.
+
+The bridge refuses a request with one of these reason codes:
+
+| Reason | Meaning |
+|---|---|
+| `not-accepted` | `acceptEntries` is off |
+| `unknown-project` | The rule file maps no folder for the project, or the folder changed during the request |
+| `fetch-failed` | The fetch failed, or the folder has no git origin. In the second case only the terminal can remove the copy |
+| `blob-changed` | The default branch no longer holds the file that you saw |
+| `check-failed` | The file fails its check, or its entries are too long to print. Also when it makes the bridge drop the copy of another project, which the terminal only warns about |
+| `write-failed` | The bridge could not read or write the copy or the record of the fetch. Also when another confirmation, such as one in the terminal, changed the copy during the request. The bridge then keeps that copy |
+| `reload-failed` | The reload failed |
+
+After a failed reload, the bridge puts the old copy back, byte for byte, also
+when that copy could not be read as a copy. With no old copy, it removes the new
+one. It does the same when the reload succeeds and drops the new copy, and then
+reloads again. That request gets `check-failed`. When another writer changed the
+copy meanwhile, the bridge keeps it. A refusal logs `work_request_refused` with
+the reason and the error. A confirmation logs `entries_confirmed` with the blob.
+
+A compromised server can send this request without your click. It can confirm
+only the file that the default branch of origin holds, so it also needs a push
+to that branch. Leave `acceptEntries` off to keep each confirmation in your
+terminal.
+
+### How the bridge notices a change
+
+The bridge fetches the default branch of origin for each project when it
+starts, and again at each reload that it applies. It also fetches again when
+the start of a new binary fails during an update. It does not wait for these
+fetches, so a slow origin delays no start, reload or claim. At most 8 run at
+once, and each one has 60 seconds. This needs the next release of the CLI after
+v2.10.2.
+
+- The bridge asks origin for its default branch and fetches that branch alone. When origin names none, it takes the branch of its last record, and then `origin/HEAD`.
+- This fetch never changes `origin/HEAD`. You can set that ref by hand, and a new card worktree reads it first.
+- Its git commands run in a session of their own, with `GIT_TERMINAL_PROMPT=0`. So `ssh` has no terminal to ask you on. A fetch that needs an answer fails.
+- A fetch that loses a ref lock to another fetch runs again, three times in all.
+
+The bridge then compares the file with the confirmed copy. It does the same
+after the fetch for a new card worktree or a new
+[inbox item worktree](#an-item-with-no-single-card). A run that reuses a
+worktree fetches nothing.
+
+| Log event | Level | Fields and meaning |
+|---|---|---|
+| `repository_entries_pending` | `INFO` | `project`, `branch`, `confirmed_blob`, `pending_blob`, `message`. A change of the file waits for you, also behind a confirmed copy that fails its check. The message gives the command that confirms it. It logs once for each change: again only when one of the two blobs changes, or after a time when nothing waited. A bridge that starts again logs it again |
+| `repository_fetch_failed` | `INFO` | `project`, `error`. The fetch at a start or at a reload failed. The level is `INFO`, so an offline start leaves the last warning or error of `loupe bridge status` as it was |
+| `repository_fetch_not_recorded` | `INFO` | `project`, `error`. The bridge could not write the record of a good fetch |
+
+A good fetch leaves a record in `repository-fetches/<slug>.json` in the config
+directory. It holds the project folder, the origin URL, the time and a default
+branch. The record counts only for that folder and that origin. The bridge,
+`loupe bridge entries confirm` and `loupe init` write it.
+
+Fetches can end out of order. The record then keeps the branch of the fetch
+that asked origin last, and the newest time of a fetch of that branch. A lock on
+`repository-fetches/<slug>.lock` orders the writes of all processes.
+
+The bridge stores only a branch name that origin gave. `confirm` and
+`loupe init` store the branch that they read, also after a no. After the fetch
+for a worktree, the bridge writes the time only when that fetch brought the
+branch that the state reads. It then keeps the branch of the record.
+
+### A copy that fails its check
+
+A confirmed copy can stop passing, for example after you remove an account from
+`rules.yaml` or lower a level there. The bridge also drops a copy that would make
+it report more work kinds, capabilities or command entries than Loupe takes in a
+heartbeat. Loupe takes 50 command entries, one for each shared command and one
+for each command of a project. The bridge counts the projects in name order, so
+the same files always drop the same copy.
+
+The bridge then runs no repository entry of that project, so each kind falls
+back to its entry in `rules.yaml`. The other projects keep their entries. The
+bridge logs `repository_entries_invalid` with the project and the reason, at the
+start and at each applied reload. `loupe init` lists the copy as something to
+fix.
+
+A project experiment can cover a kind that the dropped copy listed. When
+`rules.yaml` alone gives that kind no worker entry for a card, the experiment
+leaves the kind out, and the rest of the file loads. The experiment still covers
+its other kinds. The reason in the log names each kind that it leaves out. When
+the bridge cannot read the list of the dropped copy, this applies to each such
+kind in the experiments of the project. A kind that the dropped copy did not list
+still needs an entry, or the whole file fails to load.
+
+[Accept entries from Loupe](#accept-entries-from-loupe) refuses a name that the
+repository entries of the project hold. It also refuses an entry that would make
+the bridge drop a copy.
+
+### The state of a repository file
+
+`loupe bridge check` prints the state of each project that has a file or a
+confirmed copy. `loupe bridge status` prints a line for each project in the state
+`pending`, `invalid` or `unreadable`.
+
+| State | Meaning |
+|---|---|
+| `none` | There is no file and no confirmed copy. A folder with no git or no origin and no copy reads `none` too |
+| `confirmed` | The file on the last fetched ref is the confirmed one |
+| `pending` | The file differs from the confirmed copy, or no copy is confirmed yet. A file that the branch no longer holds is pending too, and so is a changed origin URL |
+| `invalid` | The confirmed copy fails its check. It wins over `pending` |
+| `unreadable` | There is an origin or a copy, and git cannot read the ref. The line gives the reason |
+
+Neither command fetches. Each one reads `origin/<default branch>` as git last
+fetched it. A change on origin therefore shows only after a fetch, by a
+[running bridge](#how-the-bridge-notices-a-change), by `confirm`, by
+`loupe init` or by you.
+
+The default branch is the first of these that exists:
+
+1. The branch in the record of the last good fetch.
+2. The branch that `origin/HEAD` names.
+3. The branch of the confirmed copy.
+
+Both commands show how old the state can be. `loupe bridge check` ends the line
+of a project with `(last good fetch at <time>)`, also when the project has no
+file. Its `--json` output holds the
+time as `repository.lastFetchAt`. `loupe bridge status` prints a
+`Last fetch:` line for each project that has a record, in every state. With no
+record, no time shows.
+
+`loupe bridge reload` names a repository entry `<slug>/<kind> (repository)`.
 
 ## Worker isolation
 
@@ -2318,8 +2603,11 @@ With `worktree`, the bridge makes a git worktree for a card before the first
 worker of the card. The folder is `<config dir>/loupe/worktrees/<project>/card-<number>`,
 next to the `runs` folder. It lies outside your repository, so the source
 checkout stays clean. The worktree starts detached at the default branch of the
-project. The bridge fetches `origin` first and ignores a failed fetch. Without
-an `origin` branch, it starts at the local branch.
+project. The bridge fetches `origin` first, and a failed fetch does not stop the
+worktree. The fetch names the refspec
+`+refs/heads/<branch>:refs/remotes/origin/<branch>`. So it updates the tracking
+ref also when no refspec of the clone covers the branch. Without an `origin`
+branch, the worktree starts at the local branch.
 
 Later workers of the same card reuse the folder, with the changes the earlier
 workers left. A resume still starts in the folder that its transcript records.
@@ -2339,8 +2627,9 @@ The bridge removes the worktree of a card on its `teardown` request when
 folder and then `git worktree prune` in the project folder. A folder that is
 already gone is not an error. The run reports as a command run.
 
-With no `teardown` entry, the bridge does the removal alone and starts no agent.
-A `teardown` entry with `action: command` runs first, and the removal follows
+With no `teardown` entry for the project, shared or its own, the bridge does the
+removal alone and starts no agent. A `teardown` entry with `action: command`
+runs first, and the removal follows
 whatever the command returned. A failed command keeps its exit code. A failed
 removal fails the run only when the command passed, and its git output is in the
 run output. A `teardown` entry that runs a worker or an interactive session
@@ -2451,10 +2740,11 @@ A repository can already make and remove its worktrees for Claude Code, with a
 and `loupe hook worktree-remove` run those hooks as bridge commands, so the
 repository keeps one script for both uses. They need a CLI release that has
 the `hook` command. `loupe init` checks each hook on its own. It proposes the
-`before` entry for a `WorktreeCreate` hook, and the `teardown` entry for either
-hook, so a repository with only a `WorktreeRemove` hook gets its cleanup too.
-When a `teardown` command entry exists, it proposes to add the hook command to
-that entry.
+`before` entry for a `WorktreeCreate` hook. For either hook, it proposes a
+`teardown` entry in the shared `work` map when no `teardown` entry runs for the
+project. So a repository with only a `WorktreeRemove` hook gets its cleanup too.
+When a `teardown` command entry already runs for the project, its own or the
+shared one, it proposes to add the hook command to that entry.
 
 ```yaml
 projects:
@@ -2491,8 +2781,9 @@ then add the `before` command.
 - Neither command sends `session_id`, `transcript_path` or the other common fields of a Claude Code hook. The bridge runs the commands before the worker session starts and after the last worker ends, so no session and no transcript exist. A hook that needs those fields does not work as a bridge command.
 - A `WorktreeRemove` hook can leave the git removal to its caller, as Claude Code removes the worktree after the hook. When the worktree is still there after the hook, `worktree-remove` runs `git worktree remove --force` and `git worktree prune`. It does the same in a project with a `WorktreeCreate` hook and no `WorktreeRemove` hook.
 - `worktree-remove` does nothing when the project has no such worktree, has neither worktree hook, or does not own the worktree.
-- The `teardown` entry sits in the shared `work` map, because a command entry cannot sit under a project. Its command does nothing in a project with no hook, so one entry serves every project.
-- When the shared `work` map already has a `teardown` command entry, run both commands in it. Wrap them in `sh -c`, and pass each placeholder as an argument. `loupe init` proposes this change:
+- The command of the `teardown` entry does nothing in a project with no hook, so one entry in the shared `work` map serves every project.
+- A project can list its own `teardown` command entry, which replaces the shared one for that project. Put in it each cleanup command that the project needs. This needs a CLI released after v2.10.2.
+- When a `teardown` command entry already runs for the project, run both commands in it. Wrap them in `sh -c`, and pass each placeholder as an argument. `loupe init` proposes this change:
 
   ```yaml
   work:
@@ -2505,8 +2796,8 @@ then add the `before` command.
 
 A command entry waits until a running worker of the same card ends. The bridge
 does not retry a failed command. With a bridge worktree, the bridge also
-removes its own folder after a `teardown` command entry, or alone when the work
-map has no `teardown` entry. [Before command](#before-command)
+removes its own folder after a `teardown` command entry, or alone when no
+`teardown` entry runs for the project. [Before command](#before-command)
 and [Command action](#command-action) give the details.
 
 ## Refresh and reset commands
@@ -2564,6 +2855,9 @@ work:
     run: ["bin/teardown.sh", "{cardNumber}"]
 ```
 
+A command entry can sit in the shared `work` map or under a project, as
+[Work entries of a project](#work-entries-of-a-project) says.
+
 `run` is an argv list, and no shell reads it. Under worktree isolation, the
 bridge wraps the `run` of a `teardown` entry in `sh` to remove its worktree
 afterwards. It passes each element unchanged, and the removal shares the
@@ -2596,8 +2890,13 @@ a built-in placeholder. A pattern is only as strict as the operator writes it,
 so write the narrowest pattern that fits. A loose pattern lets a value such as
 `--exec=...` through.
 
-The heartbeat lists each command entry with its parameters, and each worktree of
-the followed projects. The bridge always reports the capability `run-command`.
+The heartbeat lists the shared command entries and those of each project, with
+their parameters. It also lists each worktree of the followed projects. It holds
+at most 50 command entries, the shared ones first. When the rule file has more,
+the bridge logs `command_entries_cut` with the names that it leaves out. It logs
+the line at start and at each reload. Loupe cannot offer to run those entries.
+[The heartbeat reference](../reference/bridge-heartbeat.md) gives the rows. The
+bridge always reports the capability `run-command`.
 
 ### Running an entry from the inbox
 
@@ -2607,7 +2906,9 @@ branch, a value for each parameter, and the `run` list that the owner confirmed.
 against its own `rules.yaml`, and settles it as refused, with a reason code,
 when a check fails:
 
-- `entry-missing`: the work map has no command entry of that name.
+- `entry-missing`: the entry that runs for the project under that name is no
+  command entry, or no entry has that name. The entry of the project comes
+  first, then the shared one.
 - `entry-changed`: the `run` list of the entry is not the one the owner
   confirmed.
 - `param-invalid`: a value is missing, undeclared, or does not match the whole
@@ -2642,17 +2943,27 @@ contain secrets that the command prints.
 to the file, after the owner confirms. The bridge then reports the capability
 `add-entry`. The key is off when it is absent.
 
+The same key lets Loupe confirm a change to the
+[work entries of a repository](#confirm-from-the-inbox). The bridge then also
+reports the capability `confirm-entries`, which needs the next release of the
+CLI after v2.10.2. A bridge that already has the key reports it after that
+update.
+
 You must set the key by hand. The bridge never sets it.
 
 A compromised server could then add and run any command entry. It could run any
-program as the bridge user. Turn the key on only when you accept that risk.
+program as the bridge user. It could also confirm a file that somebody pushed to
+the default branch of a repository. Turn the key on only when you accept that
+risk.
 
 When the owner chooses **Add to rules.yaml**, the server sends the bridge a work
 request with the capability `add-entry`. The `prompt` field holds the entry
 text: one YAML mapping with one key, the entry name. The bridge starts no agent
 and takes no worker slot. It checks that the file still sets
-`acceptEntries: true`, adds the entry under `work`, and checks the new file as a
-normal load does. It writes the file only when the checks pass. It then reloads, as
+`acceptEntries: true`, adds the entry to the shared `work` map, and checks the new
+file as a normal load does. So each project runs the new command, unless it
+lists its own entry of that name. It writes the file only when the checks pass.
+It then reloads, as
 `loupe bridge reload` does, and settles the request as `done` only when the
 reload runs the entry. An add waits for a reload that already runs.
 
@@ -2664,8 +2975,16 @@ file as it was:
 
 - `entry-invalid`: the text does not parse, holds more or less than one key,
   has a body that is no mapping, has an action other than `command`, or the
-  new file fails its checks.
-- `entry-exists`: the `work` map holds an entry with this name already.
+  new file fails its checks. An entry that would make the bridge drop the
+  confirmed [repository entries](#work-entries-of-a-repository) of a project is
+  one of them.
+- `entry-exists`: the project of the request lists its own entry of this name,
+  and that entry differs from the new one. For a project with no such entry, the
+  shared `work` map holds a different entry of this name. An identical entry
+  counts as present. The bridge then writes nothing, reloads, and settles the
+  request as `done`. A confirmed entry of this name in the
+  `.loupe/bridge.yaml` of the project gives this code too, even when the entry
+  is the same.
 - `not-accepted`: the file does not set `acceptEntries: true`.
 - `write-failed`: the bridge could not read or write the file.
 - `file-changed`: the file changed while the bridge added the entry. The
@@ -2733,8 +3052,8 @@ Loupe records on the epic the blockers that were done when the work opened.
 
 A worker entry takes `prompt`, `account`,
 `model`, `permissions`, `before` and `workerPool`. A command entry takes
-`run` and `timeout`. The rule check
-refuses a field that the action does not use.
+`run`, `timeout`, `description` and `params`. Each entry also takes `subject`.
+The rule check refuses a field that the action does not use.
 
 A work request is about a subject. The `subject` key of an entry names the
 subject type that the entry runs, and it is `card` when you leave it out. An
@@ -2787,7 +3106,7 @@ request `teardown` each time a card reaches a terminal column. A `teardown`
 request that no bridge takes waits until a bridge takes it, and the card does
 not pause. With [worker isolation](#worker-isolation) on, the bridge removes
 the worktree of the card without an agent. It does so after a `teardown`
-command entry, or alone when the work map has no `teardown` entry.
+command entry, or alone when no `teardown` entry runs for the project.
 
 The `review` kind runs the `loupe-stage-review` skill of the Loupe plugin. The
 worker reads the change of the pull request at its head commit, and sends its
@@ -2795,9 +3114,11 @@ findings with the `agent_review_submit` tool. It changes no file. Give the entry
 its own `model`, because the reviewer should not be the model that wrote the
 code. Use a `workerPool` apart from the `implement` entry, so a review does not
 wait for a long implementation run. The entry needs a worktree only for the git
-objects, so a `before` command is optional. A bridge with `appPrompts` alone runs
-no review: the review rules belong to the Lifecycle template, which carries no
-app prompt. When a `fix` request starts for an agent review, the `fix` entry runs
+objects, so a `before` command is optional. A bridge with `appPrompts: true` and
+no `review` entry runs the review prompt that Loupe ships with the request. That
+run uses the account and the model defaults of an app prompt. A model that the
+request names replaces the model. When a `fix` request starts for an agent
+review, the `fix` entry runs
 the `loupe-stage-fix-round` skill, which reads the findings from `card_get`.
 
 The `design-review` kind runs the `loupe-stage-design-review` skill. The
@@ -2806,9 +3127,10 @@ document, the code and the prototype, and sends its findings with the
 `document_review_submit` tool. It changes no file and no document. Give the
 entry its own `model`, and a `workerPool` apart from the design entries, as for
 `review`. The entry needs no worktree, so it has no `before` command. A bridge
-with no `design-review` entry takes no design review: the request waits, the
-card shows that no bridge can run it, and the draft stays hidden until the
-owner publishes it.
+with `appPrompts: true` and no `design-review` entry runs the shipped prompt. A
+bridge with no such entry and no `appPrompts` takes no design review. When no
+bridge takes it, the request waits, the card shows that no bridge can run it, and
+the draft stays hidden until the owner publishes it.
 
 ```yaml
 work:

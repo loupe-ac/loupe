@@ -53,6 +53,7 @@
             :label="command.folder ? 'inbox.run_command.dialog.command_in'|trans({'%folder%': command.folder}) : 'inbox.run_command.dialog.command'|trans"
             :text="command.argv|join(' ')"
             :copy="false"
+            :wrap="true"
             data-run-command-target="command"
             testid="run-command-argv"
         />

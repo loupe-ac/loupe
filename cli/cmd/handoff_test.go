@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,6 +112,56 @@ func (h *harness) frozen() (paused, frozen bool) {
 	defer h.router.mu.Unlock()
 
 	return h.router.paused, h.router.frozen
+}
+
+// watchAtExec opens a repository watch with a job in flight, and records at the
+// exec whether the job ended and the watch was open.
+func watchAtExec(t *testing.T, h *harness, b *bridgeUpdate) (w *repositoryWatch, ended, open *bool) {
+	t.Helper()
+	w = watched(t, h)
+	var finished atomic.Bool
+	// It frees the job of a watch that nothing closed, so the test can end.
+	quit := make(chan struct{})
+	t.Cleanup(func() { close(quit) })
+	w.spawn(func(ctx context.Context) {
+		select {
+		case <-ctx.Done():
+		case <-quit:
+		}
+		time.Sleep(50 * time.Millisecond)
+		finished.Store(true)
+	})
+	ended, open = new(bool), new(bool)
+	exec := b.exec
+	b.exec = func(argv0 string, argv, env []string) error {
+		*ended, *open = finished.Load(), watchIsOpen(w)
+
+		return exec(argv0, argv, env)
+	}
+
+	return w, ended, open
+}
+
+func watchIsOpen(w *repositoryWatch) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.ctx != nil && w.ctx.Err() == nil
+}
+
+// A fetch must end before the exec, which runs no deferred close.
+func TestAHandoverEndsTheRepositoryWatchAndReopensItAfterAFailedExec(t *testing.T) {
+	h, b, calls := newTestHandoff(t)
+	w, ended, open := watchAtExec(t, h, b)
+
+	b.handover(h.router, "1.0.0")(context.Background(), candidate(t, "1.2.0"), "/staged/loupe")
+
+	if len(*calls) != 1 || !*ended || *open {
+		t.Fatalf("exec calls = %d, the job ended = %v, the watch was open = %v", len(*calls), *ended, *open)
+	}
+	if !watchIsOpen(w) {
+		t.Fatal("the watch stayed closed after a failed exec")
+	}
 }
 
 // A staged binary that fails its preflight is rejected before the router

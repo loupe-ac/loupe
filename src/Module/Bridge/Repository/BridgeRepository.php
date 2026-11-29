@@ -6,6 +6,7 @@ namespace App\Module\Bridge\Repository;
 
 use App\Module\Account\Entity\User;
 use App\Module\Bridge\Entity\Bridge;
+use App\Module\Bridge\ValueObject\RepositoryEntryState;
 use App\Module\Project\Entity\Project;
 use App\Module\Workflow\Contract\FactsPass;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -69,6 +70,37 @@ class BridgeRepository extends ServiceEntityRepository
             ->getQuery()
             ->setHint(Query::HINT_REFRESH, true)
             ->getResult();
+    }
+
+    /**
+     * The bridges of the owner as the database holds them now.
+     *
+     * @return list<Bridge>
+     */
+    public function findOfOwnerAsStored(User $owner): array
+    {
+        return array_values($this->createQueryBuilder('b')
+            ->andWhere('b.owner = :owner')
+            ->setParameter('owner', $owner)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult());
+    }
+
+    /** @return list<string> the ids of the projects for which a bridge reports a waiting repository entry change */
+    public function findProjectIdsWithPendingRepositoryEntry(): array
+    {
+        /** @var list<string> $ids */
+        $ids = $this->getEntityManager()->getConnection()->executeQuery(
+            <<<'SQL'
+                SELECT DISTINCT entry ->> 'projectId'
+                FROM bridges, json_array_elements(bridges.repository_entries) AS entry
+                WHERE entry ->> 'state' = :pending
+                SQL,
+            ['pending' => RepositoryEntryState::Pending->value],
+        )->fetchFirstColumn();
+
+        return $ids;
     }
 
     /** Serialises the name claims of one owner's bridges until the transaction ends. */

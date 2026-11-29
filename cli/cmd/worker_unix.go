@@ -35,6 +35,15 @@ func newProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+// newSession gives cmd its own session, so no child of it, such as ssh, can ask
+// a question on the terminal. The cancel kills the whole group.
+func newSession(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error {
+		return cancelErr(syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL))
+	}
+}
+
 func cancelErr(err error) error {
 	if errors.Is(err, syscall.ESRCH) {
 		return os.ErrProcessDone

@@ -69,7 +69,7 @@ final readonly class InboxActionStatuses
                 }
                 if (InboxActionKind::SendAgent === $action->kind) {
                     $agentRequestIds[] = $action->workRequestId;
-                } elseif (InboxActionKind::AddEntry === $action->kind) {
+                } elseif (InboxActionKind::AddEntry === $action->kind || InboxActionKind::ConfirmEntries === $action->kind) {
                     $entryRequestIds[] = $action->workRequestId;
                 }
             }
@@ -88,7 +88,8 @@ final readonly class InboxActionStatuses
                     InboxActionKind::HoldCard => new InboxActionStatus($action, InboxActionState::Held, 'inbox.action.status.held', at: $action->requestedAt),
                     InboxActionKind::ResumeRun => $this->resumeStatus($action, $commands, $quiet, $continuations),
                     InboxActionKind::SendAgent => $this->sendAgentStatus($action, $agentRequests, $agentRuns, $offlineProjects),
-                    InboxActionKind::AddEntry => $this->addEntryStatus($action, $agentRequests, $offlineProjects),
+                    InboxActionKind::AddEntry => $this->ruleFileStatus($action, $agentRequests, $offlineProjects, InboxActionState::Added, 'inbox.action.status.added'),
+                    InboxActionKind::ConfirmEntries => $this->ruleFileStatus($action, $agentRequests, $offlineProjects, InboxActionState::Confirmed, 'inbox.action.status.confirmed'),
                     InboxActionKind::StartSession => $this->sessionStatus($action, $requests, $requestRuns, $sessionOnline),
                     default => null,
                 };
@@ -237,12 +238,12 @@ final readonly class InboxActionStatuses
     }
 
     /**
-     * The bridge starts no run for an added entry, so the status follows the work request alone.
+     * The bridge starts no run for an added entry or a confirmation, so the status follows the work request alone.
      *
      * @param array<string, WorkRequest> $requests        keyed by the RFC 4122 request id
      * @param array<string, bool>        $offlineProjects keyed by the RFC 4122 project id
      */
-    private function addEntryStatus(InboxAction $action, array $requests, array $offlineProjects): ?InboxActionStatus
+    private function ruleFileStatus(InboxAction $action, array $requests, array $offlineProjects, InboxActionState $done, string $doneKey): ?InboxActionStatus
     {
         $request = null === $action->workRequestId ? null : ($requests[(string) $action->workRequestId] ?? null);
         if (null === $request) {
@@ -256,7 +257,7 @@ final readonly class InboxActionStatuses
 
         return match ($request->state) {
             WorkRequestState::Open => new InboxActionStatus($action, InboxActionState::Queued, 'inbox.action.status.queued', cancellable: true, offline: $offlineProjects[(string) $request->project->id] ?? true, at: $action->requestedAt),
-            WorkRequestState::Done => new InboxActionStatus($action, InboxActionState::Added, 'inbox.action.status.added', at: $settledAt),
+            WorkRequestState::Done => new InboxActionStatus($action, $done, $doneKey, at: $settledAt),
             WorkRequestState::Expired => new InboxActionStatus($action, InboxActionState::Expired, 'inbox.action.status.expired', at: $settledAt),
             WorkRequestState::Refused => null === $request->reason
                 ? new InboxActionStatus($action, InboxActionState::Refused, 'inbox.action.status.refused_no_reason', at: $settledAt)

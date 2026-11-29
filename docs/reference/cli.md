@@ -139,23 +139,24 @@ The steps, in order:
 5. Install the Loupe plugins that the project needs in Claude Code, or declare `loupe mcp` to Codex.
 6. Write the rule file.
 7. Ask whether to turn on automatic updates.
-8. Start the bridge in the background.
-9. Install the Playwright browser, when the repository uses Playwright.
-10. Write the repository profile with an agent, when the workflow of the project needs one and the file is missing or unfinished.
-11. Offer to start discovery, when onboarding is ready.
-12. Report what remains, and print the project link. When the Loupe GitHub App does not cover the repository of the `origin` remote, or its state is unknown, the install link comes first. When the App reaches that repository and no project holds it, the line reads `Shared with Loupe, not in this project.` and the link opens the repository picker with that repository ticked. That state needs CLI 2.6.0 and a server that has the lookup route. An older server shows the install link as before.
+8. Confirm the work entries that the repository commits, as [The entries step](#the-entries-step) says.
+9. Start the bridge in the background. A bridge that runs already reloads when the rule file or a confirmed copy changed.
+10. Install the Playwright browser, when the repository uses Playwright.
+11. Start an agent that looks for blockers, when the workflow of the project needs a profile and `.loupe/lifecycle.md` is missing.
+12. Offer to start discovery, when onboarding is ready.
+13. Report what remains, and print the project link. When the Loupe GitHub App does not cover the repository of the `origin` remote, or its state is unknown, the install link comes first. When the App reaches that repository and no project holds it, the line reads `Shared with Loupe, not in this project.` and the link opens the repository picker with that repository ticked. That state needs CLI 2.6.0 and a server that has the lookup route. An older server shows the install link as before. This step also reports the bridge check of the project, as [the last lines](#the-bridge-check-in-the-last-lines) say.
 
 From the moment `loupe init` knows the project, it keeps an init run open on that project. While the run is open, the inbox opens no merge question and no notice about the repository, and it closes none that was open before. `loupe init` renews the run every minute and closes it when it ends, also on Ctrl-C. When `loupe init` ends with no error, the close also marks the init of the project as finished. A Ctrl-C or an error exit does not mark it. A run that stays quiet for five minutes closes by itself. When the server cannot hold the run, init prints `This Loupe server cannot hold the onboarding inbox items. They may appear while init runs.` and goes on. The hold and the finished mark need CLI 2.7.0 and a server that has the init run.
 
-Before the profile step, when the App is missing, init asks `Install the Loupe GitHub App on <owner/name> now? [Y/n]`. This covers the three states of step 12: no install, a repository the App does not cover, and a repository the App reaches that no project holds. On yes, init opens the install link in your browser and prints it. It then shows `Waiting for the install… Press Enter to stop waiting.` and checks the project every 3 seconds. When the repository is in the project, init waits up to 60 seconds more for Loupe to read its rules, and goes on. Enter or Ctrl-C ends the wait. On Windows only Ctrl-C works, and the prompt says `Press Ctrl-C to stop waiting.` After the install, the browser shows a page that sends you back to the terminal. Opening the link needs `open` on macOS, `xdg-open` on Linux, or the default browser on Windows. With no terminal, init asks nothing and does not wait. The wait needs CLI 2.7.0.
+Before the profile step, when the App is missing, init asks `Install the Loupe GitHub App on <owner/name> now? [Y/n]`. This covers the three states of step 13: no install, a repository the App does not cover, and a repository the App reaches that no project holds. On yes, init opens the install link in your browser and prints it. It then shows `Waiting for the install… Press Enter to stop waiting.` and checks the project every 3 seconds. When the repository is in the project, init waits up to 60 seconds more for Loupe to read its rules, and goes on. Enter or Ctrl-C ends the wait. On Windows only Ctrl-C works, and the prompt says `Press Ctrl-C to stop waiting.` After the install, the browser shows a page that sends you back to the terminal. Opening the link needs `open` on macOS, `xdg-open` on Linux, or the default browser on Windows. With no terminal, init asks nothing and does not wait. The wait needs CLI 2.7.0.
 
 When you confirm at least one change in the profile step, the agent puts all of them in one pull request from the branch `loupe/init`, titled `Set up Loupe`. Its body lists every change and ends with a fixed line that depends on whether the pull request holds the merge setting. The agent then asks `Merge the init pull request now? [Y/n]`, and merges with the first method the repository allows. When the pull request holds a valid merge setting, that setting counts once it merges, and while it is open the inbox does not ask the merge question again. A pull request with no merge setting does not stop the question. When you already answered the merge question in the inbox and Loupe opened its pull request, the agent skips the question, prints the link to merge, and keeps the merge setting out of the init pull request. When that pull request was closed without a merge, the agent says so and asks the question as usual. When the agent cannot read the state of that pull request, it says so, asks no merge question and adds no merge setting. Run init again when GitHub is reachable. A rerun adds new commits to the open pull request. Without `gh`, the agent pushes the branch and prints the link that opens the pull request. This needs CLI 2.7.0 and the `loupe-lifecycle` plugin that ships with it.
 
 Each step prints one short line: a mark (`✓` done, `✗` failed, `·` skipped), the name of the step in one fixed-width column, and a short result. Paths under your home folder show as `~/…`. Steps that were set up already fold into one dimmed line, `· Already set up: sign in, MCP server, …`, after the last step. Colour appears only when the output is a terminal and `NO_COLOR` is unset. A pipe gets the same layout with no escape codes.
 
-Before step 10, `loupe init` draws one table of the accounts in the rule file: account, agent and state. A failing account shows its reason in the state column and its fix on a line below the table. A failing account does not stop the agent.
+Before step 11, `loupe init` draws one table of the accounts in the rule file: account, agent and state. A failing account shows its reason in the state column and its fix on a line below the table. A failing account does not stop the agent.
 
-Step 11 asks `Start discovery now? It runs a worker that checks the repository and lists what remains.` It asks only when all of these hold:
+Step 12 asks `Start discovery now? It runs a worker that checks the repository and lists what remains.` It asks only when all of these hold:
 
 - The profile is complete, or the workflow needs none.
 - No account that a work entry of this project uses fails for this project.
@@ -164,7 +165,7 @@ Step 11 asks `Start discovery now? It runs a worker that checks the repository a
 
 On a yes, `loupe init` starts discovery and prints `Discovery started: <link of the Workshop page>`. The run creates no card. The list of what remains arrives some minutes later, in the report, and the discovery row of the Workshop opens it. On a no, or with no terminal, nothing starts, and the last lines say `Start discovery with `loupe discovery start` when you are ready.` When a condition fails, nothing is asked. The last lines name what remains and say `Run `loupe init` again when these are done. It then offers to start discovery.`
 
-The last lines come after step 11, and they name only the steps that remain, such as fixing an account, finishing the profile, pushing the two files and restarting Claude Code. They end with the link to the project page. `loupe init` exits with an error when an account that a work entry of this project uses fails for this project. A failure in another project does not change the exit status.
+The last lines come after step 12, and they name only the steps that remain, such as fixing an account, finishing the profile, pushing the two files and restarting Claude Code. They also hold the [bridge check of the project](#the-bridge-check-in-the-last-lines). They end with the link to the project page. `loupe init` exits with an error when an account that a work entry of this project uses fails for this project. A failure in another project does not change the exit status.
 
 This ending needs the next release of the CLI after v2.1.0, and a Loupe instance that has the discovery route.
 
@@ -186,6 +187,36 @@ This ending needs the next release of the CLI after v2.1.0, and a Loupe instance
 | `--force`, `--mcp`, `--no-mcp`, `--mcp-json` | Work as they do for `loupe project link` |
 
 The project list always shows when your login covers a project, also when it covers one. Its last row creates a new project. With no terminal, `loupe init` prints the list and stops. Pass `--project <slug>` to use a project, or `--name "<name>"` to create one.
+
+### The entries step
+
+Step 8 runs the flow of [`loupe bridge entries confirm`](#loupe-bridge-entries-confirm) for this project. It needs the next release of the CLI after v2.10.2.
+
+It fetches the default branch of origin, shows each entry of `.loupe/bridge.yaml` and each change against the confirmed copy, and asks `Run these entries for <slug>? [y/N]`. The default is no, and `loupe init` has no `--yes`. The entries show with their full paths. With nothing to confirm, the step asks nothing. A yes stores the copy, or removes it when the file is gone. A running bridge then reloads in step 9.
+
+The step asks only when stdin and the output are terminals. Else it shows the entries and confirms nothing. On macOS and Linux, it drops what you typed before the question.
+
+Unlike `confirm`, the step never changes `origin/HEAD`. The [state check](../extending/cli-bridge.md#the-state-of-a-repository-file) then reads the branch from the record of the fetch. So when the step cannot write that record, it confirms nothing and keeps the old record.
+
+The step never stops `loupe init`. It does not change the exit status, and it does not stop discovery. These lines can go into the list of what remains:
+
+- With no terminal, or without a yes, a line that gives the command that confirms the change.
+- After a failure, a line that gives the command that confirms the entries. A failed fetch is such a failure, also when the project shows no sign of a `.loupe/bridge.yaml`.
+- A confirmed copy that the running bridge drops, also on a later run. The running bridge checks the copy itself, so its answer can differ from the check of `loupe init`. The line gives the reason that the bridge reports.
+
+When the rule file cannot be read, the step adds no line. When the confirmed copy fails its check, the [bridge check](#the-bridge-check-in-the-last-lines) names the command. The step then adds no second line after a failure. It also adds no line for a dropped copy then, or after a failed start or reload of the bridge.
+
+### The bridge check in the last lines
+
+`loupe init` reads the rule file again at the end and checks the entries of this project. It uses the checks of [`loupe bridge check`](#loupe-bridge-check). When the rule file does not load, it adds no line, because the account check reports that. These items go into the list of what remains:
+
+- A command whose program is missing. The line names the rule file and the project folder. It also names the entry (shared or of the project), the work kind, the field and the command. A relative path with a slash must exist in the project folder. An absolute path must exist. A name with no slash must be on your `PATH`. A program that holds a placeholder or `~` is not checked.
+- A work kind that another project lists and this project does not, when `appPrompts` is off. Add a work entry for it, because a request of that kind for this project is skipped.
+- Each other [warning of the rule file](#loupe-bridge-check) about this project, such as one about an experiment. A warning about another project does not show.
+
+When a work kind that the rule file lists runs the app prompt for this project, one line that starts with `Note:` follows the list. It names each such kind, and that app prompt runs no `before` command. A kind that the rule file does not list at all gets no mention. The line also names the setup scripts that the repository holds. A setup script is a file in `bin`, `bin/worktrees` or `scripts` of the project folder whose name holds `setup`.
+
+These lines do not stop discovery, and they do not change the exit status. They need the next release of the CLI after v2.10.2.
 
 ### The folder question
 
@@ -547,8 +578,74 @@ workflow opens, and runs an agent for each one. The
 - `loupe bridge reload` applies a changed rule file to a running bridge.
 - `loupe bridge status` shows the running bridges. See [`loupe bridge status`](#loupe-bridge-status).
 - `loupe bridge check` loads the rule file and lists what a project cannot run. See [`loupe bridge check`](#loupe-bridge-check).
+- `loupe bridge entries confirm` confirms the work entries that a repository commits. See [`loupe bridge entries confirm`](#loupe-bridge-entries-confirm).
 
-`run`, `stop`, `reload` and `check` take `--rules` to name another rule file.
+`run`, `stop`, `reload`, `check` and `entries confirm` take `--rules` to name another rule file.
+
+## `loupe bridge entries confirm`
+
+```bash
+loupe bridge entries confirm
+loupe bridge entries confirm --project loupe
+loupe bridge entries confirm --project loupe --yes
+```
+
+A repository can commit [work entries](../extending/cli-bridge.md#work-entries-of-a-repository)
+in `.loupe/bridge.yaml`. The bridge runs only a copy that you confirmed, with
+this command, with [`loupe init`](#loupe-init), or from the
+[inbox of Loupe](../extending/cli-bridge.md#confirm-from-the-inbox). The inbox
+path needs `acceptEntries: true` in the rule file. The command and the inbox
+path need the next release of the CLI after v2.10.2.
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--project` | each project with a change | Confirm the entries of this project alone |
+| `--yes` | off | Confirm without the question |
+| `--rules` | `rules.yaml` in your config directory | The rule file that maps the projects |
+
+For each project, the command:
+
+1. Asks origin for its default branch. When origin does not say, it uses the `origin/HEAD` that git recorded. It refuses a branch name that starts with `-`.
+2. Fetches that branch. A failed fetch is an error, and nothing is confirmed. It then runs `git remote set-head origin <branch>`, and writes the branch and the time to the [record of the fetch](../extending/cli-bridge.md#how-the-bridge-notices-a-change). So the [state check](../extending/cli-bridge.md#the-state-of-a-repository-file) reads the same branch. It does both also when you answer no. When it cannot write the record, it removes the old one, prints a warning and goes on.
+3. Reads `.loupe/bridge.yaml` on the fetched branch once, by its blob id.
+4. Checks the file against the rule file and the other confirmed copies. A file that fails is not confirmed. When the file passes but makes the bridge drop the entries of another project, the command prints a warning.
+5. Prints each entry and each change against the confirmed copy. Under `Summary for <slug>:` it then lists the added, changed, removed and unchanged kinds.
+6. Asks `Run these entries for <slug>? [y/N]`. On macOS and Linux, it first drops what you typed before the question. When it cannot drop that input, it confirms nothing.
+7. Stores the bytes that it read, and asks a running bridge to reload. With no running bridge, it says so.
+8. Reads the status of the running bridge, and reports each stored copy that the bridge drops. `rules.yaml` can change while the question waits. With no running bridge or no status, it loads the rule file itself.
+
+A value of an entry can hold a character that you cannot see: one that does not
+print, or one that prints as blank space or as nothing. Examples are a tab, a
+no-break space, a bidirectional control, a variation selector and U+3164. The
+command prints such a value in double quotes, and writes the character as an
+escape, such as `\u3164`. A newline in such a value shows as `\n`, and a
+backslash of the value shows as `\\`. A value outside double quotes that reads
+`\u3164` holds those six characters. In the other text of the command, such as
+an error or an origin URL, each such character is escaped too, except a newline
+and a tab. A backslash is not doubled there.
+
+The command refuses entries that print as more than 64 KiB or 2000 lines. It
+never cuts the text. A long confirmed copy that you compare against shows each
+entry as added.
+
+A file that the branch no longer holds is a change. A yes then removes the
+confirmed copy. When nothing changed, the command says so.
+
+A project folder can lose its git origin, or the folder can be gone, while a
+copy is confirmed. The command then offers to remove the copy. The same question
+and the same rules for `--yes` and for no terminal apply. When the rule file
+already fails to load, such as for a folder that is gone, that failure does not
+block a removal.
+
+Without `--project`, it asks about each project that has a change, one at a time.
+It skips a project with no git origin and no confirmed copy.
+
+It asks only when stdin and the output are terminals. With no terminal on stdin,
+or with the output in a file or a pipe, it confirms nothing unless you pass
+`--yes`. The command exits
+with status 1 when it does not confirm a change, also after a no. It also exits
+with status 1 when it stored a copy that the bridge then drops. It exits with
+status 0 in the other cases: each change is confirmed, or there is none.
 
 ## `loupe bridge check`
 
@@ -560,21 +657,44 @@ each warning, one line each:
 - A project entry of a kind that a top-level experiment covers. That experiment covers the shared entry only, so the project entry runs without the variants. Add an `experiments:` block under the project to run a trial on it.
 - A project experiment that covers a kind that a top-level experiment also covers. The runs of that project leave the top-level experiment.
 
+The command loads the confirmed [repository entries](../extending/cli-bridge.md#work-entries-of-a-repository)
+too. Under `Repository entries:` it prints one line for each project that has a
+`.loupe/bridge.yaml` or a confirmed copy, with its
+[state](../extending/cli-bridge.md#the-state-of-a-repository-file). When one of
+them is `pending`, `invalid` or `unreadable`, the first line says only that the
+file loads. The command reads the last fetched refs and fetches nothing. A line
+ends with `(last good fetch at <time>)` when a
+[record of a fetch](../extending/cli-bridge.md#how-the-bridge-notices-a-change)
+exists for the folder and the origin. A project with such a record and no file
+gets a line too.
+
 The command exits with status 1 when the file does not load, and 0 otherwise.
 `loupe bridge status` shows the same warnings for a running bridge.
 
 ## `loupe bridge check --project`
 
-`loupe bridge check --project <slug> --json` prints one JSON object for a project, from the machine of the bridge. Discovery reads it. The slug is the key of the project in the rule file. Both flags go together. The command makes no network call, and it needs the next release of the CLI after v2.1.0.
+`loupe bridge check --project <slug> --json` prints one JSON object for a project, from the machine of the bridge. Discovery reads it. The slug is the key of the project in the rule file. Both flags go together. The command makes no network call, and it needs the next release of the CLI after v2.1.0. The `app-prompt` action, the source `repository` and the `repository` object need the next release after v2.10.2.
 
 | Field | Meaning |
 |---|---|
 | `project`, `dir`, `dirExists`, `rules` | The slug, its folder, whether the folder exists, and the rule file |
-| `kinds[].kind`, `source`, `action` | A work kind that the bridge advertises. `source` is `project`, `shared` or `none`. `action` is `worker`, `interactive` or `command`, or `missing` for a kind that another project lists and this project does not. A missing kind has `source` `none` and no commands |
+| `kinds[].kind`, `source`, `action` | A work kind that the bridge advertises. `source` is `repository`, `project`, `shared`, `app` or `none`. `repository` means that a confirmed entry of `.loupe/bridge.yaml` runs the kind. `action` is `worker`, `interactive`, `command`, `app-prompt` or `missing`. The last two are for a kind that another project lists and this project does not, as the text below says |
 | `kinds[].account`, `harness` | The account and the harness of an agent entry |
 | `kinds[].commands[]` | One item for each `before`, `refresh`, `reset` and `run` command, with `field`, `argv`, `checked`, `resolved` and `exists` |
+| `repository.path`, `branch`, `state` | The repository file `.loupe/bridge.yaml`, the default branch that the state reads, and the [state](../extending/cli-bridge.md#the-state-of-a-repository-file): `none`, `confirmed`, `pending`, `invalid` or `unreadable`. `branch` can be empty |
+| `repository.lastFetchAt` | The time of the last good fetch. The field is absent when no record exists for the folder and the origin. It needs the next release of the CLI after v2.10.2 |
+| `repository.confirmedBlob`, `pendingBlob` | The git blob id of the confirmed copy, and of the file that waits for a confirmation. Each is empty when there is none. `pendingBlob` is also empty when the pending change removes the file |
+| `repository.reason` | Why the state is `invalid` or `unreadable`. The other states have no such field |
 | `accounts[].name`, `harness`, `configDir`, `configDirExists` | An account that a kind uses, and its configuration folder. `configDir` is empty for the default folder |
 | `accounts[].mcpServers`, `mcpError` | The names of the MCP servers that the account config and the `.mcp.json` of the project declare, and the reason when a file cannot be read. A server that the config turns off is left out: a Codex table with `enabled = false`, or a name in `disabledMcpServers` or `disabledMcpjsonServers` of the project in `.claude.json` |
+
+A kind has `source` `app` and `action` `app-prompt` when the rule file has `appPrompts: true`. It has `source` `none` and `action` `missing` when the file does not. CLI v2.10.2 and older report `missing` in both cases. An `app-prompt` row and a `missing` row have no `account`, no `harness` and no commands.
+
+An `app-prompt` row does not say that every request of the kind runs:
+
+- The bridge runs the prompt that the request carries. It skips a request with no prompt or with a prompt that is not valid.
+- An app prompt opens no interactive session. The bridge skips a request that has the `interactive` capability. A `session` request can run its prompt as an unattended worker, so give the project a `session` entry.
+- An app prompt runs on the account of `defaults.account`. Loupe refuses the claim when entries or experiment variants of the kind, in any project of the rule file, use only other accounts.
 
 `checked` is false for a command with a placeholder or a `~`, which the command does not resolve. A path with a slash resolves in the project folder, and a bare name resolves on `PATH`. For Claude Code, the servers come from `.claude.json` and the `.mcp.json` of the project. For Codex, they come from the `[mcp_servers.<name>]` tables of `config.toml` and of the profile file. A server that a plugin brings is not listed.
 
@@ -589,6 +709,8 @@ bridge, headed by the name of the bridge. A block shows:
 - the time of the last heartbeat that the server accepted
 - the last warning or error of the log, with its time
 - each warning of `loupe bridge check`
+- a line for each project whose [repository file](../extending/cli-bridge.md#the-state-of-a-repository-file) is `pending`, `invalid` or `unreadable`. A bridge on CLI v2.10.2 or older shows no such line
+- a `Last fetch:` line with the time of the last good fetch, for each project that has a [record](../extending/cli-bridge.md#how-the-bridge-notices-a-change). A bridge on CLI v2.10.2 or older shows no such line
 - each running worker, with its card, its kind and its start time
 
 A bridge on an older CLI cannot report its status. Its block says that the

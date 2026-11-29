@@ -9506,10 +9506,6 @@
 .lp-run-command__why-off {
     @apply m-0 text-sm text-danger;
 }
-.lp-run-command .lp-code-dark__body {
-    @apply whitespace-pre-wrap break-words;
-}
-
 /* The output of a command run in the inbox thread. It scrolls, and a running command streams into it. */
 .lp-run-output .lp-code-dark__body {
     @apply max-h-80 overflow-y-auto whitespace-pre-wrap break-words;

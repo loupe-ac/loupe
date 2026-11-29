@@ -14,9 +14,7 @@ import (
 )
 
 // checkProjectWork checks the work entries of one project as it checks the
-// shared ones, and names the project in each error. A command entry stays in
-// the shared map, because the heartbeat reports command entries with no
-// project.
+// shared ones, and names the project in each error.
 func (s *Set) checkProjectWork(slug string, p Project, declaredPools map[string]WorkerPool, pools map[string]int, known, declared []string, root *yaml.Node) []error {
 	var errs []error
 	for _, kind := range slices.Sorted(maps.Keys(p.Work)) {
@@ -24,9 +22,6 @@ func (s *Set) checkProjectWork(slug string, p Project, declaredPools map[string]
 		label := fmt.Sprintf("project %q work %q", slug, kind)
 		if err := checkWork(kind, &w); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", label, err))
-		}
-		if w.Action == ActionCommand {
-			errs = append(errs, fmt.Errorf("%s: action %s is not allowed under a project, because the heartbeat reports command entries with no project; list it under work", label, ActionCommand))
 		}
 		errs = append(errs, s.checkEntryAccounts([]any{"projects", slug, "work", kind}, label+": ", &w, declared, root)...)
 		if w.Action == "" {
@@ -45,14 +40,58 @@ func (s *Set) checkProjectWork(slug string, p Project, declaredPools map[string]
 	return errs
 }
 
-// entryFor is the effective work entry of a kind for a project: the entry of
-// the project, else the shared entry. Every path that reads an entry for a
-// request goes through it. An empty slug reads the shared entry.
-func (s *Set) entryFor(slug, kind string) (WorkEntry, bool) {
+// Layer says where the entry of a project's own comes from.
+type Layer string
+
+const (
+	// LayerRepository is the confirmed repository file of the project.
+	LayerRepository Layer = "repository"
+	// LayerProject is the work map of the project in the rule file.
+	LayerProject Layer = "project"
+	// LayerCovered is the copy of a shared entry that holds an experiment of
+	// the project.
+	LayerCovered Layer = "covered"
+)
+
+// ownEntryFor is the entry that a project runs in place of the shared entry of
+// a kind, and the layer that holds it.
+func (s *Set) ownEntryFor(slug, kind string) (WorkEntry, Layer, bool) {
+	if w, ok := s.repoWork[slug][kind]; ok {
+		return w, LayerRepository, true
+	}
 	if w, ok := s.projectWork[slug][kind]; ok {
-		return w, true
+		return w, LayerProject, true
 	}
 	if w, ok := s.coveredWork[slug][kind]; ok {
+		return w, LayerCovered, true
+	}
+
+	return WorkEntry{}, "", false
+}
+
+// OwnEntryFor is the effective entry of a kind for a project when it is not the
+// shared one, with its layer.
+func (s *Set) OwnEntryFor(slug, kind string) (WorkEntry, Layer, bool) {
+	return s.ownEntryFor(slug, kind)
+}
+
+// OwnKinds lists the kinds for which a project has an entry of its own, in name
+// order.
+func (s *Set) OwnKinds(slug string) []string {
+	var out []string
+	for _, layer := range []map[string]map[string]WorkEntry{s.repoWork, s.projectWork, s.coveredWork} {
+		out = slices.AppendSeq(out, maps.Keys(layer[slug]))
+	}
+	slices.Sort(out)
+
+	return slices.Compact(out)
+}
+
+// entryFor is the effective work entry of a kind for a project: the entry of
+// its own, else the shared entry. Every path that reads an entry for a request
+// goes through it. An empty slug reads the shared entry.
+func (s *Set) entryFor(slug, kind string) (WorkEntry, bool) {
+	if w, _, ok := s.ownEntryFor(slug, kind); ok {
 		return w, true
 	}
 	w, ok := s.work[kind]
@@ -60,47 +99,44 @@ func (s *Set) entryFor(slug, kind string) (WorkEntry, bool) {
 	return w, ok
 }
 
-// allEntries lists the shared entries, then the entries of each project, in
-// kind order. The bridge-wide lists read it.
+// allEntries lists the shared entries, then the own entries of each project, in
+// kind order. The bridge-wide lists read it. An entry that a higher layer of
+// its project hides is not in it.
 func (s *Set) allEntries() []WorkEntry {
 	var out []WorkEntry
 	for _, kind := range slices.Sorted(maps.Keys(s.work)) {
 		out = append(out, s.work[kind])
 	}
 	for _, slug := range s.workSlugs() {
-		for _, kind := range slices.Sorted(maps.Keys(s.projectWork[slug])) {
-			out = append(out, s.projectWork[slug][kind])
-		}
-		for _, kind := range slices.Sorted(maps.Keys(s.coveredWork[slug])) {
-			out = append(out, s.coveredWork[slug][kind])
+		for _, kind := range s.OwnKinds(slug) {
+			w, _, _ := s.ownEntryFor(slug, kind)
+			out = append(out, w)
 		}
 	}
 
 	return out
 }
 
-// workSlugs lists the projects that hold an entry of their own or a covered
-// copy, in name order. A project with only covered copies has no projectWork
-// key, so the bridge-wide lists must read both maps.
+// workSlugs lists the projects that hold an entry of their own, in name order.
 func (s *Set) workSlugs() []string {
-	out := slices.AppendSeq(slices.Collect(maps.Keys(s.projectWork)), maps.Keys(s.coveredWork))
+	var out []string
+	for _, layer := range []map[string]map[string]WorkEntry{s.repoWork, s.projectWork, s.coveredWork} {
+		out = slices.AppendSeq(out, maps.Keys(layer))
+	}
 	slices.Sort(out)
 
 	return slices.Compact(out)
 }
 
-// entriesOf lists every entry of a kind: the shared one, then one for each
-// project that lists the kind.
+// entriesOf lists every entry of a kind: the shared one, then the own entry of
+// each project that has one.
 func (s *Set) entriesOf(kind string) []WorkEntry {
 	var out []WorkEntry
 	if w, ok := s.work[kind]; ok {
 		out = append(out, w)
 	}
 	for _, slug := range s.workSlugs() {
-		if w, ok := s.projectWork[slug][kind]; ok {
-			out = append(out, w)
-		}
-		if w, ok := s.coveredWork[slug][kind]; ok {
+		if w, _, ok := s.ownEntryFor(slug, kind); ok {
 			out = append(out, w)
 		}
 	}
@@ -112,11 +148,11 @@ func (s *Set) entriesOf(kind string) []WorkEntry {
 // order. A kind that only one project lists still counts, because the bridge
 // reports one list for all its projects.
 func (s *Set) allKinds() []string {
-	kinds := maps.Clone(s.work)
-	var out []string
-	out = slices.AppendSeq(out, maps.Keys(kinds))
-	for _, entries := range s.projectWork {
-		out = slices.AppendSeq(out, maps.Keys(entries))
+	out := slices.Collect(maps.Keys(s.work))
+	for _, layer := range []map[string]map[string]WorkEntry{s.repoWork, s.projectWork} {
+		for _, entries := range layer {
+			out = slices.AppendSeq(out, maps.Keys(entries))
+		}
 	}
 	slices.Sort(out)
 
@@ -180,23 +216,34 @@ func (s *Set) Warnings() []string {
 
 				continue
 			}
+			_, layer, _ := s.ownEntryFor(slug, kind)
+			label := "work " + kind
+			if layer == LayerRepository {
+				label = "repository " + label
+			}
 			for _, c := range entry.commands() {
 				if missing := missingFile(dir, c.argv); missing != "" {
-					out = append(out, fmt.Sprintf("project %s: work %s %s runs %s, which does not exist in %s", slug, kind, c.field, c.argv[0], dir))
+					out = append(out, fmt.Sprintf("project %s: %s %s runs %s, which does not exist in %s", slug, label, c.field, c.argv[0], dir))
 				}
 			}
 			shared := s.work[kind].experiment
-			own := s.projectWork[slug][kind].experiment
-			if own == nil {
-				own = s.coveredWork[slug][kind].experiment
+			if shared == nil || layer == "" {
+				continue
 			}
 			switch {
-			case own != nil && shared != nil:
-				out = append(out, fmt.Sprintf("project %s: experiment %q covers %s for this project, so its runs leave the top-level experiment %q", slug, own.Name, kind, shared.Name))
-			case own == nil && shared != nil:
-				if _, listed := s.projectWork[slug][kind]; listed {
-					out = append(out, fmt.Sprintf("project %s: work %s runs without the variants of experiment %q, which covers the shared entry only; add an experiments: block under the project to run a trial on it", slug, kind, shared.Name))
+			case entry.experiment != nil:
+				covers := kind
+				if layer == LayerRepository {
+					covers = label
 				}
+				out = append(out, fmt.Sprintf("project %s: experiment %q covers %s for this project, so its runs leave the top-level experiment %q", slug, entry.experiment.Name, covers, shared.Name))
+			case layer != LayerCovered:
+				line := fmt.Sprintf("project %s: %s runs without the variants of experiment %q, which covers the shared entry only", slug, label, shared.Name)
+				// An experiment takes a worker entry for a card only.
+				if entry.Action == "" && entry.Subject == api.SubjectCard {
+					line += "; add an experiments: block under the project to run a trial on it"
+				}
+				out = append(out, line)
 			}
 		}
 	}
@@ -319,9 +366,12 @@ func (s *Set) advertisedLocked() []string {
 }
 
 // rawEntryFor is the entry of a kind as written, for the project slug: the
-// entry of the project, else the shared entry. It skips the covered entries
-// of entryFor.
+// repository entry, else the entry of the project, else the shared entry. It
+// skips the covered entries of entryFor.
 func (s *Set) rawEntryFor(slug, kind string) (WorkEntry, bool) {
+	if w, ok := s.repoWork[slug][kind]; ok {
+		return w, true
+	}
 	if w, ok := s.projectWork[slug][kind]; ok {
 		return w, true
 	}
@@ -330,40 +380,58 @@ func (s *Set) rawEntryFor(slug, kind string) (WorkEntry, bool) {
 	return w, ok
 }
 
-// attachProjectExperiments checks the experiments block of each project and
-// gives each covered kind its experiment. A project entry of the kind takes
-// the experiment. Otherwise the project gets a copy of the shared entry that
-// holds it. It runs after the project entries and the shared experiments.
-func (s *Set) attachProjectExperiments(f File, declared []string, root *yaml.Node) []error {
+// attachProjectExperiments checks the experiments of one project and gives
+// each covered kind its own: on the repository entry, else the project entry,
+// else a copy of the shared one. It runs after all entries and the shared
+// experiments. dropped is nil unless the set dropped the repository file, and
+// says which kinds that file may list. The set leaves aside one it cannot cover.
+func (s *Set) attachProjectExperiments(slug string, f File, declared []string, root *yaml.Node, dropped func(kind string) bool) []error {
+	blocks := f.Projects[slug].Experiments
+	if len(blocks) == 0 {
+		return nil
+	}
 	var errs []error
-	for _, slug := range slices.Sorted(maps.Keys(f.Projects)) {
-		blocks := f.Projects[slug].Experiments
-		if len(blocks) == 0 {
+	for _, name := range slices.Sorted(maps.Keys(blocks)) {
+		if _, clash := f.Experiments[name]; clash {
+			errs = append(errs, fmt.Errorf("project %q: experiment %q: the top-level block also names an experiment %q, and both would join one trial on the project page; rename one", slug, name, name))
+		}
+	}
+	label := fmt.Sprintf("project %q: ", slug)
+	var skip func(experiment, kind string) bool
+	if dropped != nil {
+		skip = func(experiment, kind string) bool {
+			if !dropped(kind) {
+				return false
+			}
+			if s.setAside == nil {
+				s.setAside = map[string][]string{}
+			}
+			s.setAside[slug] = append(s.setAside[slug], fmt.Sprintf("experiment %q of rules.yaml does not cover %s while the bridge drops these entries", experiment, kind))
+
+			return true
+		}
+	}
+	covered, checkErrs := checkExperiments(func(kind string) (WorkEntry, bool) { return s.rawEntryFor(slug, kind) }, blocks, label, skip)
+	errs = append(errs, checkErrs...)
+	for _, kind := range slices.Sorted(maps.Keys(covered)) {
+		e := covered[kind]
+		w, _ := s.rawEntryFor(slug, kind)
+		errs = append(errs, s.checkVariantAccounts(kind, &w, &e, []any{"projects", slug, "experiments", e.Name}, label, declared, root)...)
+		w.experiment = &e
+		if _, own := s.repoWork[slug][kind]; own {
+			s.repoWork[slug][kind] = w
+
 			continue
 		}
-		for _, name := range slices.Sorted(maps.Keys(blocks)) {
-			if _, clash := f.Experiments[name]; clash {
-				errs = append(errs, fmt.Errorf("project %q: experiment %q: the top-level block also names an experiment %q, and both would join one trial on the project page; rename one", slug, name, name))
-			}
-		}
-		label := fmt.Sprintf("project %q: ", slug)
-		covered, checkErrs := checkExperiments(func(kind string) (WorkEntry, bool) { return s.rawEntryFor(slug, kind) }, blocks, label)
-		errs = append(errs, checkErrs...)
-		for _, kind := range slices.Sorted(maps.Keys(covered)) {
-			e := covered[kind]
-			w, _ := s.rawEntryFor(slug, kind)
-			errs = append(errs, s.checkVariantAccounts(kind, &w, &e, []any{"projects", slug, "experiments", e.Name}, label, declared, root)...)
-			w.experiment = &e
-			if _, own := s.projectWork[slug][kind]; own {
-				s.projectWork[slug][kind] = w
+		if _, own := s.projectWork[slug][kind]; own {
+			s.projectWork[slug][kind] = w
 
-				continue
-			}
-			if s.coveredWork[slug] == nil {
-				s.coveredWork[slug] = map[string]WorkEntry{}
-			}
-			s.coveredWork[slug][kind] = w
+			continue
 		}
+		if s.coveredWork[slug] == nil {
+			s.coveredWork[slug] = map[string]WorkEntry{}
+		}
+		s.coveredWork[slug][kind] = w
 	}
 
 	return errs

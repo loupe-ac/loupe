@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"github.com/loupe-ac/loupe/cli/internal/config"
 	"github.com/loupe-ac/loupe/cli/internal/harness/codex"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 	"github.com/spf13/cobra"
@@ -25,6 +27,9 @@ type projectCheck struct {
 	Rules     string         `json:"rules"`
 	Kinds     []kindCheck    `json:"kinds"`
 	Accounts  []accountCheck `json:"accounts"`
+	// Repository is how the repository file of the project compares with the
+	// confirmed copy.
+	Repository repositoryState `json:"repository"`
 }
 
 type kindCheck struct {
@@ -58,6 +63,13 @@ func writeProjectCheck(cmd *cobra.Command, set *rules.Set, path, slug string) er
 		return fmt.Errorf("rule file %s has no project %q; it maps %s", path, slug, strings.Join(set.Projects(), ", "))
 	}
 	report := buildProjectCheck(set, path, slug)
+	configDir, err := config.Dir()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), checkStateTimeout)
+	defer cancel()
+	report.Repository = repositoryStateOf(ctx, set, configDir, slug)
 	data, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		return err
@@ -77,14 +89,19 @@ func buildProjectCheck(set *rules.Set, path, slug string) projectCheck {
 		entry, ok := set.WorkEntryFor(slug, kind)
 		if !ok {
 			if kind != rules.TeardownKind || set.Isolation() != rules.IsolationWorktree {
-				report.Kinds = append(report.Kinds, kindCheck{Kind: kind, Source: "none", Action: "missing", Commands: []commandCheck{}})
+				source, action := "none", "missing"
+				if set.AppPrompts() {
+					source, action = "app", "app-prompt"
+				}
+				report.Kinds = append(report.Kinds, kindCheck{Kind: kind, Source: source, Action: action, Commands: []commandCheck{}})
 			}
 
 			continue
 		}
 		k := kindCheck{Kind: kind, Source: "shared", Action: "worker", Commands: []commandCheck{}}
-		if _, own := set.ProjectWorkEntry(slug, kind); own {
-			k.Source = "project"
+		// A covered copy is the shared entry, with an experiment of the project.
+		if _, layer, own := set.OwnEntryFor(slug, kind); own && layer != rules.LayerCovered {
+			k.Source = string(layer)
 		}
 		if entry.Action != "" {
 			k.Action = entry.Action

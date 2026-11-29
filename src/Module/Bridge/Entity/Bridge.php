@@ -28,9 +28,11 @@ use Symfony\Component\Uid\Uuid;
  * @phpstan-type FailedProjectRow array{projectId: string, reason: string}
  * @phpstan-type AccountRow array{name: string, harness: string, state: 'ready'|'failing', reason: ?string, used?: bool, kinds?: list<string>, stopAt?: int, failedProjects?: list<FailedProjectRow>, appPrompts?: bool}
  * @phpstan-type CommandParamRow array{name: string, pattern: string, description: ?string}
- * @phpstan-type CommandEntryRow array{name: string, description: ?string, params: list<CommandParamRow>, run: list<string>, timeout: string}
+ * @phpstan-type CommandEntryRow array{name: string, description: ?string, params: list<CommandParamRow>, run: list<string>, timeout: string, projectId?: ?string, exceptProjects?: list<string>}
+ * @phpstan-type ProjectCommandEntryRow array{name: string, description: ?string, params: list<CommandParamRow>, run: list<string>, timeout: string}
  * @phpstan-type WorktreeRow array{projectId: string, branch: string, path: string}
  * @phpstan-type RepositoryRow array{projectId: string, path: string, remoteUrl: string}
+ * @phpstan-type RepositoryEntryRow array{projectId: string, state: string, branch: string, confirmedBlob: string, pendingBlob: string, diff: string, diffTruncated: bool}
  * @phpstan-type GitIdentityRow array{projectId: string, mode: 'agent_account'|'app_token'|'machine', commitName: string, pushLogin: string, githubUserId: ?int}
  */
 #[ORM\Entity(repositoryClass: BridgeRepository::class)]
@@ -92,6 +94,9 @@ class Bridge
 
     /** The capability of a bridge that adds a proposed command entry to its rule file. */
     public const string CAPABILITY_ADD_ENTRY = 'add-entry';
+
+    /** The capability of a bridge that confirms a waiting change of the repository entries of a project. */
+    public const string CAPABILITY_CONFIRM_ENTRIES = 'confirm-entries';
 
     /** The prefix of the capability a request names for a subject that is no card. */
     public const string SUBJECT_CAPABILITY_PREFIX = 'subject-';
@@ -184,6 +189,15 @@ class Bridge
     /** The server clock at the heartbeat that carried the repository rows. */
     #[ORM\Column(name: 'repositories_reported_at', nullable: true)]
     public ?\DateTimeImmutable $repositoriesReportedAt = null;
+
+    /**
+     * The state of the repository file of each followed project, as the last heartbeat reported it. Null until a
+     * bridge sends a report. A diff holds text of one repository, so no list that a project reads returns these rows.
+     *
+     * @var list<RepositoryEntryRow>|null
+     */
+    #[ORM\Column(name: 'repository_entries', type: Types::JSON, nullable: true)]
+    public ?array $repositoryEntries = null;
 
     /**
      * The git identity of each followed project on the machine, as the last heartbeat reported it. Null until a bridge sends a report.
@@ -285,6 +299,66 @@ class Bridge
     ) {
     }
 
+    /**
+     * The command entry that the project runs under the name: its own row, else a shared row that it does not hide.
+     * A row with no `projectId` is shared.
+     *
+     * @return CommandEntryRow|null
+     */
+    public function commandEntryFor(string $name, string $projectId): ?array
+    {
+        $shared = null;
+        foreach ($this->commandEntries ?? [] as $row) {
+            if ($row['name'] !== $name) {
+                continue;
+            }
+            $rowProject = $row['projectId'] ?? null;
+            if ($rowProject === $projectId) {
+                return $row;
+            }
+            if (null === $rowProject && !\in_array($projectId, $row['exceptProjects'] ?? [], true)) {
+                $shared ??= $row;
+            }
+        }
+
+        return $shared;
+    }
+
+    /** Whether the project does not run a shared entry of the name, because its rule file holds an entry of its own. */
+    public function hidesSharedEntry(string $name, string $projectId): bool
+    {
+        return array_any($this->commandEntries ?? [], static fn (array $row): bool => $row['name'] === $name && null === ($row['projectId'] ?? null) && \in_array($projectId, $row['exceptProjects'] ?? [], true));
+    }
+
+    /**
+     * The command entries that the project runs, one for each name. Null until a bridge sends a report.
+     * The project reads this list, so it names its keys: a stored row also holds the ids of other projects.
+     *
+     * @return list<ProjectCommandEntryRow>|null
+     */
+    public function commandEntriesFor(string $projectId): ?array
+    {
+        if (null === $this->commandEntries) {
+            return null;
+        }
+
+        $rows = [];
+        foreach (array_unique(array_column($this->commandEntries, 'name')) as $name) {
+            $row = $this->commandEntryFor($name, $projectId);
+            if (null !== $row) {
+                $rows[] = [
+                    'name' => $row['name'],
+                    'description' => $row['description'],
+                    'params' => $row['params'],
+                    'run' => $row['run'],
+                    'timeout' => $row['timeout'],
+                ];
+            }
+        }
+
+        return $rows;
+    }
+
     public function takesCommands(): bool
     {
         return \in_array(self::CAPABILITY_COMMANDS, $this->capabilities ?? [], true);
@@ -298,6 +372,17 @@ class Bridge
     public function acceptsEntries(): bool
     {
         return \in_array(self::CAPABILITY_ADD_ENTRY, $this->capabilities ?? [], true);
+    }
+
+    /** @return RepositoryEntryRow|null */
+    public function repositoryEntryFor(string $projectId): ?array
+    {
+        return array_find($this->repositoryEntries ?? [], static fn (array $row): bool => $row['projectId'] === $projectId);
+    }
+
+    public function takesEntryConfirms(): bool
+    {
+        return $this->takesWorkRequests() && \in_array(self::CAPABILITY_CONFIRM_ENTRIES, $this->capabilities ?? [], true);
     }
 
     public function takesRunCommands(): bool

@@ -45,7 +45,7 @@ use Symfony\UX\Turbo\TurboBundle;
     name: 'app_inbox_item_action',
     requirements: [
         'itemId' => Requirement::UUID,
-        'kind' => new EnumRequirement([InboxActionKind::ResumeRun, InboxActionKind::RetryCard, InboxActionKind::HoldCard, InboxActionKind::SendAgent, InboxActionKind::StartSession, InboxActionKind::RunCommand, InboxActionKind::AddEntry, InboxActionKind::Dismiss, InboxActionKind::Answer, InboxActionKind::Complete, InboxActionKind::SubmitReview]),
+        'kind' => new EnumRequirement([InboxActionKind::ResumeRun, InboxActionKind::RetryCard, InboxActionKind::HoldCard, InboxActionKind::SendAgent, InboxActionKind::StartSession, InboxActionKind::RunCommand, InboxActionKind::AddEntry, InboxActionKind::ConfirmEntries, InboxActionKind::Dismiss, InboxActionKind::Answer, InboxActionKind::Complete, InboxActionKind::SubmitReview]),
     ],
     methods: ['POST'],
 )]
@@ -90,6 +90,7 @@ final class RunInboxActionController extends AppController
                     branch: '' === ($data->branch ?? '') ? null : $data->branch,
                     params: [] === $data->params ? null : $data->params,
                     runDigest: $data->runDigest,
+                    entriesDigest: $data->entriesDigest,
                     sessionPrompt: $data->sessionPrompt,
                     selectedOptions: $data->selectedOptions ?? '',
                     verdict: $data->verdict,
@@ -107,6 +108,7 @@ final class RunInboxActionController extends AppController
                     InboxActionKind::StartSession => InboxActionVerb::SessionStarted,
                     InboxActionKind::RunCommand => InboxActionVerb::CommandQueued,
                     InboxActionKind::AddEntry => InboxActionVerb::EntryQueued,
+                    InboxActionKind::ConfirmEntries => InboxActionVerb::ConfirmQueued,
                     InboxActionKind::Answer => InboxActionVerb::Answered,
                     InboxActionKind::Complete => InboxActionVerb::Done,
                     InboxActionKind::SubmitReview => InboxActionVerb::Reviewed,

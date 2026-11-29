@@ -147,6 +147,10 @@ final readonly class InboxActionRunTool implements FlagGatedToolInterface
             throw new ToolCallException(\sprintf('action: "%s" is a link to a page, so the owner follows it in Loupe. A review verdict stays on the inbox page.', $action));
         }
 
+        if (InboxActionKind::ConfirmEntries === $kind) {
+            throw new ToolCallException(\sprintf('action: "%s" stays on the inbox page, because the owner reads the diff there before the confirmation.', $action));
+        }
+
         return null !== $kind && \in_array($kind, self::RUNNABLE, true)
             ? $kind
             : throw new ToolCallException(\sprintf('action: unknown action "%s". Use one of: %s.', $action, implode(', ', array_map(static fn (InboxActionKind $case): string => $case->value, self::RUNNABLE))));

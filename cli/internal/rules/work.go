@@ -26,11 +26,15 @@ const (
 	CapabilityInteractive  = "interactive"
 	CapabilityAppPrompts   = "app-prompts"
 	CapabilitySession      = "session"
-	// CapabilityRunCommand and CapabilityAddEntry are not part of Capabilities.
-	// The first is always on, and the second needs acceptEntries.
-	CapabilityRunCommand = "run-command"
-	CapabilityAddEntry   = "add-entry"
+	// CapabilityRunCommand and those of EntryCapabilities are not part of
+	// Capabilities. The first is always on, and the others need acceptEntries.
+	CapabilityRunCommand     = "run-command"
+	CapabilityAddEntry       = "add-entry"
+	CapabilityConfirmEntries = "confirm-entries"
 )
+
+// EntryCapabilities names what acceptEntries adds to the heartbeat.
+var EntryCapabilities = []string{CapabilityAddEntry, CapabilityConfirmEntries}
 
 // TeardownKind is the work kind that ends the work of a card. With worktree
 // isolation, the bridge removes the card's worktree, after the command of a
@@ -352,8 +356,8 @@ func (s *Set) MatchWork(w api.WorkRequest) Match {
 }
 
 // removesWorktree reports whether the bridge itself ends w: the teardown of a
-// card, when the set isolates cards in worktrees and the work map has no
-// teardown entry for the card.
+// card, when the set isolates cards in worktrees and no teardown entry covers
+// the project of the card.
 func (s *Set) removesWorktree(w api.WorkRequest) bool {
 	_, mapped := s.entry(w)
 
@@ -582,6 +586,15 @@ const (
 	RefuseReloadFailed = "reload-failed"
 )
 
+// The reasons a bridge refuses a confirm-entries request, next to
+// RefuseNotAccepted, RefuseWriteFailed and RefuseReloadFailed.
+const (
+	RefuseUnknownProject = "unknown-project"
+	RefuseFetchFailed    = "fetch-failed"
+	RefuseBlobChanged    = "blob-changed"
+	RefuseCheckFailed    = "check-failed"
+)
+
 // runsCommand reports whether w asks for the run of a command entry by name,
 // whatever its subject is.
 func runsCommand(w api.WorkRequest) bool {
@@ -659,14 +672,37 @@ func (s *Set) WorkGaps(w api.WorkRequest) []string {
 type CommandEntry struct {
 	Name  string
 	Entry WorkEntry
+	// Slug is the project of an entry of a project or of its repository, and
+	// "" for a shared one.
+	Slug string
+	// Except lists the projects that do not run a shared entry, in name order.
+	Except []string
 }
 
-// CommandEntries lists the command entries of the work map, in name order.
+// CommandEntries lists the command entries the set runs: the shared ones in
+// name order, then those of each project, by project and name. The shared ones
+// come first, so a caller that cuts the list drops project entries.
 func (s *Set) CommandEntries() []CommandEntry {
 	var out []CommandEntry
-	for _, kind := range s.WorkKinds() {
-		if e := s.work[kind]; e.Action == ActionCommand {
-			out = append(out, CommandEntry{Name: kind, Entry: e})
+	for _, kind := range s.SharedWorkKinds() {
+		e := s.work[kind]
+		if e.Action != ActionCommand {
+			continue
+		}
+		c := CommandEntry{Name: kind, Entry: e}
+		for _, slug := range s.Projects() {
+			if _, _, own := s.ownEntryFor(slug, kind); own {
+				c.Except = append(c.Except, slug)
+			}
+		}
+		out = append(out, c)
+	}
+	for _, slug := range s.Projects() {
+		// A covered copy never holds a command, because no experiment covers one.
+		for _, kind := range s.OwnKinds(slug) {
+			if e, _, _ := s.ownEntryFor(slug, kind); e.Action == ActionCommand {
+				out = append(out, CommandEntry{Name: kind, Entry: e, Slug: slug})
+			}
 		}
 	}
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/loupe-ac/loupe/cli/internal/initview"
 	"github.com/loupe-ac/loupe/cli/internal/profile"
 	"github.com/loupe-ac/loupe/cli/internal/projectfile"
+	"github.com/loupe-ac/loupe/cli/internal/repoentries"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 )
 
@@ -51,6 +53,120 @@ type initLeft struct {
 	discoveryStarted bool
 	// app says what the repository needs from the Loupe GitHub App.
 	app appCheck
+	// entries is what the step of the repository entries left.
+	entries initEntriesLeft
+	// bridge is the bridge check of the project.
+	bridge initBridgeCheck
+}
+
+// initBridgeCheck holds what the bridge check of the project says. No part of
+// it stops discovery or changes the exit status.
+type initBridgeCheck struct {
+	// actions holds one line for each thing the owner has to fix.
+	actions []string
+	// invalidCopy says that one action names a confirmed copy that fails its
+	// check.
+	invalidCopy bool
+	// note says which work kinds run the app prompt, and is empty when none do.
+	note string
+}
+
+// setupScriptPatterns match the setup scripts of a repository, from its root.
+var setupScriptPatterns = []string{"bin/worktrees/*setup*", "bin/*setup*", "scripts/*setup*"}
+
+// checkInitBridge checks the project with the key slug in the rule file at
+// path. It gives nothing for a file that does not load, which the account step
+// reports.
+func checkInitBridge(path, slug string) initBridgeCheck {
+	var out initBridgeCheck
+	set, err := rules.Load(path, rules.Defaults{})
+	if err != nil || !slices.Contains(set.Projects(), slug) {
+		return out
+	}
+	report := buildProjectCheck(set, path, slug)
+
+	if problem := set.RepositoryProblems()[slug]; problem != "" {
+		out.invalidCopy = true
+		out.actions = append(out.actions, escapedLine(fmt.Sprintf("Fix %s of %s or %s. The bridge runs no entry of the file, because %s. Merge a change of the file, then run `%s`.", repoentries.FilePath, report.Dir, path, problem, confirmCommand(slug, path))))
+	}
+
+	var appPrompt []string
+	for _, k := range report.Kinds {
+		switch k.Action {
+		case "app-prompt":
+			appPrompt = append(appPrompt, k.Kind)
+		case "missing":
+			out.actions = append(out.actions, fmt.Sprintf("Add a work entry %s to %s. Another project lists this kind, so a request of this kind for this project is skipped.", k.Kind, path))
+		}
+		for _, c := range k.Commands {
+			if c.Checked && !c.Exists {
+				out.actions = append(out.actions, missingCommandAction(report, k, c))
+			}
+		}
+	}
+
+	for _, w := range set.Warnings() {
+		// The report above gives a missing entry and a missing file already.
+		if !strings.HasPrefix(w, "project "+slug+": ") || strings.Contains(w, ": lists no work entry ") || strings.Contains(w, ", which does not exist in ") {
+			continue
+		}
+		out.actions = append(out.actions, escapedLine(fmt.Sprintf("Check %s: %s.", path, w)))
+	}
+
+	if len(appPrompt) > 0 {
+		out.note = fmt.Sprintf("Note: for this project, the app prompt runs with no before command for: %s.", strings.Join(appPrompt, ", "))
+		if scripts := setupScripts(report.Dir); len(scripts) > 0 {
+			out.note += fmt.Sprintf(" The project folder holds these setup scripts: %s. No before command runs a script for these kinds.", strings.Join(scripts, ", "))
+		}
+		// The names of the scripts come from the repository.
+		out.note = escapedLine(out.note)
+	}
+
+	return out
+}
+
+func missingCommandAction(report projectCheck, k kindCheck, c commandCheck) string {
+	entry := "the shared work entry " + k.Kind
+	if k.Source == "project" {
+		entry = "the work entry " + k.Kind + " of this project"
+	}
+	program := c.Argv[0]
+	var problem string
+	switch {
+	case filepath.IsAbs(program):
+		problem = fmt.Sprintf("%s does not exist. The project folder is %s", program, report.Dir)
+	case strings.Contains(program, "/"):
+		problem = fmt.Sprintf("%s does not exist in %s", program, report.Dir)
+	default:
+		problem = fmt.Sprintf("%s is not on your PATH. The project folder is %s", program, report.Dir)
+	}
+
+	if k.Source == string(rules.LayerRepository) {
+		return escapedLine(fmt.Sprintf("Fix the %s command of the work entry %s in %s of %s. The command is `%s`, and %s. After you merge the change, run `%s`.",
+			c.Field, k.Kind, repoentries.FilePath, report.Dir, strings.Join(c.Argv, " "), problem, confirmCommand(report.Project, report.Rules)))
+	}
+
+	return fmt.Sprintf("Fix the %s command of %s in %s. The command is `%s`, and %s.", c.Field, entry, report.Rules, strings.Join(c.Argv, " "), problem)
+}
+
+// setupScripts lists the regular files of dir that match setupScriptPatterns,
+// as sorted relative paths. The patterns run inside dir, so a folder name with
+// a bracket is not read as a pattern.
+func setupScripts(dir string) []string {
+	root := os.DirFS(dir)
+	var out []string
+	for _, pattern := range setupScriptPatterns {
+		// Glob fails only on a malformed pattern, and each one is fixed.
+		matches, _ := fs.Glob(root, pattern)
+		for _, m := range matches {
+			if info, err := fs.Stat(root, m); err == nil && info.Mode().IsRegular() {
+				out = append(out, m)
+			}
+		}
+	}
+	slices.Sort(out)
+
+	return out
 }
 
 // reportAccounts prints the state of each account of the rule file, in every
@@ -229,8 +345,8 @@ func discoveryBlockers(left initLeft, files []string) []string {
 	return out
 }
 
-// initNext prints the last lines. They name only what remains, and the link
-// opens the project.
+// initNext prints the last lines. They name only what remains, with the note
+// of the bridge check, and the link opens the project.
 func initNext(out io.Writer, baseURL, dir string, site api.Site, left initLeft) {
 	todo := discoveryBlockers(left, filesNotPushed(dir, site))
 	blocked := len(todo) > 0
@@ -244,6 +360,13 @@ func initNext(out io.Writer, baseURL, dir string, site api.Site, left initLeft) 
 			todo = append(todo, "Start discovery with `loupe discovery start` when you are ready.")
 		}
 	}
+
+	// These go after the discovery line, so its "these" does not include them.
+	// The line of an invalid copy names the confirm command already.
+	if left.entries.action != "" && !(left.entries.unconfirmable && left.bridge.invalidCopy) {
+		todo = append(todo, left.entries.action)
+	}
+	todo = append(todo, left.bridge.actions...)
 
 	if left.app.missing() {
 		todo = append([]string{"Install the Loupe GitHub App with the link above."}, todo...)
@@ -261,6 +384,9 @@ func initNext(out io.Writer, baseURL, dir string, site api.Site, left initLeft) 
 	}
 	for i, t := range todo {
 		fmt.Fprintf(out, "%d. %s\n", i+1, initview.ShortPath(t))
+	}
+	if left.bridge.note != "" {
+		fmt.Fprintln(out, initview.ShortPath(left.bridge.note))
 	}
 	fmt.Fprintf(out, "Open %s/projects/%s\n", strings.TrimRight(baseURL, "/"), site.ID)
 }

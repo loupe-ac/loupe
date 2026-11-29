@@ -27,7 +27,8 @@
 {% set addEntryDialog = showCard and runCommand and runCommand.canAddEntry %}
 {% set form = showCard ? inbox_reply_form(item, refusedForm ?? null) : null %}
 {% set misfit = home and open ? inbox_repository_misfit(item) : null %}
-{% set chips = {queued: 'pending', resumed: 'active', preparing: 'active', running: 'active', retried: 'ok', held: 'ok', added: 'ok', expired: 'failed', refused: 'failed', cancelled: 'neutral'} %}
+{% set entryChange = home ? inbox_repository_entry_change(item) : null %}
+{% set chips = {queued: 'pending', resumed: 'active', preparing: 'active', running: 'active', retried: 'ok', held: 'ok', added: 'ok', confirmed: 'ok', expired: 'failed', refused: 'failed', cancelled: 'neutral'} %}
 {% set agentRequest = item.origin.value == 'agent' %}
 {% set keyRequest = item.origin.value == 'api-key' %}
 <article class="lp-inbox-item"{% if home %} id="inbox-item-{{ item.number }}"{% endif %} data-inbox-item="{{ item.number }}" data-inbox-item-open="{{ open ? 'true' : 'false' }}">
@@ -85,6 +86,10 @@
                 </li>
             {% endfor %}
         </ul>
+        {% endif %}
+
+        {% if entryChange %}
+            {% include '@Inbox/_inbox_repository_entry_change.html.twig' with {item: item, change: entryChange} only %}
         {% endif %}
 
         {% if misfit %}
@@ -209,7 +214,7 @@
             {% if reviewDenied %}
                 <p role="status">{{ 'inbox.review.error.target_unavailable'|trans }}</p>
             {% elseif showCard %}
-                {% include '@Inbox/_reply_card.html.twig' with {item: item, card: card, form: form, actionParams: actionParams, responseFrame: responseFrame, cardDrawer: cardDrawer ?? false, refusedForm: refusedForm ?? null, runCommand: runCommand, commandDialog: commandDialog, addEntryDialog: addEntryDialog, sessionRow: sessionRow, sessionMain: sessionMain} only %}
+                {% include '@Inbox/_reply_card.html.twig' with {item: item, card: card, form: form, actionParams: actionParams, responseFrame: responseFrame, cardDrawer: cardDrawer ?? false, refusedForm: refusedForm ?? null, runCommand: runCommand, commandDialog: commandDialog, addEntryDialog: addEntryDialog, sessionRow: sessionRow, sessionMain: sessionMain, entryChange: entryChange} only %}
             {% endif %}
             {% if closedSession %}
                 {% include '@Inbox/_session_card.html.twig' with {item: item, row: closedSession, form: inbox_reply_form(item, refusedForm ?? null), actionParams: actionParams, responseFrame: responseFrame} only %}

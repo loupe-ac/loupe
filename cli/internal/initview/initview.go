@@ -191,7 +191,8 @@ func ShortPath(s string) string {
 		}
 		start, end := from+i, from+i+len(home)
 		from = end
-		if start > 0 && (isNameChar(s[start-1]) || s[start-1] == '/' || s[start-1] == '.') {
+		// A shell expands no ~ inside single quotes, and a command can quote a path.
+		if start > 0 && (isNameChar(s[start-1]) || strings.IndexByte("/.'", s[start-1]) >= 0) {
 			continue
 		}
 		if !endsName(s, end) {

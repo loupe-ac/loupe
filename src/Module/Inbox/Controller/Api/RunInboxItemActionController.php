@@ -20,6 +20,7 @@ use App\Module\Inbox\Entity\InboxCloser;
 use App\Module\Inbox\Service\InboxApiProblems;
 use App\Module\Inbox\Service\InboxItemPayload;
 use App\Module\Inbox\Service\ItemActions;
+use App\Module\Inbox\Service\RepositoryEntryConfirms;
 use App\Module\Inbox\Service\RunCommandConfirmation;
 use App\Module\Project\Entity\Project;
 use App\Module\Project\Security\ProjectVoter;
@@ -65,6 +66,7 @@ final class RunInboxItemActionController extends AppController
         private readonly ShowProjectInboxItemHandler $showItem,
         private readonly RunInboxActionHandler $run,
         private readonly RunCommandConfirmation $confirmation,
+        private readonly RepositoryEntryConfirms $entryConfirms,
         private readonly InboxItemPayload $payload,
         private readonly InboxApiProblems $problems,
         private readonly CurrentApiKeyActor $currentKey,
@@ -99,6 +101,8 @@ final class RunInboxItemActionController extends AppController
                 branch: $branch,
                 params: $params,
                 runDigest: $handlerDigest,
+                // The API returns no diff and takes no digest, so it confirms the change that waits now.
+                entriesDigest: InboxActionKind::ConfirmEntries === $kind ? $this->entryConfirms->currentDigest($item) : null,
                 sessionPrompt: InboxActionKind::StartSession === $kind ? ($payload->sessionPrompt ?? ItemActions::suggestedSessionPrompt($item)) : null,
                 closedBy: InboxCloser::OwnerThroughApiKey,
                 apiKey: $this->currentKey->current(),

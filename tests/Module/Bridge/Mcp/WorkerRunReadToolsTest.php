@@ -478,7 +478,14 @@ final class WorkerRunReadToolsTest extends KernelTestCase
         $live = $this->seedBridge($em, $project->owner, projects: [(string) $project->id], cliVersion: '1.6.0', workerPools: [['name' => 'default', 'size' => 2, 'inUse' => 1, 'queued' => 0]], workerPoolsReportedAt: new \DateTimeImmutable('2026-09-30 11:00:00'));
         $live->capabilities = [Bridge::CAPABILITY_COMMANDS, Bridge::CAPABILITY_RERUN_COMMAND, Bridge::CAPABILITY_ADD_ENTRY];
         $entry = ['name' => 'design-export', 'description' => null, 'params' => [['name' => 'out', 'pattern' => '^var$', 'description' => null]], 'run' => ['true', '{out}'], 'timeout' => '10m'];
-        $live->commandEntries = [$entry];
+        $live->commandEntries = [
+            ['description' => 'Shared', 'projectId' => null, 'exceptProjects' => [(string) $project->id]] + $entry,
+            $entry + ['projectId' => (string) $project->id],
+            ['name' => 'elsewhere', 'projectId' => (string) $other->id] + $entry,
+            ['name' => 'hidden', 'projectId' => null, 'exceptProjects' => [(string) $project->id, (string) $other->id]] + $entry,
+        ];
+        // The diff names the files of one repository, so no bridge list returns the rows.
+        $live->repositoryEntries = [['projectId' => (string) $other->id, 'state' => 'pending', 'branch' => 'main', 'confirmedBlob' => '', 'pendingBlob' => 'b0b', 'diff' => 'their-secret-diff', 'diffTruncated' => false]];
         $live->pauseRequested = true;
         $live->name = 'laptop';
         $live->requestedName = 'laptop';
@@ -521,6 +528,8 @@ final class WorkerRunReadToolsTest extends KernelTestCase
         self::assertTrue($row['takesReruns']);
         self::assertTrue($row['acceptsEntries']);
         self::assertSame([$entry], $row['commandEntries']);
+        self::assertArrayNotHasKey('repositoryEntries', $row);
+        self::assertStringNotContainsString('their-secret-diff', json_encode($bridges, \JSON_THROW_ON_ERROR));
         self::assertSame([['name' => 'default', 'size' => 2, 'inUse' => 1, 'queued' => 0]], $row['workerPools']);
         self::assertSame('2026-09-30T11:00:00+00:00', $row['workerPoolsReportedAt']);
         self::assertSame([['name' => 'work', 'harness' => 'claude-code', 'state' => 'failing', 'reason' => 'not logged in', 'used' => true, 'projectFailure' => null, 'otherFailedProjects' => 0]], $row['accounts']);

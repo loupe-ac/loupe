@@ -31,9 +31,6 @@ const heartbeatLane = "heartbeat"
 // of the hook rows or the pool rows sends.
 const poolsWindow = 10 * time.Second
 
-// bridgeCapabilities names what this bridge supports to the server.
-var bridgeCapabilities = []string{"commands", "rerun-command", "session-usage", "try-now", rules.CapabilityRunCommand, "git-identities", "waits"}
-
 // heartbeatSender sends one heartbeat. *api.Client is one.
 type heartbeatSender interface {
 	Heartbeat(ctx context.Context, bridgeID string, hb api.Heartbeat) (api.HeartbeatReply, error)
@@ -74,6 +71,10 @@ type heartbeater struct {
 	// repositories reads the folder and origin remote of each followed project
 	// when a heartbeat goes out. It may be nil.
 	repositories func(context.Context) []api.RepositoryReport
+	// repositoryEntries reads the state of the repository file of each followed
+	// project when a heartbeat goes out. It returns nil on a failure, which
+	// sends no list. It may be nil.
+	repositoryEntries func(context.Context) []api.RepositoryEntryReport
 	// gitIdentities reads the cached git identities when a heartbeat goes out.
 	// It may be nil.
 	gitIdentities func(context.Context) ([]api.GitIdentityReport, time.Duration)
@@ -387,7 +388,7 @@ func (h *heartbeater) dispatch() {
 	body.WorkerPools = h.pools
 	body.WorkClaims = h.claims
 	paused := h.paused
-	body.Paused, body.Capabilities = &paused, slices.Concat(bridgeCapabilities, body.Capabilities)
+	body.Paused, body.Capabilities = &paused, slices.Concat(rules.BridgeCapabilities, body.Capabilities)
 	h.hooksSent, h.poolsSent, h.sentAt = h.hooks, h.pools, h.now()
 	h.mu.Unlock()
 	if h.update != nil {
@@ -409,6 +410,9 @@ func (h *heartbeater) dispatch() {
 		}
 		if h.repositories != nil {
 			body.Repositories = h.repositories(ctx)
+		}
+		if h.repositoryEntries != nil {
+			body.RepositoryEntries = h.repositoryEntries(ctx)
 		}
 		if h.gitIdentities != nil {
 			var age time.Duration

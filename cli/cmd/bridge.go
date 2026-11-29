@@ -59,7 +59,7 @@ func newBridgeCmd() *cobra.Command {
 		Use:   "bridge",
 		Short: "Run Loupe work requests in local workers",
 	}
-	cmd.AddCommand(newBridgeRunCmd(), newBridgeReloadCmd(), newBridgeStopCmd(), newBridgeStatusCmd(), newBridgeCheckCmd(), newBridgePreflightCmd(), newBridgeHooksCmd(), newBridgeLogsCmd())
+	cmd.AddCommand(newBridgeRunCmd(), newBridgeReloadCmd(), newBridgeStopCmd(), newBridgeStatusCmd(), newBridgeCheckCmd(), newBridgeEntriesCmd(), newBridgePreflightCmd(), newBridgeHooksCmd(), newBridgeLogsCmd())
 
 	return cmd
 }
@@ -317,6 +317,7 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 		onRules:      ident.update,
 		recheckSoon:  anyTemporary(accounts),
 	}
+	r.entries = newRepositoryWatch(bl.log, path, r.rules)
 	pushLogin := checkAgentAccount(cmd.Context(), cfg.AgentAccount, bl.log)
 	if control != nil {
 		r.credentials = newCredentialBroker(apiClient(cfg), cfg.AgentAccount, control.Addr().String())
@@ -336,6 +337,8 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 	warnUnknownModes(r.log, set)
 	warnMovedHooks(r.log, set)
 	warnAgentsOff(r.log, set)
+	warnRepositoryEntries(r.log, set)
+	warnCommandEntriesCut(r.log, set)
 	warnAccountsOff(r.log, accounts)
 
 	return subscribe(cmd, cfg, r)
@@ -386,6 +389,16 @@ func warnMovedHooks(log *slog.Logger, set *rules.Set) {
 		if e.Moved() {
 			log.Warn("hook_package_moved", "hook", e.ID(), "fix", "loupe bridge hooks install "+e.CanonicalID()+"@"+e.Ref)
 		}
+	}
+}
+
+// warnRepositoryEntries names each project whose repository entries the set
+// dropped, and why.
+func warnRepositoryEntries(log *slog.Logger, set *rules.Set) {
+	problems := set.RepositoryProblems()
+	for _, slug := range slices.Sorted(maps.Keys(problems)) {
+		log.Warn("repository_entries_invalid", "project", slug, "error", problems[slug],
+			"message", "The bridge runs no entry of the repository file of this project.")
 	}
 }
 
@@ -537,6 +550,8 @@ func subscribe(cmd *cobra.Command, cfg config.Config, r *router) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	r.ctx = ctx
+	r.entries.open(ctx)
+	defer r.entries.close()
 	go r.priceLoop(ctx)
 	go r.itemSessions().run(ctx, projectDirs(r.rules()), itemSweepInterval)
 	startLoginGate(ctx, r.log, cfg)
@@ -608,6 +623,7 @@ func subscribe(cmd *cobra.Command, cfg config.Config, r *router) error {
 		r.source.checkAccounts = r.checkAccounts
 	}
 	go r.syncCodexPlugins(ctx)
+	r.entries.fetchAll(set)
 	go r.skillLoop(ctx)
 	r.restoreState(events.Head)
 	var updates *updater
@@ -659,6 +675,9 @@ func subscribe(cmd *cobra.Command, cfg config.Config, r *router) error {
 		hb.onReply, hb.onLost = r.onHeartbeatReply, r.loseClaims
 		hb.worktrees = func(ctx context.Context) []api.WorktreeReport { return worktreeReports(ctx, r.rules()) }
 		hb.repositories = func(ctx context.Context) []api.RepositoryReport { return repositoryReports(ctx, r.rules()) }
+		hb.repositoryEntries = func(ctx context.Context) []api.RepositoryEntryReport {
+			return repositoryEntryReports(ctx, r.rules(), r.rulesPath)
+		}
 		hb.gitIdentities = func(context.Context) ([]api.GitIdentityReport, time.Duration) {
 			return r.identities.rows(identityTargets(r.rules()))
 		}
@@ -760,7 +779,7 @@ func logStaged(log *slog.Logger, from string) stagedHook {
 func announce(ctx context.Context, client heartbeatSender, bridgeID string, set *rules.Set, identities *identityReporter, log *slog.Logger) {
 	body := heartbeatBody(set)
 	body.GitIdentities = identities.start(ctx, set)
-	body.Capabilities = slices.Concat(bridgeCapabilities, body.Capabilities)
+	body.Capabilities = slices.Concat(rules.BridgeCapabilities, body.Capabilities)
 	if _, err := client.Heartbeat(ctx, bridgeID, body); err != nil {
 		log.Warn("start_heartbeat_failed", "error", err.Error())
 	}
@@ -802,7 +821,7 @@ func heartbeatBody(set *rules.Set) api.Heartbeat {
 
 	caps := set.Capabilities()
 	if set.AcceptEntries() {
-		caps = append(caps, rules.CapabilityAddEntry)
+		caps = append(caps, rules.EntryCapabilities...)
 	}
 
 	return api.Heartbeat{Projects: ids, CLIVersion: cliVersion(), Capabilities: caps, WorkKinds: set.WorkKindsOn(), Name: &name, Accounts: accountReports(set), CommandEntries: commandEntryReports(set)}
@@ -867,6 +886,7 @@ func (r *router) status() statusResult {
 
 		CodexPlugins: r.codexHomeReports(),
 	}
+	res.Repositories, res.RepositoryFetches = repositorySummary(r.rules())
 	if g := currentBridgeGate(); g != nil && g.expired() {
 		res.Login = loginExpired
 	}
@@ -894,6 +914,23 @@ func (r *router) status() statusResult {
 	slices.SortFunc(res.Workers, func(a, b statusWorker) int { return a.StartedAt.Compare(b.StartedAt) })
 
 	return res
+}
+
+// repositorySummary lists, in slug order, each project whose repository
+// entries wait for a person, and the last good fetch of each project.
+func repositorySummary(set *rules.Set) (waiting []statusRepository, fetches []statusFetch) {
+	states := repositoryStates(context.Background(), set, statusStateTimeout)
+	for _, slug := range set.Projects() {
+		s := states[slug]
+		if s.needsOwner() {
+			waiting = append(waiting, statusRepository{Project: slug, repositoryState: s})
+		}
+		if s.LastFetchAt != nil {
+			fetches = append(fetches, statusFetch{Project: slug, LastFetchAt: *s.LastFetchAt})
+		}
+	}
+
+	return waiting, fetches
 }
 
 // useInstalledBinary makes the credential helpers and the MCP server of each

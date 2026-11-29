@@ -5,15 +5,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
+	"os"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/loupe-ac/loupe/cli/internal/api"
 	"github.com/loupe-ac/loupe/cli/internal/config"
 	"github.com/loupe-ac/loupe/cli/internal/event"
 	"github.com/loupe-ac/loupe/cli/internal/outbound"
+	"github.com/loupe-ac/loupe/cli/internal/repoentries"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 )
 
@@ -184,8 +190,13 @@ func (r *router) takeWork(w api.WorkRequest, source string) {
 // offerWork queues an open offer that the work map runs. The queue drops a
 // copy of an offer it holds already.
 func (r *router) offerWork(w api.WorkRequest, source string) {
-	if w.Capability == rules.CapabilityAddEntry {
+	switch w.Capability {
+	case rules.CapabilityAddEntry:
 		r.addEntry(w, source)
+
+		return
+	case rules.CapabilityConfirmEntries:
+		r.confirmEntries(w, source)
 
 		return
 	}
@@ -293,9 +304,18 @@ func (r *router) claimAndSettle(w api.WorkRequest, act func(p pending) (state, r
 		return
 	}
 	r.wg.Add(1)
+	// A handover waits for the answer. The next image would renew the claim,
+	// and nothing there would ever answer it.
+	r.commanding++
 	r.mu.Unlock()
 	go func() {
 		defer r.wg.Done()
+		answered := sync.OnceFunc(func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.commanding--
+		})
+		defer answered()
 
 		claim, err := r.requestClaim(p)
 		if err == nil {
@@ -320,10 +340,25 @@ func (r *router) claimAndSettle(w api.WorkRequest, act func(p pending) (state, r
 		r.mu.Unlock()
 		state, reason, after := act(p)
 		r.settleWork(p, settlement{state: state, reason: reason})
+		answered()
 		if after != nil {
 			after()
 		}
 	}()
+}
+
+// forThisBridge reports whether the bridge may take a request to change its own
+// entries: only the bridge that the request names takes it, and only once.
+func (r *router) forThisBridge(w api.WorkRequest, source string) bool {
+	if w.TargetBridgeID == "" {
+		r.log.Warn("work_request_skipped", append(workAttrs(w, source), "reason", "no_target")...)
+
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return !r.knownWorkLocked(w.WorkRequestID)
 }
 
 // addEntry answers a request to add a command entry to the rule file. The
@@ -332,15 +367,7 @@ func (r *router) claimAndSettle(w api.WorkRequest, act func(p pending) (state, r
 // runs the entry. A failed reload takes the entry out again and refuses. A
 // retry that finds the same entry in the file reloads, and is done.
 func (r *router) addEntry(w api.WorkRequest, source string) {
-	if w.TargetBridgeID == "" {
-		r.log.Warn("work_request_skipped", append(workAttrs(w, source), "reason", "no_target")...)
-
-		return
-	}
-	r.mu.Lock()
-	known := r.knownWorkLocked(w.WorkRequestID)
-	r.mu.Unlock()
-	if known {
+	if !r.forThisBridge(w, source) {
 		return
 	}
 	r.claimAndSettle(w, func(p pending) (string, string, func()) {
@@ -352,7 +379,7 @@ func (r *router) addEntry(w api.WorkRequest, source string) {
 		}
 		r.reloadMu.Lock()
 		defer r.reloadMu.Unlock()
-		undo, err := r.addEntryToFile(w.Prompt)
+		undo, err := r.addEntryToFile(r.rules().Slug(w.ProjectID), w.Prompt)
 		if errors.Is(err, rules.ErrEntryPresent) {
 			undo, err = nil, nil
 		}
@@ -383,13 +410,179 @@ func (r *router) addEntry(w api.WorkRequest, source string) {
 	})
 }
 
-// addEntryToFile adds the entry text to the rule file.
-func (r *router) addEntryToFile(text string) (func() error, error) {
+// addEntryToFile adds the entry text to the rule file, for a request of the
+// project slug.
+func (r *router) addEntryToFile(slug, text string) (func() error, error) {
 	if r.source.addEntry == nil {
 		return nil, &rules.EntryRefusal{Reason: rules.RefuseWriteFailed, Err: errors.New("the bridge cannot write the rule file")}
 	}
 
-	return r.source.addEntry(text)
+	return r.source.addEntry(slug, text)
+}
+
+// confirmEntries answers a request of the inbox to confirm the repository
+// entries of a project. The prompt holds the blob id that the owner saw, and
+// is empty for a removal. The bridge only compares the prompt with what it
+// fetched, and never gives it to git, because the server writes it.
+func (r *router) confirmEntries(w api.WorkRequest, source string) {
+	if !r.forThisBridge(w, source) {
+		return
+	}
+	r.claimAndSettle(w, func(p pending) (string, string, func()) {
+		attrs := about(p.event, p.rule)
+		blob, err := r.confirmFromInbox(r.workerContext(), w.ProjectID, w.Prompt)
+		if err != nil {
+			reason := rules.RefuseWriteFailed
+			var refusal *rules.EntryRefusal
+			if errors.As(err, &refusal) {
+				reason = refusal.Reason
+			}
+			// The text can hold what origin or the file wrote.
+			r.log.Warn("work_request_refused", append(attrs, "reason", reason, "error", printable(err.Error()))...)
+
+			return api.WorkRequestRefused, reason, nil
+		}
+		r.log.Info("entries_confirmed", append(attrs, "blob", blob)...)
+
+		return api.WorkRequestDone, "", nil
+	})
+}
+
+// confirmFromInbox confirms the blob seen for the project, and returns that
+// blob once a reload runs its entries. The fetch runs off reloadMu, because
+// origin can be slow, so every check after it reads the rules, the ref and the
+// copy again under the lock. Each error is a *rules.EntryRefusal.
+func (r *router) confirmFromInbox(ctx context.Context, projectID, seen string) (string, error) {
+	refuse := func(reason, format string, args ...any) (string, error) {
+		return "", &rules.EntryRefusal{Reason: reason, Err: fmt.Errorf(format, args...)}
+	}
+	set := r.rules()
+	if !set.AcceptEntries() {
+		return refuse(rules.RefuseNotAccepted, "the rule file does not set acceptEntries: true")
+	}
+	slug := set.Slug(projectID)
+	dir := set.Dir(slug)
+	if slug == "" || dir == "" {
+		return refuse(rules.RefuseUnknownProject, "the rule file maps no folder for the project")
+	}
+	configDir, err := config.Dir()
+	if err != nil {
+		return refuse(rules.RefuseWriteFailed, "%w", err)
+	}
+	c := &entriesConfirm{
+		rulesPath: r.rulesPath, configDir: configDir, dirs: map[string]string{slug: dir}, via: repoentries.ViaInbox,
+		// With keepOriginHead, the fetch prints nothing.
+		keepOriginHead: true, out: io.Discard,
+	}
+	read, found, err := c.fetch(context.WithValue(ctx, unattendedKey{}, true), slug)
+	switch {
+	case errors.Is(err, errFetchNotRecorded):
+		return refuse(rules.RefuseWriteFailed, "%w", err)
+	case err != nil && read.fetchedAt.IsZero():
+		return refuse(rules.RefuseFetchFailed, "%w", err)
+	case err != nil:
+		return refuse(rules.RefuseCheckFailed, "%w", err)
+	case !found:
+		// The terminal offers to remove the copy here. The owner saw no such
+		// change in Loupe.
+		return refuse(rules.RefuseFetchFailed, "the folder %s has no git origin", dir)
+	case read.blob != seen:
+		return refuse(rules.RefuseBlobChanged, "origin/%s now holds the blob %q", read.branch, read.blob)
+	}
+
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
+	data, err := os.ReadFile(r.rulesPath)
+	if err != nil {
+		return refuse(rules.RefuseCheckFailed, "read rule file: %w", err)
+	}
+	// The loaded set and the file must both agree, because a reload that
+	// follows reads the file.
+	accepts, err := rules.AcceptsEntries(data)
+	if err != nil {
+		return refuse(rules.RefuseCheckFailed, "rule file: %w", err)
+	}
+	set = r.rules()
+	if !accepts || !set.AcceptEntries() {
+		return refuse(rules.RefuseNotAccepted, "the rule file does not set acceptEntries: true")
+	}
+	dirs, err := rules.ProjectDirs(data)
+	if err != nil {
+		return refuse(rules.RefuseCheckFailed, "rule file: %w", err)
+	}
+	if set.Slug(projectID) != slug || set.Dir(slug) != dir || dirs[slug] != dir {
+		return refuse(rules.RefuseUnknownProject, "the rule file no longer maps %s to %s", slug, dir)
+	}
+	// Read this before the ref check, so that a terminal confirmation of a newer
+	// file either moves the ref or makes the write below fail.
+	before, err := repoentries.Save(configDir, slug)
+	if err != nil {
+		return refuse(rules.RefuseWriteFailed, "%w", err)
+	}
+	// A confirmation in the terminal can have fetched a newer file meanwhile,
+	// and this older one must not replace it.
+	// An older git can fetch although localOnly forbids it, and a reload
+	// waits for this lock.
+	readCtx, cancel := context.WithTimeout(context.WithValue(ctx, unattendedKey{}, true), checkStateTimeout)
+	defer cancel()
+	file, err := repositoryFileOn(readCtx, dir, read.branch, localOnly)
+	if err != nil {
+		return refuse(rules.RefuseFetchFailed, "%w", err)
+	}
+	if file.id != read.blob {
+		return refuse(rules.RefuseBlobChanged, "origin/%s now holds the blob %q", read.branch, file.id)
+	}
+	dropped, err := c.check(slug, read)
+	if err != nil {
+		return refuse(rules.RefuseCheckFailed, "%w", err)
+	}
+	// The terminal warns about this and goes on. The owner cannot read a
+	// warning in Loupe before the click.
+	if len(dropped) > 0 {
+		other := slices.Min(slices.Collect(maps.Keys(dropped)))
+
+		return refuse(rules.RefuseCheckFailed, "with these entries, the bridge drops the repository entries of project %s: %s", other, dropped[other])
+	}
+	if read.blob != "" {
+		// Nobody can have read entries that do not print.
+		if _, err := rules.RenderRepositoryEntries(read.text); err != nil {
+			return refuse(rules.RefuseCheckFailed, "%w", err)
+		}
+	}
+
+	record, readErr := repoentries.Read(configDir, slug)
+	// A repeat of a request finds its work done, and only reloads.
+	done := readErr == nil && read.blob != "" && read.stored(record) || read.blob == "" && errors.Is(readErr, fs.ErrNotExist)
+	restore := func() error { return nil }
+	if !done {
+		var next *repoentries.Record
+		if read.blob != "" {
+			confirmed := c.record(read)
+			next = &confirmed
+		}
+		left, err := before.Replace(next)
+		if err != nil {
+			return refuse(rules.RefuseWriteFailed, "%w", err)
+		}
+		restore = func() error { return before.Restore(left) }
+	}
+	if res := r.reloadLocked(r.workerContext(), r.source); !res.OK {
+		failed := fmt.Errorf("the reload failed at %q: %s", res.Stage, strings.Join(res.Problems, "; "))
+
+		return refuse(rules.RefuseReloadFailed, "%w", errors.Join(failed, restore()))
+	}
+	// The rule file can change between the check and the reload.
+	if problem := r.rules().RepositoryProblems()[slug]; read.blob != "" && problem != "" {
+		err := restore()
+		// The running set follows the store again.
+		if res := r.reloadLocked(r.workerContext(), r.source); !res.OK {
+			err = errors.Join(err, fmt.Errorf("the second reload failed: %s", strings.Join(res.Problems, "; ")))
+		}
+
+		return refuse(rules.RefuseCheckFailed, "%w", errors.Join(fmt.Errorf("the bridge dropped the entries: %s", problem), err))
+	}
+
+	return read.blob, nil
 }
 
 // resumeRuns are the settings a run of m can take: those of its entry, and

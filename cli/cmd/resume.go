@@ -378,7 +378,7 @@ func (b *bridgeUpdate) unhealthy(ctx context.Context, r *router, timeout time.Du
 		return deferred(err)
 	}
 	st.OldVersion, st.OldBinary, st.NewVersion = version, b.target, b.resumed.OldVersion
-	err := b.execWith(st, b.resumed.OldBinary, nil, "--"+rolledBackFromFlag, version)
+	err := r.execHandover(b, st, b.resumed.OldBinary, nil, "--"+rolledBackFromFlag, version)
 	os.Remove(b.file)
 	r.resume()
 	b.log.Error("update_rollback_failed", "to", b.resumed.OldVersion, "error", err.Error())

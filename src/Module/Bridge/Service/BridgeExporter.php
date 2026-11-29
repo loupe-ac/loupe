@@ -46,6 +46,7 @@ final readonly class BridgeExporter implements UserDataExporterInterface
                 'worktreesReportedAt' => $bridge->worktreesReportedAt?->format(\DateTimeInterface::ATOM),
                 'repositories' => $bridge->repositories,
                 'repositoriesReportedAt' => $bridge->repositoriesReportedAt?->format(\DateTimeInterface::ATOM),
+                'repositoryEntries' => $bridge->repositoryEntries,
                 'gitIdentities' => $bridge->gitIdentities,
                 'gitIdentitiesReportedAt' => $bridge->gitIdentitiesReportedAt?->format(\DateTimeInterface::ATOM),
                 'pauseRequested' => $bridge->pauseRequested,

@@ -25,6 +25,7 @@ import (
 	"github.com/loupe-ac/loupe/cli/internal/mcpjson"
 	"github.com/loupe-ac/loupe/cli/internal/profile"
 	"github.com/loupe-ac/loupe/cli/internal/projectfile"
+	"github.com/loupe-ac/loupe/cli/internal/repoentries"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 	"github.com/loupe-ac/loupe/cli/internal/skills"
 	"github.com/loupe-ac/loupe/cli/internal/update"
@@ -150,17 +151,33 @@ func newInitCmd() *cobra.Command {
 			"that maps this project to another directory stops the command, unless you pass --repoint or answer yes to the question that offers to point it at this directory.\n" +
 			"7. Ask whether to turn on automatic updates, when the rule file has no autoUpdate key. " +
 			"The default is no, and a session with no terminal answers no.\n" +
-			"8. Start the bridge in the background, as `loupe bridge run -d` does. A bridge that " +
-			"runs already reloads the rule file when step 6 changed it.\n" +
-			"9. Install the Playwright browser, when the package.json of the repository root or of one of " +
+			"8. Confirm the work entries that the repository commits in " + repoentries.FilePath + ", as " +
+			"`loupe bridge entries confirm` does for this project. It fetches the default branch of origin, " +
+			"shows each entry and each change against the confirmed copy, and asks " +
+			"`Run these entries for <slug>?`. The default is no. It drops what you typed before the question. " +
+			"With no terminal, or with the output in a file or a pipe, it confirms nothing. " +
+			"It never changes the default branch that git records for origin. When it cannot record the fetch, it confirms nothing. " +
+			"With nothing to confirm, the step asks nothing.\n" +
+			"9. Start the bridge in the background, as `loupe bridge run -d` does. A bridge that " +
+			"runs already reloads when step 6 or 7 changed the rule file, or step 8 changed a confirmed copy.\n" +
+			"10. Install the Playwright browser, when the package.json of the repository root or of one of " +
 			"its direct subfolders lists Playwright and the browser " +
 			"is missing. The command asks first.\n" +
-			"10. Start an agent that looks for blockers, when the workflow of the project needs a profile and " +
+			"11. Start an agent that looks for blockers, when the workflow of the project needs a profile and " +
 			profile.Path + " is missing. It writes nothing to that file. " +
 			"--review-profile starts the agent also when the file exists. --agent picks claude or codex; with both on the PATH " +
 			"and a terminal, the command asks once. With no terminal or no agent, it prints the prompt.\n" +
-			"11. Offer to start discovery, only when the profile is complete and pushed and the accounts pass. It asks once, and starts nothing without a terminal.\n" +
-			"12. Print what remains and the project page. When the Loupe GitHub App does not cover the repository of the origin remote, or its state is unknown, the install link comes first. The accounts are reported before step 10, so a failing account never stops the agent.\n\n" +
+			"12. Offer to start discovery, only when the profile is complete and pushed and the accounts pass. It asks once, and starts nothing without a terminal.\n" +
+			"13. Print what remains and the project page. When the Loupe GitHub App does not cover the repository of the origin remote, or its state is unknown, the install link comes first. The accounts are reported before step 11, so a failing account never stops the agent. " +
+			"When step 8 left entries to confirm, What remains lists the command that confirms them. " +
+			"That line does not stop discovery, and it does not change the exit status. " +
+			"This step also reports the bridge check of the project, from the rule file. What remains lists each command whose program is missing. " +
+			"It also lists each work kind that needs an entry because appPrompts is off, and each other rule file warning of the project. " +
+			"When a work kind that the rule file lists runs the app prompt for the project, a line that starts with \"Note:\" names it. " +
+			"That app prompt runs no before command. The line also names the setup scripts that the repository holds. " +
+			"A script counts when its name holds setup and it is in bin, bin/worktrees or scripts. " +
+			"What remains also lists a confirmed copy that the running bridge drops. " +
+			"These lines do not stop discovery, and they do not change the exit status.\n\n" +
 			"Steps 1, 2, 3, 4 and 6 stop the command when they fail. The other steps report a failure and go on. " +
 			"A bridge that fails to start, or a used account that fails for this project, makes the command exit with an error after the last step.",
 		Args: cobra.NoArgs,
@@ -257,12 +274,20 @@ func runInit(cmd *cobra.Command, o initOptions) (err error) {
 	if err != nil {
 		return err
 	}
+	// The wait for the App can change the slug of site, and not this key.
+	ruleKey := siteRuleSlug(site)
 	if inSecondSetup() {
 		skipSharedStep(cmd, "Codex")
 	} else if targets := codexTargets(path); len(targets) > 0 {
 		initCodex(cmd, dir, o.link, targets)
 	}
 	if initAutoUpdate(cmd, path) {
+		changed = true
+	}
+	// The reload of the bridge step follows with no question between, so a stop
+	// at a question leaves no stored copy that the bridge did not read.
+	left.entries = initEntries(cmd, path, ruleKey)
+	if left.entries.changed {
 		changed = true
 	}
 	bridgeErr := initBridge(cmd, o.rulesPath, path, changed)
@@ -279,6 +304,14 @@ func runInit(cmd *cobra.Command, o initOptions) (err error) {
 	}
 	left.profile, left.profileRan = initProfile(cmd, dir, site, o, left.app)
 	initDiscovery(cmd, cfg, dir, site, &left)
+	left.bridge = checkInitBridge(path, ruleKey)
+	// A failed reload leaves the old rules in the bridge, and an invalid copy
+	// has its line already.
+	if bridgeErr == nil && !left.bridge.invalidCopy {
+		if action := droppedCopyAction(path, ruleKey); action != "" {
+			left.bridge.actions = append(left.bridge.actions, action)
+		}
+	}
 	view.Finish()
 	initNext(cmd.OutOrStdout(), cfg.BaseURL, dir, site, left)
 
@@ -1118,7 +1151,7 @@ func codexTargets(path string) []codexTarget {
 	if err != nil {
 		return fallback
 	}
-	set, err := rules.Parse(data, rules.Defaults{})
+	set, err := rules.ParseStored(data, rules.Defaults{})
 	if err != nil {
 		return fallback
 	}
@@ -1380,7 +1413,7 @@ func noteNoProductDesign(out io.Writer, path string, data []byte, opts rules.Fir
 	if opts.Terminal() != nil {
 		return
 	}
-	set, err := rules.Parse(data, rules.Defaults{})
+	set, err := rules.ParseStored(data, rules.Defaults{})
 	if err != nil || set.HasInteractive() {
 		return
 	}
@@ -1422,7 +1455,18 @@ func initAutoUpdate(cmd *cobra.Command, path string) bool {
 		return false
 	}
 
-	on = confirmNo(out, cmd.InOrStdin(), "Turn on automatic updates?")
+	on = false
+	// The raw reader says whether it is a terminal. A buffered one does not.
+	if stdin := cmd.InOrStdin(); isTerminal(stdin) {
+		in := lineReader(stdin)
+		// A stray yes, typed during an earlier step, must not turn updates on.
+		if err := discardTypedInput(stdin, in); err != nil {
+			step(out, "Auto-update", "failed", err.Error())
+
+			return false
+		}
+		on = confirmNo(out, in, "Turn on automatic updates?")
+	}
 	if _, err := rules.SetAutoUpdate(path, on); err != nil {
 		step(out, "Auto-update", "failed", err.Error())
 
@@ -1437,7 +1481,7 @@ func initAutoUpdate(cmd *cobra.Command, path string) bool {
 }
 
 // initBridge starts the bridge in the background, or reloads a running one
-// when the rule file changed. It returns the failure instead of ending the
+// when the rule file or a confirmed copy changed. It returns the failure instead of ending the
 // command, so the later steps still run.
 func initBridge(cmd *cobra.Command, rulesFlag, path string, changed bool) error {
 	out := cmd.OutOrStdout()

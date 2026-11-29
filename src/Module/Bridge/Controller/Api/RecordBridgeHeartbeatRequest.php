@@ -8,6 +8,7 @@ use App\Module\Bridge\Entity\Bridge;
 use App\Module\Bridge\ValueObject\AccountReadingReport;
 use App\Module\Bridge\ValueObject\BridgeHostSampleReport;
 use App\Module\Bridge\ValueObject\BridgeSessionReading;
+use App\Module\Bridge\ValueObject\RepositoryEntryState;
 use App\Module\Bridge\ValueObject\SkippedWorkRequest;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -22,6 +23,7 @@ use Symfony\Component\Validator\Constraints as Assert;
  * @phpstan-import-type CommandEntryRow from Bridge
  * @phpstan-import-type WorktreeRow from Bridge
  * @phpstan-import-type RepositoryRow from Bridge
+ * @phpstan-import-type RepositoryEntryRow from Bridge
  * @phpstan-import-type GitIdentityRow from Bridge
  */
 final class RecordBridgeHeartbeatRequest
@@ -50,6 +52,9 @@ final class RecordBridgeHeartbeatRequest
     /** Far above the projects one bridge follows, and small enough to bound the JSON column. */
     public const int MAX_REPOSITORIES = 500;
 
+    /** One row for each followed project, as the CLI sends at most. */
+    public const int MAX_REPOSITORY_ENTRIES = 500;
+
     /** One row for each project a heartbeat can name. */
     public const int MAX_GIT_IDENTITIES = self::MAX_PROJECTS;
 
@@ -75,25 +80,26 @@ final class RecordBridgeHeartbeatRequest
     public const int MAX_HOST_SAMPLES = 720;
 
     /**
-     * @param list<string>|null                    $projects
-     * @param list<BridgeHookInput>|null           $hooks               null from a bridge that predates hooks
-     * @param list<BridgeWorkerPoolInput>|null     $workerPools         null from a bridge that predates worker pools
-     * @param bool|null                            $paused              null from a bridge that predates the pause
-     * @param list<string>|null                    $capabilities        null from a bridge that predates capabilities
-     * @param list<BridgeWorkClaimInput>|null      $workClaims          null from a bridge that predates work requests
-     * @param string|null                          $name                null from a bridge that predates names; blank clears the name
-     * @param list<BridgeHostSampleInput>|null     $hostSamples         null from a bridge that predates host samples
-     * @param string|null                          $pushLogin           sent by an old bridge, and ignored; the git identity rows replace it
-     * @param list<BridgeAccountInput>|null        $accounts            null from a bridge that predates account checks
-     * @param list<BridgeCommandEntryInput>|null   $commandEntries      null from a bridge that predates command entries
-     * @param list<BridgeWorktreeInput>|null       $worktrees           null from a bridge that predates worktrees
-     * @param list<BridgeRepositoryInput>|null     $repositories        null from a bridge that predates repositories
-     * @param list<string>|null                    $workKinds           null from a bridge that predates work kinds
-     * @param list<BridgeGitIdentityInput>|null    $gitIdentities       null from a bridge that predates git identities
-     * @param list<BridgeSessionReadingInput>|null $interactiveSessions null from a bridge that predates session liveness
-     * @param int|null                             $gitIdentitiesAge    the seconds since the bridge read $gitIdentities, null for a fresh read
-     * @param list<BridgeSkippedWorkInput>|null    $skipped             the requests the bridge skipped since its last heartbeat, null from a bridge that predates them
-     * @param list<BridgeSkillInput>|null          $skills              null from a bridge that predates skills; an empty list clears the stored rows
+     * @param list<string>|null                     $projects
+     * @param list<BridgeHookInput>|null            $hooks               null from a bridge that predates hooks
+     * @param list<BridgeWorkerPoolInput>|null      $workerPools         null from a bridge that predates worker pools
+     * @param bool|null                             $paused              null from a bridge that predates the pause
+     * @param list<string>|null                     $capabilities        null from a bridge that predates capabilities
+     * @param list<BridgeWorkClaimInput>|null       $workClaims          null from a bridge that predates work requests
+     * @param string|null                           $name                null from a bridge that predates names; blank clears the name
+     * @param list<BridgeHostSampleInput>|null      $hostSamples         null from a bridge that predates host samples
+     * @param string|null                           $pushLogin           sent by an old bridge, and ignored; the git identity rows replace it
+     * @param list<BridgeAccountInput>|null         $accounts            null from a bridge that predates account checks
+     * @param list<BridgeCommandEntryInput>|null    $commandEntries      null from a bridge that predates command entries
+     * @param list<BridgeWorktreeInput>|null        $worktrees           null from a bridge that predates worktrees
+     * @param list<BridgeRepositoryInput>|null      $repositories        null from a bridge that predates repositories
+     * @param list<string>|null                     $workKinds           null from a bridge that predates work kinds
+     * @param list<BridgeGitIdentityInput>|null     $gitIdentities       null from a bridge that predates git identities
+     * @param list<BridgeSessionReadingInput>|null  $interactiveSessions null from a bridge that predates session liveness
+     * @param int|null                              $gitIdentitiesAge    the seconds since the bridge read $gitIdentities, null for a fresh read
+     * @param list<BridgeSkippedWorkInput>|null     $skipped             the requests the bridge skipped since its last heartbeat, null from a bridge that predates them
+     * @param list<BridgeSkillInput>|null           $skills              null from a bridge that predates skills; an empty list clears the stored rows
+     * @param list<BridgeRepositoryEntryInput>|null $repositoryEntries   null from a bridge that predates repository entries; an empty list clears the stored rows
      */
     public function __construct(
         #[Assert\All([new Assert\NotBlank(), new Assert\Uuid()])]
@@ -199,6 +205,12 @@ final class RecordBridgeHeartbeatRequest
         #[Assert\Type('list')]
         #[Assert\Valid]
         public ?array $skills = null,
+
+        #[Assert\All([new Assert\Type(BridgeRepositoryEntryInput::class)])]
+        #[Assert\Count(max: self::MAX_REPOSITORY_ENTRIES)]
+        #[Assert\Type('list')]
+        #[Assert\Valid]
+        public ?array $repositoryEntries = null,
     ) {
     }
 
@@ -388,8 +400,9 @@ final class RecordBridgeHeartbeatRequest
     }
 
     /**
-     * The command entry rows as the bridge row stores them. A blank
-     * description is stored as none. Null when the bridge sent no report.
+     * The command entry rows as the bridge row stores them, with the project ids
+     * in canonical form. A blank description or an empty project id is stored as
+     * none. Null when the bridge sent no report.
      *
      * @return list<CommandEntryRow>|null
      */
@@ -409,6 +422,11 @@ final class RecordBridgeHeartbeatRequest
             ], array_values($entry->params ?? [])),
             'run' => array_values($entry->run ?? []),
             'timeout' => $entry->timeout ?? '',
+            'projectId' => null === $entry->projectId || '' === $entry->projectId ? null : Uuid::fromString($entry->projectId)->toRfc4122(),
+            'exceptProjects' => array_values(array_unique(array_map(
+                static fn (string $id): string => Uuid::fromString($id)->toRfc4122(),
+                $entry->exceptProjects,
+            ))),
         ], array_values($this->commandEntries));
     }
 
@@ -448,6 +466,36 @@ final class RecordBridgeHeartbeatRequest
             'path' => $repository->path ?? '',
             'remoteUrl' => $repository->remoteUrl ?? '',
         ], array_values($this->repositories));
+    }
+
+    /**
+     * The repository entry rows as the bridge row stores them, with the project id in canonical form. A NUL byte
+     * is replaced, because a text column of the database refuses it. Only a pending row keeps a diff. Null when the
+     * bridge sent no report.
+     *
+     * @return list<RepositoryEntryRow>|null
+     */
+    public function repositoryEntries(): ?array
+    {
+        if (null === $this->repositoryEntries) {
+            return null;
+        }
+
+        $text = static fn (?string $value): string => str_replace("\0", "\u{FFFD}", $value ?? '');
+
+        return array_map(static function (BridgeRepositoryEntryInput $entry) use ($text): array {
+            $pending = RepositoryEntryState::Pending->value === $entry->state;
+
+            return [
+                'projectId' => Uuid::fromString($entry->projectId ?? '')->toRfc4122(),
+                'state' => $entry->state ?? '',
+                'branch' => $text($entry->branch),
+                'confirmedBlob' => $text($entry->confirmedBlob),
+                'pendingBlob' => $text($entry->pendingBlob),
+                'diff' => $pending ? $text($entry->diff) : '',
+                'diffTruncated' => $pending && $entry->diffTruncated,
+            ];
+        }, array_values($this->repositoryEntries));
     }
 
     /**

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/loupe-ac/loupe/cli/internal/envallow"
+	"github.com/loupe-ac/loupe/cli/internal/testhome"
 )
 
 func TestMain(m *testing.M) {
@@ -17,7 +18,8 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Unsetenv("LOUPE_CONFIG")
 	os.Setenv(envallow.FilteredMarker, "")
-	os.Exit(m.Run())
+	// rules.Load reads the confirmed repository entries of the setup, so no
+	// test may see the setup of this machine.
+	os.Exit(testhome.Run(m))
 }

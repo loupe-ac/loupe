@@ -77,11 +77,12 @@ The path holds no project, because one bridge follows several projects.
 | `skills` | optional. A list of at most 20 rows, one for each skill package the bridge installed for its workers. A missing or `null` value keeps the rows the server holds, and an empty list clears them |
 | `workerPools` | optional. A list of at most 50 rows, one for each worker pool of the bridge. A missing or `null` value keeps the rows the server holds, and an empty list clears them |
 | `accounts` | optional. A list of at most 50 rows, one for each account the bridge checked. A missing or `null` value keeps the rows the server holds, and an empty list clears them |
-| `commandEntries` | optional. A list of at most 50 rows, one for each command entry of the `work:` map in `rules.yaml` that the inbox can run. A missing or `null` value keeps the rows the server holds, and an empty list clears them |
+| `commandEntries` | optional. A list of at most 50 rows of the command entries in `rules.yaml` that the inbox can run, shared ones and those of a project. A missing or `null` value keeps the rows the server holds, and an empty list clears them |
 | `worktrees` | optional. A list of at most 200 rows, one for each worktree of each followed project folder. A missing or `null` value keeps the rows the server holds, and an empty list clears them |
 | `repositories` | optional. A list of at most 500 rows, one for each followed project whose folder the rule file names. A missing or `null` value keeps the rows the server holds, and an empty list clears them |
+| `repositoryEntries` | optional. A list of at most 500 rows, one for each followed project, with the state of its [repository entries](#repository-entries). A missing or `null` value keeps the rows the server holds, and an empty list clears them |
 | `paused` | optional. `true` when the bridge takes no new work now. A missing or `null` value keeps the state the server holds. See [Pause and commands](#pause-and-commands) |
-| `capabilities` | optional. A list of at most 20 names of features the bridge supports. Each name starts with a lower-case letter, and holds 1 to 40 lower-case letters, digits and hyphens. `commands` says that the bridge takes commands. `rerun-command` says that the bridge takes a command of the kind `rerun-command`. `session-usage` says that the bridge takes a command of the kind `collect-session-usage`. `try-now` says that the bridge takes a command of the kind `try-now`. `work-requests` says that the bridge claims [work requests](#work-requests), `waits` says that it resumes a session when a wait ends, and a bridge without `waits` claims no work request, and `interactive` says that it runs an interactive session. `session` says that it opens an interactive session for a person, as the inbox action asks. `run-command` says that the bridge runs a command entry that the inbox names, and `add-entry` says that it adds a proposed command entry to `rules.yaml`. `git-identities` says that the bridge reports [its git identity](#the-git-identity). `app-prompts` says that the bridge runs the app prompt of a request. The server accepts it in place of a `subject-` capability when the request carries a prompt. A missing or `null` value keeps the list the server holds |
+| `capabilities` | optional. A list of at most 20 names of features the bridge supports. Each name starts with a lower-case letter, and holds 1 to 40 lower-case letters, digits and hyphens. `commands` says that the bridge takes commands. `rerun-command` says that the bridge takes a command of the kind `rerun-command`. `session-usage` says that the bridge takes a command of the kind `collect-session-usage`. `try-now` says that the bridge takes a command of the kind `try-now`. `work-requests` says that the bridge claims [work requests](#work-requests), `waits` says that it resumes a session when a wait ends, and a bridge without `waits` claims no work request, and `interactive` says that it runs an interactive session. `session` says that it opens an interactive session for a person, as the inbox action asks. `run-command` says that the bridge runs a command entry that the inbox names, and `add-entry` says that it adds a proposed command entry to `rules.yaml`. `confirm-entries` says that it confirms a waiting change of the [repository entries](#repository-entries) of a project, which needs `acceptEntries`. `git-identities` says that the bridge reports [its git identity](#the-git-identity). `app-prompts` says that the bridge runs the app prompt of a request. The server accepts it in place of a `subject-` capability when the request carries a prompt. A missing or `null` value keeps the list the server holds |
 | `workKinds` | optional. A list of at most 50 kinds of work the bridge can run, such as `fix` or `tech-design`. It holds the kinds of the rule file whose agent and account are on. A kind whose subject is `card` is its bare name. A kind of another subject is `<subject>:<kind>`, such as `analysis:cost-report`. A bridge with the `session` entry also reports `inbox-item:session`. Each kind and each subject starts with a lower-case letter, and holds 1 to 40 lower-case letters, digits and hyphens. An empty list says that the bridge can run no kind. A missing or `null` value stores an empty list, so a bridge from before work kinds counts as able to run no kind until its CLI is upgraded |
 | `workClaims` | optional. A list of at most 200 rows, one for each work request the bridge holds. Each row has an `id` and a `claimToken`, both uuids. The server renews the lease of each claim the bridge still holds, as [Work requests](#work-requests) says. A missing or `null` value renews nothing |
 | `skipped` | optional. A list of at most 200 rows, one for each offered request that the bridge skipped since its last heartbeat, because the account it matched to the request is blocked. See [Skipped requests](#skipped-requests). A missing or `null` value changes nothing |
@@ -176,6 +177,33 @@ Each row of `commandEntries` holds these fields:
 | `params` | required. A list of at most 20 parameters, which may be empty. Each parameter has a `name` of 1 to 100 characters, a `pattern` of 1 to 500 characters, and an optional `description` of at most 500 characters. A value must match the whole pattern |
 | `run` | required. The argv of the entry with its placeholders, a list of 1 to 50 strings of at most 1000 characters each |
 | `timeout` | required. The time limit of the entry, such as `10m`, at most 20 characters |
+| `projectId` | optional. The project of an entry under `projects.<slug>.work`, as a uuid. A missing, `null` or empty value makes the row a shared one. The server stores the uuid in lower case |
+| `exceptProjects` | optional. A list of at most 500 project uuids. These projects do not run the shared row. A missing value reads as an empty list. The server stores each uuid in lower case, once |
+
+For a project, the server picks the row of a name in this order:
+
+1. The row whose `projectId` is that project.
+2. Otherwise the first row with no `projectId` whose `exceptProjects` does not
+   hold the project.
+
+With no such row, the project has no command of that name. When a shared row of
+the name excepts the project, the inbox says that the project has its own entry
+and offers no [add](../using/inbox.md#adding-a-proposed-entry). The
+`bridge_list` tool and the project bridge API list the picked rows alone, one
+for each name. Those rows hold `name`, `description`, `params`, `run` and
+`timeout`. The account data export holds the rows as the server stores them.
+
+The CLI sends the shared rows first, in name order. The rows of each project
+follow, by project slug and name. `exceptProjects` names each project that lists
+its own entry of that name, with any action. The CLI sends no row for a project
+whose id it does not know. It sends the first 50 rows, so the cut drops project
+rows before shared rows. It logs `command_entries_cut` with the names that it
+leaves out, at start and at each reload. The server refuses a heartbeat that
+holds more than 50 rows.
+
+A CLI sends project rows only when it is released after v2.10.2. An older CLI
+sends neither key, so each of its rows is shared. Update the server before the
+CLI. An older server ignores both keys and matches rows by name alone.
 
 Each row of `worktrees` holds these fields:
 
@@ -200,6 +228,47 @@ heartbeat with no list keeps the rows and their time. A heartbeat with no
 CLI, which pushes with the git setup of the machine. It clears the git identity
 rows and their time. The
 [`bridge_list`](../using/mcp.md) tool shows the entries to a worker.
+
+### Repository entries
+
+Each row of `repositoryEntries` says how `.loupe/bridge.yaml` of one project
+compares with the copy that the owner of the bridge confirmed. See
+[Confirm from the inbox](../extending/cli-bridge.md#confirm-from-the-inbox).
+
+| Field | Rule |
+|---|---|
+| `projectId` | required. The project id, as a uuid. The server stores it in lower case |
+| `state` | required. `none`, `confirmed`, `pending`, `invalid` or `unreadable` |
+| `branch` | optional. The default branch of origin, at most 255 characters |
+| `confirmedBlob` | optional. The blob id of the confirmed copy, at most 64 characters |
+| `pendingBlob` | optional. The blob id of the change that waits, at most 64 characters. A `pending` row with an empty value says that the branch no longer holds the file |
+| `diff` | optional. The change as text, at most 16384 characters. The server keeps it for a `pending` row alone |
+| `diffTruncated` | optional. `true` when `diff` does not show the whole change. The server keeps it for a `pending` row alone |
+
+A missing text reads as empty. The server replaces each NUL character with
+`U+FFFD`. It drops each row whose project is not in `projects`, or whose project
+the token's user does not own. It keeps the first row of each project.
+
+The diff holds text of one repository. The `bridge_list` tool and the project
+bridge API return no row of this list. The account data export holds the rows.
+
+With the inbox on, the server keeps one open [notice](../using/inbox.md#a-change-to-the-repository-entries)
+for each bridge and project with a `pending` row. It acts when a heartbeat
+changes a row or the followed projects. A heartbeat with no such change does
+nothing more. A sweep every five minutes does the rest, such as after the inbox
+is turned on.
+
+| Row of the project | The open notice |
+|---|---|
+| `pending`, the same `pendingBlob` | stays, and takes the new branch and diff |
+| `pending`, another `pendingBlob` | closes, and a new notice opens |
+| `confirmed`, `none` or `invalid` | closes |
+| no row, in a list the bridge sent | closes |
+| the bridge no longer follows the project | closes |
+| `unreadable` | stays as it is |
+
+A heartbeat with no `repositoryEntries` list keeps the stored rows, so the
+notices follow those rows.
 
 ### Skipped requests
 
@@ -750,6 +819,10 @@ record holds no claim token.
 | 422 | `capability_missing` | the bridge does not report `work-requests` and `waits`, or the capability the request needs |
 | 429 | `rate_limited` | more than 60 claims in one minute from one token |
 
+A request with the capability `run-command`, `add-entry` or `confirm-entries`
+is the one exception to `account_unknown`. The bridge starts no agent for it, so
+its claim names no account, and the server takes that claim.
+
 A refused claim leaves the request open and spends no retry. The bridge tries
 again at the next offer. A bridge from before the account field sends no
 account, so each of its claims gets `account_unknown`. It claims no work until
@@ -892,7 +965,7 @@ claim, and binds to that bridge when the run has a session.
 Deleting an account deletes the rows of its bridges and their commands. The
 data export holds the bridges in `bridges.json`, with the stored update state,
 version and install method, the hook rows, the skill rows, the worker pool rows with their
-report time, the account rows with their report time, the command entry rows, the worktree rows and the repository rows, each with its report time, the pause state, the capabilities, the work kinds, the name the bridge holds,
+report time, the account rows with their report time, the command entry rows, the worktree rows and the repository rows, each with its report time, the repository entry rows, the pause state, the capabilities, the work kinds, the name the bridge holds,
 the name it asked for and the push login. It holds the commands in
 `bridge_commands.json`. Deleting an account also deletes the host samples of
 its bridges. The data export holds them in `bridge_host_samples.json`, with the

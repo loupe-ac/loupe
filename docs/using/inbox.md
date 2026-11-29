@@ -632,8 +632,17 @@ The reasons are:
 
 - No bridge that follows the project asked for this.
 - The bridge is too old to run commands from the inbox. Update the CLI.
-- The rule file of the bridge has no command of that name. When the agent
-  proposed the entry, see [Adding a proposed entry](#adding-a-proposed-entry).
+- The rule file of the bridge has no command of that name for this project.
+  When the agent proposed the entry, see
+  [Adding a proposed entry](#adding-a-proposed-entry).
+- The rule file of the bridge has its own entry of this name for this project,
+  and the bridge reports no command for it. That entry replaces a shared command.
+  Either it is no command, or the bridge left it out of its report, which holds
+  at most 50 command entries. Loupe offers no add here.
+- The bridge refused to add the command with `entry-exists`, because its rule
+  file held another entry of this name, and it still reports no command of that
+  name for this project. See
+  [Adding a proposed entry](#adding-a-proposed-entry).
 - The command uses `{workRequestId}` or `{project}`. The bridge fills these
   only at the run, so Loupe cannot show the command before you run it.
 - The command uses `{cardId}` or `{cardNumber}`, and the item has no single
@@ -659,7 +668,7 @@ refuses the run and asks you to read the command again.
 The bridge checks the request again, with its own rule file. It refuses the
 run, and the item shows the reason, in these cases:
 
-- `entry-missing`: the rule file has no command of that name.
+- `entry-missing`: the rule file has no command of that name for this project.
 - `entry-changed`: the command in the rule file changed after you confirmed it.
 - `param-invalid`: a value does not match the whole pattern of its parameter.
 - `worktree-missing`: the bridge finds no worktree for the branch.
@@ -719,18 +728,30 @@ runs yet. Select **Add the entry** to send it.
 
 Only the owner of the project can add an entry. The status line then shows
 "Queued", and Cancel withdraws the request while no bridge has taken it. The
-bridge checks the text, adds the entry to the `work:` block, and reloads. Its next heartbeat lists the entry. The status line shows "Added to
+bridge checks the text, adds the entry to the shared `work:` block, and reloads. Its next heartbeat lists the entry. The status line shows "Added to
 rules.yaml", and the Run button turns on by itself. A run still asks you in its
-own confirm step.
+own confirm step. Each project of the bridge can run the new command, unless the
+rule file lists an entry of that name under the project.
 
-The bridge refuses a text that is no command entry, a name that the file
-already holds, and a file that it cannot change safely. It also refuses when
-the file changed while it added the entry, or when the reload after the write
+The bridge refuses a text that is no command entry, and a file that it cannot
+change safely. It also refuses a name that this project lists under its own
+entries with other content. For a project with no such entry, it refuses a name
+that the shared `work:` block holds with other content. An identical entry counts
+as added. The bridge also refuses when the
+file changed while it added the entry, or when the reload after the write
 failed. The status line then shows "Refused" and the reason code:
 `entry-invalid`, `entry-exists`, `not-accepted`, `write-failed`,
-`file-changed` or `reload-failed`. A refused add changes nothing. The button
-comes back, so you can try again. Add the entry by hand when the bridge keeps
-refusing.
+`file-changed` or `reload-failed`. A refused add changes nothing.
+
+After a refusal other than `entry-exists`, the button comes back, so you can try
+again. Add the entry by hand when the bridge keeps refusing.
+
+After `entry-exists`, the item offers no add. It shows why the Run button is off.
+Loupe cannot see an entry that is no command, so the refusal is all that it
+knows. Put the command under that name in the rule file by hand, then run
+`loupe bridge reload`. The Run button turns on when the bridge reports the
+command. The add does not come back on this item while the same bridge is asked
+for the same name, even after you remove the other entry.
 
 When the bridge did not opt in, the reason line says so. The item shows the
 entry with a **Copy** button. Add it under `work:` in the rule file by hand,
@@ -738,7 +759,9 @@ then run `loupe bridge reload`. The Run button turns on by itself.
 
 An added entry runs any command with the rights of the bridge user, after you
 confirm each run. Turn on `acceptEntries` only for a bridge that you trust with
-that. See [the bridge guide](../extending/cli-bridge.md) for the key.
+that. The same key also lets you
+[confirm repository entries](#a-change-to-the-repository-entries) from the
+inbox. See [the bridge guide](../extending/cli-bridge.md) for the key.
 
 ### Notices
 
@@ -849,6 +872,50 @@ project can press [Try now](board.md#try-now) before the reset.
 Loupe once opened a notice while a bridge rule raced the sync of the project.
 Bridge rules are gone, so Loupe closed each such notice as **cancelled**, and
 opens no new one.
+
+#### A change to the repository entries
+
+A repository can hold its own bridge work entries in `.loupe/bridge.yaml`. See
+[Work entries of a repository](../extending/cli-bridge.md#work-entries-of-a-repository).
+A bridge runs only the copy that you confirmed. When the default branch holds
+another version, Loupe opens the notice **A change to .loupe/bridge.yaml waits
+on** the name of the bridge. Each bridge gets its own notice.
+
+The notice shows the name of the bridge, the branch, the diff and the command
+`loupe bridge entries confirm --project <slug>`. The diff is text from your
+repository, so Loupe shows it as it is. Read all of it before you confirm it,
+because the bridge then runs those commands with the rights of its user.
+
+Select **Confirm** to send the confirmation to that bridge. The request names
+only the version that the notice shows. Loupe sends no file text. The bridge
+fetches the branch again, and confirms only that version. The status line shows
+"Queued", and Cancel withdraws the request while no bridge has taken it. It
+then shows "Confirmed on the bridge", or "Refused" and a reason code.
+[The bridge guide](../extending/cli-bridge.md#confirm-from-the-inbox) explains
+each code. After a refusal, an expired request or a cancel, you can try again.
+
+**Confirm** stays visible but off in these cases, and the notice says why:
+
+- The bridge does not set `acceptEntries: true`, or its CLI is too old. Run the command on the machine of the bridge.
+- Loupe does not hold the whole diff. Run the command on the machine of the bridge.
+- The bridge no longer follows the project.
+- A confirmation of the notice is queued, or the bridge works on it.
+
+The bridge can report the same version in another way, for example with another
+confirmed copy or another diff. The notice then changes in place. When it
+changed after you opened the page, Loupe refuses **Confirm** and asks you to
+read the change again. The page then shows the new text.
+
+You confirm on this page, or through the [API](../reference/api/index.md) with a
+key of yours. The `inbox_action_run` tool refuses this action, so an agent in a
+chat cannot confirm for you.
+
+A newer version closes the notice and opens another. The notice also closes
+when the change no longer waits, such as after a confirmation in the terminal,
+or when the bridge no longer follows the project. A dismissed notice stays
+closed for its version. A bridge that cannot read the state keeps the notice as
+it is. After you turn the inbox on, a change that already waits gets its notice
+within five minutes.
 
 ### Items from the API
 

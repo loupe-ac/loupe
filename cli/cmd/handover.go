@@ -303,7 +303,8 @@ func (r *router) resume() {
 }
 
 // drain waits until no run report waits to go out, no ask check, resume gate,
-// launch or command handler runs, no worker is between its spawn and its
+// launch or command handler runs, no request that the bridge answers itself
+// waits for its answer, no worker is between its spawn and its
 // start, and no stopped run waits for its end. A zero timeout is drainTimeout.
 // On an error the caller resumes and gives up the handover.
 func (r *router) drain(ctx context.Context, timeout time.Duration) error {

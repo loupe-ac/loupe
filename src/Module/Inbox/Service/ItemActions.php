@@ -49,6 +49,7 @@ final readonly class ItemActions
         private CardHoldRepository $cardHolds,
         private InboxReviewLookup $inboxReviews,
         private SessionPromptWriter $sessionPrompts,
+        private RepositoryEntryConfirms $entryConfirms,
     ) {
     }
 
@@ -142,7 +143,7 @@ final readonly class ItemActions
             return null;
         }
 
-        return $this->runCommands->view($item, $suggestion, $this->askingBridgeOf($item, $waits, $runs), $item->isAutomatic() ? $watch?->cardId : self::onlyCardOf($item), $branch, $params, $this->runCommandRuns->forItems([$item])[self::key($item)] ?? null, isset($this->runCommandRuns->itemsAddingEntry([$item])[self::key($item)]));
+        return $this->runCommands->view($item, $suggestion, $this->askingBridgeOf($item, $waits, $runs), $item->isAutomatic() ? $watch?->cardId : self::onlyCardOf($item), $branch, $params, $this->runCommandRuns->forItems([$item])[self::key($item)] ?? null, $this->runCommandRuns->entryAddsOf([$item])[self::key($item)] ?? null);
     }
 
     /** The card a command run of the item belongs to: the watched card of a wait item, or the only card of a to-do. */
@@ -255,7 +256,8 @@ final readonly class ItemActions
             }
         }
         $commandRuns = $this->runCommandRuns->forItems($commandItems);
-        $addingEntry = $this->runCommandRuns->itemsAddingEntry($commandItems);
+        $entryAdds = $this->runCommandRuns->entryAddsOf($commandItems);
+        $confirmReasons = $this->entryConfirms->disabledReasons($items);
 
         $actions = [];
         foreach ($items as $item) {
@@ -272,10 +274,12 @@ final readonly class ItemActions
             $commandSuggestion = $suggestions[InboxActionKind::RunCommand->value] ?? null;
             $runCommand = null === $commandSuggestion?->command
                 ? null
-                : $this->runCommands->view($item, $commandSuggestion, $this->askingBridgeOf($item, $waits, $runs), $item->isAutomatic() ? ($watchedCards[self::key($item)] ?? null) : self::onlyCardOf($item), run: $commandRuns[self::key($item)] ?? null, addEntryLive: isset($addingEntry[self::key($item)]));
+                : $this->runCommands->view($item, $commandSuggestion, $this->askingBridgeOf($item, $waits, $runs), $item->isAutomatic() ? ($watchedCards[self::key($item)] ?? null) : self::onlyCardOf($item), run: $commandRuns[self::key($item)] ?? null, entryAdds: $entryAdds[self::key($item)] ?? null);
             $story = $item->isAutomatic() ? $this->workLimitStoryOf($waits) : null;
             $holdable = null !== $story && null !== ($watchedCards[self::key($item)] ?? null) && !$this->cardHolds->existsForCard($item->project, $watchedCards[self::key($item)]);
-            $fitting = $this->fitting($item, $waits, $resumableRuns, $releasablePauses, isset($sendAgent[self::key($item)]), $sessionOffered && !$sessionLive, null !== $runCommand, $story, $holdable);
+            $confirmable = \array_key_exists(self::key($item), $confirmReasons);
+            $confirmReason = $confirmReasons[self::key($item)] ?? null;
+            $fitting = $this->fitting($item, $waits, $resumableRuns, $releasablePauses, isset($sendAgent[self::key($item)]), $sessionOffered && !$sessionLive, null !== $runCommand, $story, $holdable, $confirmable);
             // A sent response is final, so a closed item offers nothing but a new session, suggested or not.
             if (InboxItemState::Open !== $item->state) {
                 $fitting = array_values(array_filter($fitting, static fn (InboxActionKind $kind): bool => InboxActionKind::StartSession === $kind && $sessionOnline));
@@ -292,7 +296,11 @@ final readonly class ItemActions
                 static fn (InboxActionKind $kind): ItemAction => self::forStory(ItemAction::for(
                     $kind,
                     $kind === $default,
-                    InboxActionKind::StartSession === $kind && !$sessionOnline ? 'inbox.action.start-session.disabled' : self::commandReason($kind, $runCommand),
+                    match (true) {
+                        InboxActionKind::StartSession === $kind && !$sessionOnline => 'inbox.action.start-session.disabled',
+                        InboxActionKind::ConfirmEntries === $kind => $confirmReason,
+                        default => self::commandReason($kind, $runCommand),
+                    },
                     $suggestions[$kind->value]->reason ?? null,
                     InboxActionKind::RunCommand === $kind ? $runCommand : null,
                     InboxActionKind::StartSession === $kind ? $sessionPrompt : null,
@@ -314,12 +322,14 @@ final readonly class ItemActions
      * @param bool                $runCommand       the item has a run-command suggestion, which the action shows even when it is off
      * @param WorkLimitStory|null $story            the story of a work-limit pause of the item, which names the pull request of its rule
      * @param bool                $holdable         the item has a work-limit pause, and its card has no hold
+     * @param bool                $confirmEntries   the item is the notice of a waiting repository entry change, which the action shows even when it is off
      *
      * @return list<InboxActionKind>
      */
-    private function fitting(InboxItem $item, array $waits, array $resumableRuns, array $releasablePauses, bool $sendAgent, bool $sessionFits, bool $runCommand, ?WorkLimitStory $story, bool $holdable): array
+    private function fitting(InboxItem $item, array $waits, array $resumableRuns, array $releasablePauses, bool $sendAgent, bool $sessionFits, bool $runCommand, ?WorkLimitStory $story, bool $holdable, bool $confirmEntries): array
     {
         $fits = [
+            [InboxActionKind::ConfirmEntries, $confirmEntries],
             [InboxActionKind::Answer, \in_array($item->kind, [InboxItemKind::Question, InboxItemKind::Workflow], true)],
             [InboxActionKind::Complete, InboxItemKind::Todo === $item->kind],
             [InboxActionKind::SubmitReview, InboxItemKind::Review === $item->kind && !$item->isAutomatic()],
@@ -561,6 +571,10 @@ final readonly class ItemActions
      */
     private static function defaultKind(InboxItem $item, array $waits, array $fitting, array $suggestions): ?InboxActionKind
     {
+        // The change is what the notice asks about, so Confirm leads even while it is off.
+        if (\in_array(InboxActionKind::ConfirmEntries, $fitting, true)) {
+            return InboxActionKind::ConfirmEntries;
+        }
         $response = self::responseKind($item);
         if (!$item->isAutomatic() && !\in_array($item->kind, [InboxItemKind::Todo, InboxItemKind::Question], true)) {
             return null !== $response && \in_array($response, $fitting, true) ? $response : null;

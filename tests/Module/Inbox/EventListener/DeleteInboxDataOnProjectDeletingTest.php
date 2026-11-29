@@ -22,6 +22,7 @@ use App\Module\Inbox\Entity\InboxItemDocument;
 use App\Module\Inbox\Entity\InboxItemKind;
 use App\Module\Inbox\Entity\InboxMergeApprovalQuestion;
 use App\Module\Inbox\Entity\InboxOpenRouterKeyNotice;
+use App\Module\Inbox\Entity\InboxRepositoryEntryChange;
 use App\Module\Inbox\Entity\InboxRepositoryMisfit;
 use App\Module\Inbox\EventListener\DeleteInboxDataOnProjectDeleting;
 use App\Module\Project\Entity\Project;
@@ -37,7 +38,7 @@ final class DeleteInboxDataOnProjectDeletingTest extends KernelTestCase
 {
     use InboxFixtures;
 
-    private const array TABLES = ['inbox_items', 'inbox_asks', 'inbox_ask_items', 'inbox_item_cards', 'inbox_item_documents', 'inbox_card_watches', 'inbox_card_waits', 'inbox_actions', 'inbox_bridge_outages', 'inbox_openrouter_key_notices', 'inbox_repository_misfits', 'inbox_merge_approval_questions', 'inbox_decisions', 'inbox_decision_seen'];
+    private const array TABLES = ['inbox_items', 'inbox_asks', 'inbox_ask_items', 'inbox_item_cards', 'inbox_item_documents', 'inbox_card_watches', 'inbox_card_waits', 'inbox_actions', 'inbox_bridge_outages', 'inbox_openrouter_key_notices', 'inbox_repository_misfits', 'inbox_repository_entry_changes', 'inbox_merge_approval_questions', 'inbox_decisions', 'inbox_decision_seen'];
 
     private EntityManagerInterface $em;
     private Connection $connection;
@@ -141,6 +142,10 @@ final class DeleteInboxDataOnProjectDeletingTest extends KernelTestCase
         $this->em->persist($misfitNotice);
         $misfit = new InboxRepositoryMisfit($project, $misfitNotice, new \DateTimeImmutable('2026-10-27 11:00:00'), []);
         $this->em->persist($misfit);
+        $entryChangeNotice = new InboxItem(project: $project, number: 7, kind: InboxItemKind::Notice, title: 'A change waits', blocking: false, origin: InboxAskOrigin::Loupe);
+        $this->em->persist($entryChangeNotice);
+        $entryChange = new InboxRepositoryEntryChange($project, $entryChangeNotice, Uuid::v7(), Uuid::v7(), 'b0b', new \DateTimeImmutable('2026-10-27 11:00:00'), 'main', 'c0c', 'a diff', false);
+        $this->em->persist($entryChange);
         $questionItem = new InboxItem(project: $project, number: 6, kind: InboxItemKind::Question, title: 'May Loupe merge in acme/widgets?', blocking: false, origin: InboxAskOrigin::Loupe, options: ['a', 'b']);
         $this->em->persist($questionItem);
         $mergeQuestion = new InboxMergeApprovalQuestion($project, Uuid::v7(), $questionItem, new \DateTimeImmutable('2026-11-07 11:00:00'));
@@ -162,6 +167,7 @@ final class DeleteInboxDataOnProjectDeletingTest extends KernelTestCase
             'inbox_bridge_outages' => $outage,
             'inbox_openrouter_key_notices' => $keyNotice,
             'inbox_repository_misfits' => $misfit,
+            'inbox_repository_entry_changes' => $entryChange,
             'inbox_merge_approval_questions' => $mergeQuestion,
             'inbox_decisions' => $decision,
             'inbox_decision_seen' => $seen,

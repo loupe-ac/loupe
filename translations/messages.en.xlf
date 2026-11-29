@@ -6233,6 +6233,8 @@
             <trans-unit id="inbox.action.run-command.disabled.no_bridge"><source>inbox.action.run-command.disabled.no_bridge</source><target>No bridge that follows this project asked for this.</target></trans-unit>
             <trans-unit id="inbox.action.run-command.disabled.unsupported"><source>inbox.action.run-command.disabled.unsupported</source><target>The bridge cannot run commands from the inbox. Update the CLI.</target></trans-unit>
             <trans-unit id="inbox.action.run-command.disabled.entry_missing"><source>inbox.action.run-command.disabled.entry_missing</source><target>The rule file of the bridge has no such command.</target></trans-unit>
+            <trans-unit id="inbox.action.run-command.disabled.entry_replaced"><source>inbox.action.run-command.disabled.entry_replaced</source><target>The rule file of the bridge has its own entry of this name for this project, and the bridge reports no command for it.</target></trans-unit>
+            <trans-unit id="inbox.action.run-command.disabled.entry_exists"><source>inbox.action.run-command.disabled.entry_exists</source><target>The bridge refused to add this command, because its rule file held another entry of this name. It reports no command of that name for this project. To run it, change that entry in the rule file by hand, then run loupe bridge reload.</target></trans-unit>
             <trans-unit id="inbox.action.run-command.disabled.param_invalid"><source>inbox.action.run-command.disabled.param_invalid</source><target>A value does not fit its pattern.</target></trans-unit>
             <trans-unit id="inbox.action.run-command.disabled.placeholder_missing"><source>inbox.action.run-command.disabled.placeholder_missing</source><target>The command needs a card, and this item has no single card.</target></trans-unit>
             <trans-unit id="inbox.action.run-command.disabled.placeholder_unknown"><source>inbox.action.run-command.disabled.placeholder_unknown</source><target>The command uses a value that the bridge fills only at the run, so Loupe cannot show the command before you run it.</target></trans-unit>
@@ -6248,6 +6250,13 @@
             <trans-unit id="inbox.action.run-command.run"><source>inbox.action.run-command.run</source><target>Run %entry% on %branch%</target></trans-unit>
             <trans-unit id="inbox.action.add-entry.label"><source>inbox.action.add-entry.label</source><target>Add to rules.yaml</target></trans-unit>
             <trans-unit id="inbox.action.add-entry.effect"><source>inbox.action.add-entry.effect</source><target>Adds the proposed command to the rule file of your bridge, after you confirm it. Nothing runs.</target></trans-unit>
+            <trans-unit id="inbox.action.error.confirm_entries_changed"><source>inbox.action.error.confirm_entries_changed</source><target>The change was updated since you opened this page. Read it again, then confirm it.</target></trans-unit>
+            <trans-unit id="inbox.action.confirm-entries.label"><source>inbox.action.confirm-entries.label</source><target>Confirm</target></trans-unit>
+            <trans-unit id="inbox.action.confirm-entries.effect"><source>inbox.action.confirm-entries.effect</source><target>Tells the bridge to run this version of the repository entries.</target></trans-unit>
+            <trans-unit id="inbox.action.confirm-entries.disabled.live"><source>inbox.action.confirm-entries.disabled.live</source><target>A confirmation of this change waits for the bridge, or the bridge works on it.</target></trans-unit>
+            <trans-unit id="inbox.action.confirm-entries.disabled.truncated"><source>inbox.action.confirm-entries.disabled.truncated</source><target>Loupe does not hold the whole change, so you cannot confirm it here. Run the command on the machine of the bridge.</target></trans-unit>
+            <trans-unit id="inbox.action.confirm-entries.disabled.not_following"><source>inbox.action.confirm-entries.disabled.not_following</source><target>The bridge no longer follows this project.</target></trans-unit>
+            <trans-unit id="inbox.action.confirm-entries.disabled.unsupported"><source>inbox.action.confirm-entries.disabled.unsupported</source><target>This bridge takes no confirmation from Loupe. Set acceptEntries in its rule file and update the CLI, or run the command on its machine.</target></trans-unit>
             <trans-unit id="inbox.add_entry.dialog.title"><source>inbox.add_entry.dialog.title</source><target>Add %entry% to rules.yaml?</target></trans-unit>
             <trans-unit id="inbox.add_entry.dialog.description"><source>inbox.add_entry.dialog.description</source><target>The agent wrote this entry. %bridge% adds it to its rules.yaml and reloads. Nothing runs yet. The Run button turns on, and a run asks you again.</target></trans-unit>
             <trans-unit id="inbox.add_entry.dialog.entry"><source>inbox.add_entry.dialog.entry</source><target>Entry</target></trans-unit>
@@ -6312,6 +6321,7 @@
             <trans-unit id="inbox.action.status.retried"><source>inbox.action.status.retried</source><target>Retried at %time%</target></trans-unit>
             <trans-unit id="inbox.action.status.held"><source>inbox.action.status.held</source><target>Held at %time%</target></trans-unit>
             <trans-unit id="inbox.action.status.added"><source>inbox.action.status.added</source><target>Added to rules.yaml</target></trans-unit>
+            <trans-unit id="inbox.action.status.confirmed"><source>inbox.action.status.confirmed</source><target>Confirmed on the bridge</target></trans-unit>
             <trans-unit id="inbox.item.kind.question">
                 <source>inbox.item.kind.question</source>
                 <target>Question</target>
@@ -6786,6 +6796,15 @@ workflow:
                 <source>inbox.repository_misfit.action.check_again_repository</source>
                 <target>Check %repository% again</target>
             </trans-unit>
+            <trans-unit id="inbox.repository_entry_change.title"><source>inbox.repository_entry_change.title</source><target>A change to .loupe/bridge.yaml waits on %bridge%</target></trans-unit>
+            <trans-unit id="inbox.repository_entry_change.body.change"><source>inbox.repository_entry_change.body.change</source><target>The bridge %bridge% reports a change to `.loupe/bridge.yaml`. It does not run the change before you confirm it.</target></trans-unit>
+            <trans-unit id="inbox.repository_entry_change.body.removal"><source>inbox.repository_entry_change.body.removal</source><target>The bridge %bridge% reports a change that removes its confirmed copy of `.loupe/bridge.yaml`. It keeps the copy until you confirm the removal.</target></trans-unit>
+            <trans-unit id="inbox.repository_entry_change.body.branch"><source>inbox.repository_entry_change.body.branch</source><target>Branch: %branch%</target></trans-unit>
+            <trans-unit id="inbox.repository_entry_change.body.confirm"><source>inbox.repository_entry_change.body.confirm</source><target>Read the whole change on this item on the inbox page, and confirm it there. You can also run `loupe bridge entries confirm --project %project%` on the machine of the bridge.</target></trans-unit>
+            <trans-unit id="inbox.repository_entry_change.body.closes"><source>inbox.repository_entry_change.body.closes</source><target>This item closes by itself when the change no longer waits.</target></trans-unit>
+            <trans-unit id="inbox.repository_entry_change.diff.label"><source>inbox.repository_entry_change.diff.label</source><target>Change on %branch%</target></trans-unit>
+            <trans-unit id="inbox.repository_entry_change.diff.label_no_branch"><source>inbox.repository_entry_change.diff.label_no_branch</source><target>Change</target></trans-unit>
+            <trans-unit id="inbox.repository_entry_change.diff.truncated"><source>inbox.repository_entry_change.diff.truncated</source><target>This diff does not show the whole change.</target></trans-unit>
             <trans-unit id="inbox.item.error.workflow_not_declinable">
                 <source>inbox.item.error.workflow_not_declinable</source>
                 <target>A workflow question takes an answer only. Pick an option.</target>
@@ -6930,6 +6949,7 @@ workflow:
                 <source>inbox.flash.entry_queued</source>
                 <target>The new entry of item %number% is queued.</target>
             </trans-unit>
+            <trans-unit id="inbox.flash.confirm_queued"><source>inbox.flash.confirm_queued</source><target>Confirmation queued for item %number%.</target></trans-unit>
             <trans-unit id="inbox.flash.cancelled">
                 <source>inbox.flash.cancelled</source>
                 <target>The action of item %number% is cancelled.</target>
@@ -6949,6 +6969,7 @@ workflow:
             <trans-unit id="inbox.thread.you_verb.start-session"><source>inbox.thread.you_verb.start-session</source><target>started a session at %time%</target></trans-unit>
             <trans-unit id="inbox.thread.you_verb.run-command"><source>inbox.thread.you_verb.run-command</source><target>ran %entry% at %time%</target></trans-unit>
             <trans-unit id="inbox.thread.you_verb.add-entry"><source>inbox.thread.you_verb.add-entry</source><target>added an entry at %time%</target></trans-unit>
+            <trans-unit id="inbox.thread.you_verb.confirm-entries"><source>inbox.thread.you_verb.confirm-entries</source><target>confirmed the change at %time%</target></trans-unit>
             <trans-unit id="inbox.thread.you_verb.answer"><source>inbox.thread.you_verb.answer</source><target>sent an answer at %time%</target></trans-unit>
             <trans-unit id="inbox.thread.you_verb.complete"><source>inbox.thread.you_verb.complete</source><target>marked it complete at %time%</target></trans-unit>
             <trans-unit id="inbox.thread.you_verb.submit-review"><source>inbox.thread.you_verb.submit-review</source><target>submitted a review at %time%</target></trans-unit>
@@ -8865,6 +8886,7 @@ workflow:
             <trans-unit id="inbox.status.verb.session-started"><source>inbox.status.verb.session-started</source><target>Session queued</target></trans-unit>
             <trans-unit id="inbox.status.verb.command-queued"><source>inbox.status.verb.command-queued</source><target>Command queued</target></trans-unit>
             <trans-unit id="inbox.status.verb.entry-queued"><source>inbox.status.verb.entry-queued</source><target>Entry queued</target></trans-unit>
+            <trans-unit id="inbox.status.verb.confirm-queued"><source>inbox.status.verb.confirm-queued</source><target>Confirmation queued</target></trans-unit>
             <trans-unit id="inbox.status.verb.cancelled"><source>inbox.status.verb.cancelled</source><target>Action cancelled</target></trans-unit>
             <trans-unit id="inbox.status.ask_closed"><source>inbox.status.ask_closed</source><target>%verb%.</target></trans-unit>
             <trans-unit id="inbox.status.ask_closed_detail"><source>inbox.status.ask_closed_detail</source><target>%title% is closed.</target></trans-unit>

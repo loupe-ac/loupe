@@ -27,6 +27,7 @@ use App\Module\Inbox\Entity\InboxCardWait;
 use App\Module\Inbox\Entity\InboxItem;
 use App\Module\Inbox\Entity\InboxItemState;
 use App\Module\Inbox\Entity\InboxReviewTargetKind;
+use App\Module\Inbox\Repository\InboxRepositoryEntryChangeRepository;
 use App\Module\Inbox\Service\InboxReviewLookup;
 use App\Module\Inbox\Service\ItemActions;
 use App\Module\Inbox\Service\SessionPromptLimit;
@@ -44,7 +45,7 @@ use Ubermuda\AuditBundle\AuditSubject;
 
 /**
  * Runs one action that the owner chose on an inbox item. A resume asks the bridge, a retry releases
- * the pause, a hold makes the card unmanaged, send an agent, a session, a command and an added entry each open a work request.
+ * the pause, a hold makes the card unmanaged, send an agent, a session, a command, an added entry and a confirmation of repository entries each open a work request.
  * An answer, a complete, a verdict and a dismiss are the responses of the owner. Each runs the handler that checks it and closes the item for good.
  * The note of an action stays in Loupe: no command carries its text.
  * A response records no row, because the closed item holds the note as its close note.
@@ -57,10 +58,12 @@ final readonly class RunInboxActionHandler
 
     public const string COMMAND_LIVE = 'inbox.action.error.run_command_live';
     public const string COMMAND_CHANGED = 'inbox.action.error.run_command_changed';
+    public const string ENTRIES_CHANGED = 'inbox.action.error.confirm_entries_changed';
 
     public const string SESSION_RULE_ID = PersonWork::RULE_PREFIX.'start-session';
     public const string RUN_COMMAND_RULE_ID = PersonWork::RULE_PREFIX.'run-command';
     public const string ADD_ENTRY_RULE_ID = PersonWork::RULE_PREFIX.'add-entry';
+    public const string CONFIRM_ENTRIES_RULE_ID = PersonWork::RULE_PREFIX.'confirm-entries';
 
     public function __construct(
         private ItemActions $itemActions,
@@ -82,6 +85,7 @@ final readonly class RunInboxActionHandler
         private SubmitInboxPullRequestReviewHandler $submitPullRequestReview,
         private InboxReviewLookup $inboxReviews,
         private CurrentApiKeyActor $currentKey,
+        private InboxRepositoryEntryChangeRepository $inboxRepositoryEntryChanges,
     ) {
     }
 
@@ -111,6 +115,7 @@ final readonly class RunInboxActionHandler
                 InboxActionKind::StartSession => $this->startSession($command, $note),
                 InboxActionKind::RunCommand => $this->runCommand($command, $note),
                 InboxActionKind::AddEntry => $this->addEntry($command, $note),
+                InboxActionKind::ConfirmEntries => $this->confirmEntries($command, $note),
                 default => $this->dismiss($command, $note),
             };
         } catch (DomainErrors $e) {
@@ -138,7 +143,7 @@ final readonly class RunInboxActionHandler
     /** The kinds this handler runs. Open, review, open the pull request and approve it are links. */
     private static function runsHere(InboxActionKind $kind): bool
     {
-        return $kind->isResponse() || \in_array($kind, [InboxActionKind::ResumeRun, InboxActionKind::RetryCard, InboxActionKind::HoldCard, InboxActionKind::SendAgent, InboxActionKind::StartSession, InboxActionKind::RunCommand, InboxActionKind::AddEntry], true);
+        return $kind->isResponse() || \in_array($kind, [InboxActionKind::ResumeRun, InboxActionKind::RetryCard, InboxActionKind::HoldCard, InboxActionKind::SendAgent, InboxActionKind::StartSession, InboxActionKind::RunCommand, InboxActionKind::AddEntry, InboxActionKind::ConfirmEntries], true);
     }
 
     /** Names the field of the response form for each error of a delegated handler. The form has one text field and no field for the item. */
@@ -445,6 +450,51 @@ final readonly class RunInboxActionHandler
                 inboxItemNumber: $item->number,
                 inboxItemId: $item->id,
                 targetBridgeId: Uuid::fromString($view->bridgeId ?? throw new \LogicException('An entry that can be added has a bridge.')),
+            ));
+        } catch (WorkRequestAlreadyLive|DomainErrors) {
+            // The bridge closes the entity manager when a race trips its unique index, so delete through the connection.
+            $this->em->getConnection()->delete('inbox_actions', ['id' => $action->id?->toRfc4122()]);
+            throw new DomainErrors(['action' => self::NOT_AVAILABLE]);
+        }
+
+        $action->workRequestId = $request->id;
+        $this->em->flush();
+
+        return $action;
+    }
+
+    /**
+     * Asks the bridge of the notice to confirm the blob that the notice shows. The bridge fetches the file itself and
+     * confirms it only while origin still holds that blob, so no text of the repository leaves Loupe.
+     */
+    private function confirmEntries(RunInboxActionCommand $command, string $note): InboxAction
+    {
+        $item = $command->item;
+        $change = $this->inboxRepositoryEntryChanges->findOneForItem($item) ?? throw new DomainErrors(['action' => self::NOT_AVAILABLE]);
+        if (null === $command->entriesDigest || !hash_equals($change->shownDigest(), $command->entriesDigest)) {
+            throw new DomainErrors(['action' => self::ENTRIES_CHANGED]);
+        }
+
+        // The row commits first, because the request names it. A refused request removes it again.
+        $action = $this->newAction($command, $item, InboxActionKind::ConfirmEntries, $note);
+        $this->em->persist($action);
+        $this->em->flush();
+
+        try {
+            $request = ($this->openWorkRequest)(new OpenWorkRequestCommand(
+                project: $item->project,
+                subject: new WorkSubject(InboxItem::SUBJECT_TYPE, $item->id ?? throw new \LogicException('A stored item has an id.')),
+                cardNumber: null,
+                kind: InboxActionKind::ConfirmEntries->value,
+                capability: Bridge::CAPABILITY_CONFIRM_ENTRIES,
+                ruleId: self::CONFIRM_ENTRIES_RULE_ID,
+                context: new WorkRequestContext(),
+                prompt: $change->pendingBlob,
+                fresh: true,
+                inboxActionId: $action->id,
+                inboxItemNumber: $item->number,
+                inboxItemId: $item->id,
+                targetBridgeId: $change->bridgeId,
             ));
         } catch (WorkRequestAlreadyLive|DomainErrors) {
             // The bridge closes the entity manager when a race trips its unique index, so delete through the connection.
