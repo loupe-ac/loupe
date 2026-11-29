@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -283,7 +284,6 @@ func TestARepositoryCanKeepOrLowerThePermissionsOnly(t *testing.T) {
 		"interactive under a worker level":           {repo: talk("workspace"), machine: worker("workspace"), pass: true},
 		"interactive over a bare worker":             {repo: talk("workspace"), machine: worker(""), fallback: "full"},
 		"worker over a bare interactive":             {repo: worker("workspace"), machine: talk(""), fallback: "full"},
-		"bare worker over a bare interactive":        {repo: worker(""), machine: talk(""), fallback: "full", pass: true},
 		"read-only interactive":                      {repo: talk("read-only"), pass: true},
 		"worker over a command, under the default":   {repo: worker("workspace"), machine: command, fallback: "workspace", pass: true},
 		"worker over a command, above the default":   {repo: worker("full"), machine: command, fallback: "workspace"},
@@ -301,6 +301,95 @@ func TestARepositoryCanKeepOrLowerThePermissionsOnly(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An agent entry with no level runs what its account and the defaults give, so
+// that mode must be provably no looser than the machine side.
+func TestARepositoryEntryWithNoLevelNeverRunsALooserDefault(t *testing.T) {
+	accounts := map[string]Account{
+		"claude": {Harness: HarnessClaudeCode},
+		"other":  {Harness: HarnessClaudeCode},
+		"plan":   {Harness: HarnessClaudeCode, PermissionMode: "plan"},
+		"plan2":  {Harness: HarnessClaudeCode, PermissionMode: "plan"},
+		"auto":   {Harness: HarnessClaudeCode, PermissionMode: "auto"},
+		"bypass": {Harness: HarnessClaudeCode, PermissionMode: "bypassPermissions"},
+		"codex":  {Harness: HarnessCodex},
+		"codex2": {Harness: HarnessCodex},
+	}
+	worker := func(account string) WorkEntry { return WorkEntry{Account: account} }
+	talk := func(account string) WorkEntry { return WorkEntry{Action: ActionInteractive, Account: account} }
+	leveled := func(account string) WorkEntry { return WorkEntry{Account: account, Permissions: PermissionsReadOnly} }
+	command := WorkEntry{Action: ActionCommand}
+	for name, tc := range map[string]struct {
+		repo, machine WorkEntry
+		// account is defaults.account, and claude when empty.
+		account, fallback, want string
+	}{
+		"a worker over a bare interactive":                {repo: worker(""), machine: talk(""), want: "set permissions: read-only, or keep action: interactive"},
+		"a worker over a bare interactive, with defaults": {repo: worker(""), machine: talk(""), fallback: "read-only", want: "set permissions: read-only, or keep action: interactive"},
+		"read-only over a bare interactive":               {repo: leveled(""), machine: talk(""), fallback: "full"},
+		"a level of its own":                              {repo: leveled("bypass")},
+		"an interactive over a bare interactive":          {repo: talk(""), machine: talk("")},
+		"a command over a bare interactive":               {repo: command, machine: talk("")},
+		"the same account":                                {repo: worker("bypass"), machine: worker("bypass")},
+		"the default account by name":                     {repo: worker("claude"), machine: worker("")},
+
+		"another account under the defaults":      {repo: worker("other"), machine: worker(""), fallback: "workspace"},
+		"another harness under the defaults":      {repo: worker("codex"), machine: worker(""), fallback: "workspace"},
+		"another harness from codex":              {repo: worker("other"), machine: worker("codex"), fallback: "full"},
+		"another harness with no defaults":        {repo: worker("codex"), machine: worker(""), want: "set permissions: read-only, or drop account"},
+		"another harness with no defaults, back":  {repo: worker("claude"), machine: worker("codex"), want: "or drop account"},
+		"the same harness with no defaults":       {repo: worker("other"), machine: worker("")},
+		"codex to codex with no defaults":         {repo: worker("codex2"), machine: worker("codex")},
+		"a looser account mode":                   {repo: worker("bypass"), machine: worker(""), fallback: "workspace", want: "or drop account"},
+		"a machine account mode that goes away":   {repo: worker("other"), machine: worker("plan"), fallback: "full", want: "or drop account"},
+		"two account modes that differ":           {repo: worker("auto"), machine: worker("plan"), fallback: "full", want: "or drop account"},
+		"two equal account modes":                 {repo: worker("plan2"), machine: worker("plan")},
+		"an account mode that the defaults give":  {repo: worker("auto"), machine: worker(""), fallback: "workspace"},
+		"a new kind on the default account":       {repo: worker(""), fallback: "full"},
+		"a new kind on a looser account":          {repo: worker("bypass"), fallback: "workspace", want: "or drop account"},
+		"a new kind on an account that is full":   {repo: worker("bypass"), fallback: "full"},
+		"a new kind under a default account mode": {repo: worker("other"), account: "plan", fallback: "full", want: "or drop account"},
+		"over a command, on a looser account":     {repo: worker("bypass"), machine: command, fallback: "workspace", want: "or drop account"},
+		"over a command, under the defaults":      {repo: worker("other"), machine: command, fallback: "workspace"},
+
+		// An interactive session takes no mode from an account or the defaults.
+		"an interactive on another account":                   {repo: talk("bypass"), machine: talk("")},
+		"an interactive over a worker, the same harness":      {repo: talk("bypass"), machine: worker("")},
+		"an interactive on another harness":                   {repo: talk("codex"), machine: talk(""), want: "or drop account"},
+		"an interactive on another harness, with defaults":    {repo: talk("codex"), machine: talk(""), fallback: "workspace", want: "or drop account"},
+		"an interactive new kind on another harness":          {repo: talk("codex"), fallback: "workspace", want: "or drop account"},
+		"an account that is not declared has an error of own": {repo: worker("nope"), machine: worker("")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defaults := FileDefaults{Account: cmp.Or(tc.account, "claude"), Permissions: tc.fallback}
+			err := checkRepositoryDefault(tc.repo, tc.machine, accounts, defaults)
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestAnEntryWithNoLevelIsCheckedOnEachLoadAlike(t *testing.T) {
+	// With no defaults.permissions, a flag of plan would make both modes equal.
+	// The check reads no flag, so each bridge drops the copy.
+	machine := strings.Replace(machineFile(t, "", sharedFix), "  permissions: workspace\n", "", 1)
+	machine = strings.Replace(machine, "bypassPermissions", "plan", 1)
+	repo := texts(map[string]string{"loupe": "work:\n  fix: {prompt: y, account: strong}\n"})
+	for _, flags := range []Defaults{{}, {PermissionMode: "plan"}} {
+		s, err := ParseWith([]byte(machine), flags, repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		droppedFor(t, s, `line 2: repository work "fix"`)
+	}
+}
+
+func TestAWorkerWithNoLevelNeverReplacesABareInteractive(t *testing.T) {
+	machine := "launch:\n  command: [term, '{script}']\n" + machineFile(t, "", sharedFix+"  talk: {action: interactive, prompt: x}\n")
+	droppedFor(t, parseRepo(t, machine, map[string]string{"loupe": "work:\n  talk: {prompt: y}\n"}), "keep action: interactive")
+	noProblems(t, parseRepo(t, machine, map[string]string{"loupe": "work:\n  talk: {prompt: y, permissions: read-only}\n"}))
 }
 
 func TestAConfirmedCopyAboveALoweredMachineLevelIsDropped(t *testing.T) {

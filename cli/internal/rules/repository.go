@@ -123,9 +123,15 @@ func (s *Set) checkRepository(slug string, text RepositoryText, declaredPools ma
 		inherit(&w, machine)
 		errs = append(errs, s.checkEntryAccounts([]any{"work", kind}, label+": ", &w, declared, root)...)
 		account := func(e WorkEntry) Account { return s.accounts[cmp.Or(e.Account, s.fileDefaults.Account)] }
-		if err := checkRepositoryLevel(w, machine, account(w), account(machine), s.fileDefaults.Permissions); err != nil {
-			at := cmp.Or(lineOf(root, "work", kind, "permissions"), lineOf(root, "work", kind))
-			errs = append(errs, fmt.Errorf("%s%s: %w", at, label, err))
+		// One of the two applies: an entry with a level, or one without.
+		for _, err := range []error{
+			checkRepositoryLevel(w, machine, account(w), account(machine), s.fileDefaults.Permissions),
+			checkRepositoryDefault(w, machine, s.accounts, s.fileDefaults),
+		} {
+			if err != nil {
+				at := cmp.Or(lineOf(root, "work", kind, "permissions"), lineOf(root, "work", kind))
+				errs = append(errs, fmt.Errorf("%s%s: %w", at, label, err))
+			}
 		}
 		if w.Action == "" {
 			if err := checkPool(w.WorkerPool, declaredPools, pools, known, s.maxWorkers); err != nil {
@@ -184,6 +190,37 @@ func checkRepositoryLevel(repo, machine WorkEntry, repoAccount, machineAccount A
 	}
 
 	return nil
+}
+
+// checkRepositoryDefault checks a repository agent entry that ends with no
+// level, as checkRepositoryLevel checks one with a level. Its account and the
+// defaults then give its mode. It reads no bridge flag, so each load agrees.
+func checkRepositoryDefault(repo, machine WorkEntry, accounts map[string]Account, defaults FileDefaults) error {
+	if repo.Action == ActionCommand || repo.Permissions != "" {
+		return nil
+	}
+	if repo.Action == "" && machine.Action == ActionInteractive {
+		return fmt.Errorf("rules.yaml runs this kind as an interactive session with no level, and a worker with no level runs unattended on the defaults; set permissions: %s, or keep action: %s", PermissionsReadOnly, ActionInteractive)
+	}
+	name, machineName := cmp.Or(repo.Account, defaults.Account), cmp.Or(machine.Account, defaults.Account)
+	account, declared := accounts[name]
+	// An account that is not declared has an error of its own.
+	if name == machineName || !declared {
+		return nil
+	}
+	machineAccount := accounts[machineName]
+	interactive := repo.Action == ActionInteractive
+	mode := func(a Account) string { return modeOf(a, "", defaults.Permissions, "", interactive) }
+	if account.Harness == machineAccount.Harness && mode(account) == mode(machineAccount) {
+		return nil
+	}
+	// defaults.permissions gives both workers one level, on any harness. An
+	// interactive session never reads it.
+	if !interactive && account.PermissionMode == "" && machineAccount.PermissionMode == "" && permissionRank[defaults.Permissions] > 0 {
+		return nil
+	}
+
+	return fmt.Errorf("account %q can run this entry with a looser mode than account %q of rules.yaml; set permissions: %s, or drop account", name, machineName, PermissionsReadOnly)
 }
 
 // launchFaults names each project whose repository lists an interactive entry,

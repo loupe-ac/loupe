@@ -792,19 +792,10 @@ func (s *Set) resolve(account, model, level string, interactive bool) RunSetting
 	name := cmp.Or(account, s.fileDefaults.Account)
 	a := s.accounts[name]
 	r := RunSettings{Account: name, Harness: a.Harness, ConfigDir: a.ConfigDir, Model: cmp.Or(model, a.Model, s.defaults.Model), Permissions: level}
-	modes, flagMode := levelModes(a.Harness), s.defaults.PermissionMode
 	if a.Harness == HarnessCodex {
-		// The bridge flags name Claude Code values, which Codex would refuse.
-		r.ConfigDir, r.Profile, r.Model, flagMode = a.CodexHome, a.Profile, cmp.Or(model, a.Model), ""
+		r.ConfigDir, r.Profile, r.Model = a.CodexHome, a.Profile, cmp.Or(model, a.Model)
 	}
-	r.PermissionMode = modes[level]
-	if !interactive {
-		r.PermissionMode = cmp.Or(r.PermissionMode, a.PermissionMode, modes[s.fileDefaults.Permissions], flagMode)
-	}
-	// Codex's own default sandbox has no network, so a worker could not reach the forge.
-	if a.Harness == HarnessCodex && !interactive && r.PermissionMode == "" {
-		r.PermissionMode = codexModes[PermissionsWorkspace]
-	}
+	r.PermissionMode = modeOf(a, level, s.fileDefaults.Permissions, s.defaults.PermissionMode, interactive)
 	for _, path := range []string{s.envFile, a.EnvFile} {
 		if path != "" {
 			r.EnvFiles = append(r.EnvFiles, path)
@@ -812,6 +803,22 @@ func (s *Set) resolve(account, model, level string, interactive bool) RunSetting
 	}
 
 	return r
+}
+
+// modeOf is the permission mode of an agent run on a. fallback is
+// defaults.permissions, and flag is the --permission-mode of the bridge.
+func modeOf(a Account, level, fallback, flag string, interactive bool) string {
+	modes := levelModes(a.Harness)
+	if interactive {
+		return modes[level]
+	}
+	if a.Harness == HarnessCodex {
+		// The flag names a Claude Code value, which Codex would refuse. Codex's
+		// own default sandbox has no network, so a worker could not reach the forge.
+		return cmp.Or(modes[level], a.PermissionMode, modes[fallback], codexModes[PermissionsWorkspace])
+	}
+
+	return cmp.Or(modes[level], a.PermissionMode, modes[fallback], flag)
 }
 
 // Account gives the settings of a worker run on the named account, with the
