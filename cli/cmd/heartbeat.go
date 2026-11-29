@@ -31,9 +31,6 @@ const heartbeatLane = "heartbeat"
 // of the hook rows or the pool rows sends.
 const poolsWindow = 10 * time.Second
 
-// bridgeCapabilities names what this bridge supports to the server.
-var bridgeCapabilities = []string{"commands", "rerun-command", "session-usage", "try-now", rules.CapabilityRunCommand, "git-identities", "waits"}
-
 // heartbeatSender sends one heartbeat. *api.Client is one.
 type heartbeatSender interface {
 	Heartbeat(ctx context.Context, bridgeID string, hb api.Heartbeat) (api.HeartbeatReply, error)
@@ -387,7 +384,7 @@ func (h *heartbeater) dispatch() {
 	body.WorkerPools = h.pools
 	body.WorkClaims = h.claims
 	paused := h.paused
-	body.Paused, body.Capabilities = &paused, slices.Concat(bridgeCapabilities, body.Capabilities)
+	body.Paused, body.Capabilities = &paused, slices.Concat(rules.BridgeCapabilities, body.Capabilities)
 	h.hooksSent, h.poolsSent, h.sentAt = h.hooks, h.pools, h.now()
 	h.mu.Unlock()
 	if h.update != nil {

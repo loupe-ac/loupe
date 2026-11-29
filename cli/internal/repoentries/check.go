@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
@@ -133,6 +134,9 @@ func checkEntries(workLine int, work *yaml.Node) error {
 	if value == nil {
 		return nil
 	}
+	if !plainText(value) {
+		return fmt.Errorf("line %d: work holds a string that is not UTF-8 text with no NUL byte", workLine)
+	}
 	entries, ok := mapping(value)
 	if !ok {
 		return fmt.Errorf("line %d: work is not a mapping of kinds to entries", workLine)
@@ -146,6 +150,29 @@ func checkEntries(workLine int, work *yaml.Node) error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// plainText reports whether every string of a decoded value is UTF-8 text with
+// no NUL byte. A !!binary value can hold other bytes in a UTF-8 file, and no
+// command takes them.
+func plainText(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return utf8.ValidString(v) && !strings.ContainsRune(v, 0)
+	case []any:
+		return !slices.ContainsFunc(v, func(item any) bool { return !plainText(item) })
+	}
+	entries, ok := mapping(value)
+	if !ok {
+		return true
+	}
+	for key, item := range entries {
+		if !plainText(key) || !plainText(item) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // mapping reads a decoded YAML mapping. yaml gives map[any]any when a key is

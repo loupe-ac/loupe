@@ -14,6 +14,9 @@ import (
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 )
 
+// maxTimeoutText is the longest timeout text the server takes.
+const maxTimeoutText = 20
+
 // worktreeTimeout bounds the git calls of one heartbeat, all projects together.
 const worktreeTimeout = 5 * time.Second
 
@@ -40,6 +43,11 @@ func commandEntryReports(set *rules.Set) []api.CommandEntryReport {
 		timeout := c.Entry.Timeout
 		if timeout == "" {
 			timeout = strings.TrimSuffix(rules.DefaultCommandTimeout.String(), "0s")
+		}
+		// A rule file can write a duration at a length that makes the server
+		// refuse the whole heartbeat.
+		if d, err := time.ParseDuration(timeout); err == nil && len(timeout) > maxTimeoutText {
+			timeout = d.String()
 		}
 		var except []string
 		for _, slug := range c.Except {

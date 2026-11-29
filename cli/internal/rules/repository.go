@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/loupe-ac/loupe/cli/internal/config"
 	"github.com/loupe-ac/loupe/cli/internal/event"
@@ -65,10 +66,34 @@ func withDropped(err error, problems map[string]string) error {
 	return errors.Join(errs...)
 }
 
-// confirmedEntries reads the confirmed copy of each project that the rule file
+// ParseStored is ParseWith with the confirmed repository entries of the setup,
+// which every check of a rule file on disk needs.
+func ParseStored(data []byte, defaults Defaults) (*Set, error) {
+	repo, err := ConfirmedEntries(data)
+	if err != nil {
+		return nil, err
+	}
+
+	return ParseWith(data, defaults, repo)
+}
+
+// NewlyDropped maps each project whose repository entries after drops, and
+// before keeps, to the reason. A nil before keeps each of them.
+func NewlyDropped(before, after *Set) map[string]string {
+	out := after.RepositoryProblems()
+	if before != nil {
+		for slug := range before.repoProblems {
+			delete(out, slug)
+		}
+	}
+
+	return out
+}
+
+// ConfirmedEntries reads the confirmed copy of each project that the rule file
 // maps. It reads one file for each project, so a store it cannot read is the
 // problem of each project and never fails the load.
-func confirmedEntries(data []byte) (map[string]RepositoryText, error) {
+func ConfirmedEntries(data []byte) (map[string]RepositoryText, error) {
 	f, _, err := decodeFile(data)
 	if err != nil {
 		// ParseWith reports the fault of the rule file.
@@ -116,9 +141,14 @@ func (s *Set) checkRepository(slug string, text RepositoryText, declaredPools ma
 		if err := checkWork(kind, &w); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", label, err))
 		}
-		machine, ok := s.projectWork[slug][kind]
-		if !ok {
-			machine = s.work[kind]
+		machine, listed := s.projectWork[slug][kind]
+		if !listed {
+			machine, listed = s.work[kind]
+		}
+		// With appPrompts, a kind that the rule file does not list runs a worker.
+		machineWorker := machine.Action == "" && (listed || s.appPrompts)
+		if w.Action == ActionCommand && utf8.RuneCountInString(w.Timeout) > maxReportTimeout {
+			errs = append(errs, fmt.Errorf("%s: timeout is longer than %d characters", label, maxReportTimeout))
 		}
 		inherit(&w, machine)
 		errs = append(errs, s.checkEntryAccounts([]any{"work", kind}, label+": ", &w, declared, root)...)
@@ -127,6 +157,7 @@ func (s *Set) checkRepository(slug string, text RepositoryText, declaredPools ma
 		for _, err := range []error{
 			checkRepositoryLevel(w, machine, account(w), account(machine), s.fileDefaults.Permissions),
 			checkRepositoryDefault(w, machine, s.accounts, s.fileDefaults),
+			checkRepositoryBare(w, machineWorker, machine.Permissions, account(machine), s.fileDefaults.Permissions),
 		} {
 			if err != nil {
 				at := cmp.Or(lineOf(root, "work", kind, "permissions"), lineOf(root, "work", kind))
@@ -221,6 +252,20 @@ func checkRepositoryDefault(repo, machine WorkEntry, accounts map[string]Account
 	}
 
 	return fmt.Errorf("account %q can run this entry with a looser mode than account %q of rules.yaml; set permissions: %s, or drop account", name, machineName, PermissionsReadOnly)
+}
+
+// checkRepositoryBare refuses an interactive entry with no level that replaces
+// a limited worker. Such a session takes its mode from the folder settings.
+// repo has its inherited settings, so a level of the machine entry is in it.
+func checkRepositoryBare(repo WorkEntry, machineWorker bool, machineLevel string, machineAccount Account, fallback string) error {
+	if repo.Action != ActionInteractive || repo.Permissions != "" || !machineWorker {
+		return nil
+	}
+	if machineLevel == "" && modeOf(machineAccount, "", fallback, "", false) == "" {
+		return nil
+	}
+
+	return fmt.Errorf("rules.yaml limits the worker of this kind, and an interactive session with no level takes its mode from the folder settings; set permissions: %s", PermissionsReadOnly)
 }
 
 // launchFaults names each project whose repository lists an interactive entry,

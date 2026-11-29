@@ -277,3 +277,15 @@ func TestWithoutCredentialsKeepsAnScpRemoteAndDropsTheOverlongOne(t *testing.T) 
 		}
 	}
 }
+
+func TestHeartbeatShortensATimeoutTextThatTheServerRefuses(t *testing.T) {
+	text := "projects:\n  loupe:\n    dir: " + t.TempDir() + "\nwork:\n  build:\n    action: command\n    run: [make]\n    timeout: '1m0.000000000000000000s'\n"
+	set, err := rules.Parse([]byte(text), rules.Defaults{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := commandEntryReports(resolved(t, set, map[string]string{"loupe": loupeID})); len(got) != 1 || got[0].Timeout != "1m0s" {
+		t.Fatalf("reports = %+v", got)
+	}
+}

@@ -441,12 +441,7 @@ func Load(path string, defaults Defaults) (*Set, error) {
 		return nil, fmt.Errorf("read rule file: %w", err)
 	}
 
-	repo, err := confirmedEntries(data)
-	if err != nil {
-		return nil, err
-	}
-
-	return ParseWith(data, defaults, repo)
+	return ParseStored(data, defaults)
 }
 
 func withExample(err error) error {
@@ -600,6 +595,9 @@ func parseLayers(data []byte, defaults Defaults, repo map[string]RepositoryText)
 	}
 	if len(errs) > 0 {
 		return nil, nil, errors.Join(errs...)
+	}
+	if faults := s.reportFaults(); len(faults) > 0 {
+		return nil, faults, nil
 	}
 
 	return s, nil, nil

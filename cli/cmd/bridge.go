@@ -761,7 +761,7 @@ func logStaged(log *slog.Logger, from string) stagedHook {
 func announce(ctx context.Context, client heartbeatSender, bridgeID string, set *rules.Set, identities *identityReporter, log *slog.Logger) {
 	body := heartbeatBody(set)
 	body.GitIdentities = identities.start(ctx, set)
-	body.Capabilities = slices.Concat(bridgeCapabilities, body.Capabilities)
+	body.Capabilities = slices.Concat(rules.BridgeCapabilities, body.Capabilities)
 	if _, err := client.Heartbeat(ctx, bridgeID, body); err != nil {
 		log.Warn("start_heartbeat_failed", "error", err.Error())
 	}
