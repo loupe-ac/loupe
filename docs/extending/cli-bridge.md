@@ -2507,7 +2507,8 @@ The default branch is the first of these that exists:
 3. The branch of the confirmed copy.
 
 Both commands show how old the state can be. `loupe bridge check` ends the line
-of a project with `(last good fetch at <time>)`. Its `--json` output holds the
+of a project with `(last good fetch at <time>)`, also when the project has no
+file. Its `--json` output holds the
 time as `repository.lastFetchAt`. `loupe bridge status` prints a
 `Last fetch:` line for each project that has a record, in every state. With no
 record, no time shows.

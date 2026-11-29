@@ -331,7 +331,7 @@ func TestInitListsAFailedFetchWhenTheProjectHasARepositoryFile(t *testing.T) {
 	}
 }
 
-func TestInitListsNothingForAFailedFetchWithNoSignOfAFile(t *testing.T) {
+func TestInitListsAFailedFetchWithNoSignOfAFile(t *testing.T) {
 	for name, breakOrigin := range map[string]func(t *testing.T, w entriesWorld){
 		"an unreachable origin": func(t *testing.T, w entriesWorld) {
 			runGit(t, w.dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
@@ -349,10 +349,8 @@ func TestInitListsNothingForAFailedFetchWithNoSignOfAFile(t *testing.T) {
 
 			out := w.run(t, "")
 
-			wantOutput(t, out, "Entries: skipped, could not fetch")
-			if strings.Contains(out, "entries confirm") {
-				t.Errorf("a project with no file has an action:\n%s", out)
-			}
+			wantOutput(t, out, "Entries: failed, could not fetch")
+			wantOutput(t, whatRemains(t, out), entriesAction("to confirm the entries, because init could not fetch "+repoentries.FilePath+". The Entries step above says why."))
 		})
 	}
 }

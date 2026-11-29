@@ -257,6 +257,8 @@ func repositoryLine(slug, rulesPath string, s repositoryState) string {
 		line = fmt.Sprintf("%s: the bridge runs no entry of %s, because the confirmed copy fails its check: %s", slug, s.Path, s.Reason)
 	case repositoryUnreadable:
 		line = fmt.Sprintf("%s: cannot read %s: %s", slug, s.Path, s.Reason)
+	case repositoryNone:
+		line = fmt.Sprintf("%s: %s holds no %s", slug, s.Branch, s.Path)
 	default:
 		line = fmt.Sprintf("%s: %s on %s is %s", slug, s.Path, s.Branch, s.State)
 	}

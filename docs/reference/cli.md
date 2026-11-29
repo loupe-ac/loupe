@@ -201,7 +201,7 @@ Unlike `confirm`, the step never changes `origin/HEAD`. The [state check](../ext
 The step never stops `loupe init`. It does not change the exit status, and it does not stop discovery. These lines can go into the list of what remains:
 
 - With no terminal, or without a yes, a line that gives the command that confirms the change.
-- After a failure, a line that gives the command that confirms the entries. A failed fetch gives this line only when the project has a confirmed copy, or the last fetched ref holds the file. Without either, the step only prints `skipped`.
+- After a failure, a line that gives the command that confirms the entries. A failed fetch is such a failure, also when the project shows no sign of a `.loupe/bridge.yaml`.
 - A confirmed copy that the running bridge drops, also on a later run. The running bridge checks the copy itself, so its answer can differ from the check of `loupe init`. The line gives the reason that the bridge reports.
 
 When the rule file cannot be read, the step adds no line. When the confirmed copy fails its check, the [bridge check](#the-bridge-check-in-the-last-lines) names the command. The step then adds no second line after a failure. It also adds no line for a dropped copy then, or after a failed start or reload of the bridge.
@@ -662,7 +662,8 @@ them is `pending`, `invalid` or `unreadable`, the first line says only that the
 file loads. The command reads the last fetched refs and fetches nothing. A line
 ends with `(last good fetch at <time>)` when a
 [record of a fetch](../extending/cli-bridge.md#how-the-bridge-notices-a-change)
-exists for the folder and the origin.
+exists for the folder and the origin. A project with such a record and no file
+gets a line too.
 
 The command exits with status 1 when the file does not load, and 0 otherwise.
 `loupe bridge status` shows the same warnings for a running bridge.

@@ -1,11 +1,8 @@
 package cmd
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 
 	"github.com/loupe-ac/loupe/cli/internal/config"
@@ -84,31 +81,12 @@ func initEntries(cmd *cobra.Command, path, slug string) initEntriesLeft {
 	case entriesDeclined:
 		return waits("you did not say yes, so nothing is confirmed", "you did not say yes")
 	case entriesFetchFailed:
-		if !signOfRepositoryFile(cmd.Context(), configDir, slug, dirs[slug]) {
-			step(out, entriesStep, "skipped", escapedLine(err.Error()))
-
-			return initEntriesLeft{}
-		}
-
 		return failed(err, "init could not fetch "+repoentries.FilePath)
 	default:
 		return failed(err, "init confirmed nothing")
 	}
 
 	return initEntriesLeft{changed: result.wrote()}
-}
-
-// signOfRepositoryFile reports whether the project has a confirmed copy, or a
-// repository file on its last fetched ref. It makes no network call.
-func signOfRepositoryFile(ctx context.Context, configDir, slug, dir string) bool {
-	record, err := repoentries.Read(configDir, slug)
-	if !errors.Is(err, fs.ErrNotExist) {
-		return true
-	}
-	ctx, cancel := context.WithTimeout(ctx, checkStateTimeout)
-	defer cancel()
-
-	return compareWithRef(ctx, configDir, slug, dir, record, false).PendingBlob != ""
 }
 
 // droppedCopyAction is the line the owner owes when the running bridge drops

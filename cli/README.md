@@ -427,8 +427,8 @@ loupe init --repoint             # point a rule file entry that maps another fol
 
    When step 8 leaves something for you, the list also holds one line for it.
    With no terminal, or without a yes, or after a failure, the line gives the
-   command that confirms the entries. A failed fetch gives the line only when
-   the project has a confirmed copy, or the last fetched ref holds the file.
+   command that confirms the entries. A failed fetch is such a failure, also
+   when the project shows no sign of a `.loupe/bridge.yaml`.
    When the rule file cannot be read, there is no such line. The list also
    holds a confirmed copy that the running bridge drops, also on a later run,
    with the reason that the bridge reports. When the confirmed copy fails its check, the bridge check line names
@@ -2184,7 +2184,8 @@ loupe bridge check --rules ~/loupe-rules.yaml
 The command also prints one line for each project that has a
 `.loupe/bridge.yaml` or a confirmed copy of it, with its state. It fetches
 nothing. The line ends with `(last good fetch at <time>)` when a record of a
-fetch exists. `loupe bridge status` prints a line for each project whose state
+fetch exists. A project with such a record and no file gets a line too.
+`loupe bridge status` prints a line for each project whose state
 is `pending`, `invalid` or `unreadable`. It also prints a `Last fetch:` line for
 each project that has a record. All of this needs a CLI released after v2.10.2.
 [How the bridge notices a change](../docs/extending/cli-bridge.md#how-the-bridge-notices-a-change)

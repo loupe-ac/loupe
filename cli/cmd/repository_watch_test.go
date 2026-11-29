@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/loupe-ac/loupe/cli/internal/config"
+	"github.com/loupe-ac/loupe/cli/internal/repoentries"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
@@ -929,6 +930,28 @@ func TestBridgeCheckShowsTheLastGoodFetch(t *testing.T) {
 		Repository map[string]any `json:"repository"`
 	}
 	if err != nil || json.Unmarshal([]byte(out), &report) != nil || report.Repository["lastFetchAt"] != "2026-11-01T10:00:00Z" {
+		t.Fatalf("out = %q, err = %v", out, err)
+	}
+}
+
+func TestBridgeCheckShowsTheLastGoodFetchOfAProjectWithNoFile(t *testing.T) {
+	shortConfigHome(t)
+	none := newEntriesRepo(t, "")
+	unfetched := newEntriesRepo(t, "")
+	path := entriesRules(t, "loupe", none.dir, "other", unfetched.dir)
+	dir, err := config.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	if err := writeLastFetch(dir, "loupe", fetchRecord{Dir: none.dir, OriginURL: none.origin, Branch: "main", FetchedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runBridgeCheck(t, "--rules", path)
+
+	if err != nil || !strings.Contains(out, "Repository entries:\n  loupe: main holds no "+repoentries.FilePath+" (last good fetch at 2026-11-01T10:00:00Z)\n") ||
+		strings.Contains(out, "other:") || !strings.Contains(out, "every project can run every kind it lists") {
 		t.Fatalf("out = %q, err = %v", out, err)
 	}
 }
