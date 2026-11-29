@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/c465e5d0-b453-4684-9172-aef78dfc5c56/secure-ai-generated-code-security-illustration.jpg"
   width: 1672
   height: 941
+wordCount: 2677
+readingMinutes: 12
 tags:
   - "AI code security"
   - "secure AI code"

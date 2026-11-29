@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/c54032db-2b4f-42aa-9756-9d91251f5057/ai-code-review-security-workflow.jpg"
   width: 1672
   height: 941
+wordCount: 2519
+readingMinutes: 11
 tags:
   - "AI code review"
   - "code review automation"

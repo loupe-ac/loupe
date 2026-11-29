@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/4fd3b9b6-f423-4261-96a7-24bbab9fc513/git-merge-conflict-title-illustration.jpg"
   width: 1672
   height: 941
+wordCount: 2739
+readingMinutes: 12
 tags:
   - "git merge conflict"
   - "merge conflicts"

@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/cc474a3f-32f8-4b3e-b651-4134cf23895e/ai-code-review-tools-hand-drawn-illustration.jpg"
   width: 1672
   height: 941
+wordCount: 3107
+readingMinutes: 14
 tags:
   - "AI code review"
   - "pull request review"

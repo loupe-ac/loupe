@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/2b675561-de52-42e4-a6cd-d4534687b469/design-system-workflow-process-diagram.jpg"
   width: 1672
   height: 941
+wordCount: 4140
+readingMinutes: 18
 tags:
   - "design system workflow"
   - "design tokens"

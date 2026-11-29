@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/f9868447-ec76-44b8-9380-d3f40d3db47a/software-design-review-process-design-process.jpg"
   width: 1672
   height: 941
+wordCount: 3098
+readingMinutes: 14
 tags:
   - "software design review"
   - "design review checklist"

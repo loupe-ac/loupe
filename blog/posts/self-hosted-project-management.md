@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/8cc01eed-1056-4efe-bf74-8713a59d91df/self-hosted-project-management-illustration.jpg"
   width: 1672
   height: 941
+wordCount: 1878
+readingMinutes: 8
 tags:
   - "self hosted project management"
   - "docker compose"

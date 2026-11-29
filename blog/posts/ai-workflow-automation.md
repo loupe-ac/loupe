@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/d9548974-0645-4821-aa30-4763296dc7e2/ai-workflow-automation-automation-guide.jpg"
   width: 1672
   height: 941
+wordCount: 2253
+readingMinutes: 10
 tags:
   - "AI workflow automation"
   - "agent orchestration"

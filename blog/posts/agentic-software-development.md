@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/cb4f8cd9-f543-4d0c-ba83-007c9b10cf0d/agentic-software-development-sketched-title.jpg"
   width: 1672
   height: 940
+wordCount: 2622
+readingMinutes: 12
 tags:
   - "agentic development"
   - "AI coding agents"

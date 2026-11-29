@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/0be9a315-0330-44df-9f56-6f16f2786ff1/pull-request-workflow-collaborative-guide.jpg"
   width: 1672
   height: 941
+wordCount: 2420
+readingMinutes: 11
 tags:
   - "pull request workflow"
   - "code review"

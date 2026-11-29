@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/924812e5-1864-401f-ae3c-efd7f8b87af8/agentic-workflows-collaboration.jpg"
   width: 1672
   height: 941
+wordCount: 3117
+readingMinutes: 14
 tags:
   - "agentic workflows"
   - "AI agents"

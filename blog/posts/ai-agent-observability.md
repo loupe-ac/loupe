@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/41fb1c21-018e-44ff-a230-dddcef858c26/ai-agent-observability-metrics-traces.jpg"
   width: 1672
   height: 941
+wordCount: 2957
+readingMinutes: 13
 tags:
   - "AI agent observability"
   - "agent tracing"

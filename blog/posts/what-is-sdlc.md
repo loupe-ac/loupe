@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/c0ad39d8-f186-4674-bcd3-bc8f7ebe47c5/what-is-sdlc-software-development.jpg"
   width: 1672
   height: 941
+wordCount: 2363
+readingMinutes: 11
 tags:
   - "what is sdlc"
   - "SDLC stages"

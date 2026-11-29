@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/6283db39-d5dd-4e98-98c3-a7ebf1281a97/human-in-the-loop-ai-agents-human-robot.jpg"
   width: 1672
   height: 941
+wordCount: 2177
+readingMinutes: 9
 tags:
   - "human in the loop ai agents"
   - "AI agents"

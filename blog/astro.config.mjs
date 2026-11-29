@@ -15,6 +15,8 @@ export default defineConfig({
     format: 'file',
   },
   markdown: {
-    processor: satteri({ hastPlugins: [collapsedHeadingIds] }),
+    // The old blog kept straight quotes and plain dashes, so smart punctuation
+    // stays off.
+    processor: satteri({ features: { smartPunctuation: false }, hastPlugins: [collapsedHeadingIds] }),
   },
 });

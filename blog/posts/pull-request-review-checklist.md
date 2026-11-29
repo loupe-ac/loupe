@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/799a5bfa-3c42-470a-b6fc-0b5cee5e63a6/pull-request-review-checklist-checklist-sketch.jpg"
   width: 1672
   height: 941
+wordCount: 2755
+readingMinutes: 12
 tags:
   - "pull request review"
   - "PR review checklist"

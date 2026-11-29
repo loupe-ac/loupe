@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/6ffc0c1a-a110-407c-95d8-6fde9bb69376/agpl-license-explained-licensing-guide.jpg"
   width: 1672
   height: 941
+wordCount: 2230
+readingMinutes: 10
 tags:
   - "AGPL license"
   - "open source license"

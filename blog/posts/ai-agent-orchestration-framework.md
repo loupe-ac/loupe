@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/126c61b0-7392-44a7-9ef4-b0ac75979486/ai-agent-orchestration-framework-robot-network.jpg"
   width: 1672
   height: 941
+wordCount: 2581
+readingMinutes: 11
 tags:
   - "agent orchestration framework"
   - "AI agents"

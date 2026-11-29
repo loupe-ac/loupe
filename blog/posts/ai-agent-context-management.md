@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/315d5dd8-7fde-49f6-93fd-b43ae111351a/ai-agent-context-management-presentation-slide.jpg"
   width: 1672
   height: 940
+wordCount: 2641
+readingMinutes: 12
 tags:
   - "ai agent context management"
   - "context window"

@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/01362395-b0e0-457c-8bcc-44394f357cf2/ai-coding-workflow-team-collaboration.jpg"
   width: 1672
   height: 941
+wordCount: 3103
+readingMinutes: 14
 tags:
   - "ai coding workflow"
   - "AI coding agents"

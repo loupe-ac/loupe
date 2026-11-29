@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/6c6eceb6-3873-497b-b05f-10687cd5353b/ai-engineering-workflow-software-development.jpg"
   width: 1672
   height: 941
+wordCount: 3078
+readingMinutes: 13
 tags:
   - "AI engineering workflow"
   - "agentic SDLC"

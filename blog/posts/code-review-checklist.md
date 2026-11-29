@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/91401d01-a79f-4b5f-a885-bb7a0fcc8f98/code-review-checklist-collaboration.jpg"
   width: 1672
   height: 941
+wordCount: 1975
+readingMinutes: 9
 tags:
   - "code review checklist"
   - "code review tips"

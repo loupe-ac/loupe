@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/2b3c6588-5d54-4d75-bfde-e38de7fb6c60/technical-design-workflow-design-process.jpg"
   width: 1672
   height: 941
+wordCount: 2848
+readingMinutes: 13
 tags:
   - "technical design workflow"
   - "design review process"

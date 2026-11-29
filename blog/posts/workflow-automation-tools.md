@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/596bf21f-3b2d-4471-b4fc-33018fc4b618/workflow-automation-tools-automation-diagram.jpg"
   width: 1672
   height: 941
+wordCount: 2752
+readingMinutes: 12
 tags:
   - "workflow automation tools"
   - "workflow automation"

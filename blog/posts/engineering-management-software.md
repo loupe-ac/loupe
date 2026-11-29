@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/f1a73a78-3120-4ccf-a38f-54b4de465bf7/engineering-management-software-management-tools.jpg"
   width: 1672
   height: 941
+wordCount: 2720
+readingMinutes: 12
 tags:
   - "engineering management software"
   - "engineering tools"

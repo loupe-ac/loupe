@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/5ff34c6c-5c24-4039-a9b2-18ce74f94a07/github-copilot-alternatives-sketch.jpg"
   width: 1672
   height: 941
+wordCount: 2748
+readingMinutes: 12
 tags:
   - "github copilot alternatives"
   - "ai coding tools"

@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/ee1ddb90-6f89-4e3c-8114-20caac498479/ai-code-generation-tools-workflow-illustration.jpg"
   width: 1672
   height: 941
+wordCount: 3423
+readingMinutes: 15
 tags:
   - "AI code generation"
   - "coding agents"

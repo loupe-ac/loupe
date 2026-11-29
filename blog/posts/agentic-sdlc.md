@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/8f81b793-2b32-4c38-a644-3c1af4f53aed/agentic-sdlc-presentation-title.jpg"
   width: 1672
   height: 941
+wordCount: 2402
+readingMinutes: 10
 tags:
   - "agentic sdlc"
   - "ai agents"

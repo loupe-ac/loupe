@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/7e20b380-c0f2-4647-a3ae-e3d5089b5e35/design-to-code-tools-software-development.jpg"
   width: 1672
   height: 941
+wordCount: 2719
+readingMinutes: 12
 tags:
   - "design to code tools"
   - "Figma to code"

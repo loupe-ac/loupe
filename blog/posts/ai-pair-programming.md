@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/1f1467b6-995c-407d-b608-fca1c12fbee9/ai-pair-programming-collaborative-coding.jpg"
   width: 1672
   height: 941
+wordCount: 2135
+readingMinutes: 9
 tags:
   - "AI pair programming"
   - "AI coding assistant"

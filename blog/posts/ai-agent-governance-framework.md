@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/03df8fd3-40ce-4cd7-8c05-3de2c52f8045/ai-agent-governance-framework-ai-governance.jpg"
   width: 1672
   height: 941
+wordCount: 2406
+readingMinutes: 11
 tags:
   - "AI agent governance"
   - "agent governance framework"

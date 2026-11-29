@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/561a3565-97e6-468c-9994-ebc2eaaf31f1/spec-driven-development-ai-agents.jpg"
   width: 1672
   height: 941
+wordCount: 3258
+readingMinutes: 14
 tags:
   - "spec driven development"
   - "AI coding agents"

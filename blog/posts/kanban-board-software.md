@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/d3f1ceaa-ecd2-4af0-9382-2a6026c202ed/kanban-board-software-engineering-team.jpg"
   width: 1672
   height: 941
+wordCount: 3377
+readingMinutes: 15
 tags:
   - "kanban board software"
   - "kanban tools"

@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/2913ee92-20d9-48c2-a3cc-60a73524bdaf/ai-agents-examples-ai-workflows.jpg"
   width: 1672
   height: 941
+wordCount: 3063
+readingMinutes: 13
 tags:
   - "AI agents examples"
   - "AI code review"

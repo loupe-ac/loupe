@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/3726d387-94aa-443c-b83c-0e2c7b51ebb8/technical-design-review-checklist-design-checklist.jpg"
   width: 1672
   height: 941
+wordCount: 2896
+readingMinutes: 13
 tags:
   - "technical design review"
   - "design review checklist"

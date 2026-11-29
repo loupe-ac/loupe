@@ -17,6 +17,10 @@ export const collections = {
         width: z.number().int(),
         height: z.number().int(),
       }),
+      // The imported posts keep the counts the old blog published. A new post
+      // leaves them out, and the pages count its words.
+      wordCount: z.number().int().positive().optional(),
+      readingMinutes: z.number().int().positive().optional(),
       tags: z.array(z.string()).default([]),
     }),
   }),

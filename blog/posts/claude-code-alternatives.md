@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/157a1aef-4396-44ac-a5c7-780d7d62c7c9/claude-code-alternatives-software-tools.jpg"
   width: 1672
   height: 941
+wordCount: 3264
+readingMinutes: 14
 tags:
   - "Claude Code alternatives"
   - "AI coding agents"

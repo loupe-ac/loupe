@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/cacb8ebb-0b98-4807-9f0a-7bc235464844/multi-agent-systems-chaotic-robots.jpg"
   width: 1672
   height: 941
+wordCount: 2876
+readingMinutes: 13
 tags:
   - "multi agent systems"
   - "agent architectures"

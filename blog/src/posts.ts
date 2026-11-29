@@ -44,6 +44,7 @@ export function displayDate(value: string): string {
 
 /** The words of the Markdown source, without its images, link targets and tags. */
 export function wordCount(post: Post): number {
+  if (post.data.wordCount !== undefined) return post.data.wordCount;
   const text = (post.body ?? '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -52,8 +53,8 @@ export function wordCount(post: Post): number {
   return text.split(/\s+/).filter((word) => /\w/.test(word)).length;
 }
 
-export function readingMinutes(words: number): number {
-  return Math.max(1, Math.round(words / 230));
+export function readingMinutes(post: Post): number {
+  return post.data.readingMinutes ?? Math.max(1, Math.round(wordCount(post) / 230));
 }
 
 export function escapeXml(value: string): string {

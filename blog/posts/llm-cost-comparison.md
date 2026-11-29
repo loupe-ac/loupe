@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/db3700b9-22f2-4649-b250-3c4263ec972b/llm-cost-comparison-coding-agents.jpg"
   width: 1672
   height: 941
+wordCount: 1647
+readingMinutes: 7
 tags:
   - "llm cost comparison"
   - "llm pricing"

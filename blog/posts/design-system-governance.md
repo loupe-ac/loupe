@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/47a72413-87e6-49f1-baf6-12bef86537f9/design-system-governance-leadership-diagram.jpg"
   width: 1672
   height: 941
+wordCount: 3093
+readingMinutes: 14
 tags:
   - "design system governance"
   - "design system models"

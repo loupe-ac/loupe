@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/e0dcb320-c981-41c7-802a-019548d7917c/engineering-design-review-checklist-ai-agents.jpg"
   width: 1672
   height: 941
+wordCount: 2826
+readingMinutes: 12
 tags:
   - "engineering design review checklist"
   - "design review"

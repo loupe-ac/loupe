@@ -1,5 +1,5 @@
 ---
-import { displayDate, isoDate, postUrl, readingMinutes, wordCount, type Post } from '../posts';
+import { displayDate, isoDate, postUrl, readingMinutes, type Post } from '../posts';
 
 interface Props {
   post: Post;
@@ -7,7 +7,7 @@ interface Props {
 }
 
 const { post, eager = false } = Astro.props;
-const minutes = readingMinutes(wordCount(post));
+const minutes = readingMinutes(post);
 ---
 
 <article class="blog-card">

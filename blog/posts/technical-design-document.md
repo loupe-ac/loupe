@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/6b0f40f5-feb5-476b-9540-2ffa7d5cf7dd/technical-design-document-guide-template.jpg"
   width: 1672
   height: 941
+wordCount: 1965
+readingMinutes: 9
 tags:
   - "technical design document"
   - "software design document"

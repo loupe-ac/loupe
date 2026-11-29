@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/863faeeb-14e1-46c0-8600-30f2475a35c5/ai-pull-request-review-collaboration.jpg"
   width: 1672
   height: 941
+wordCount: 2320
+readingMinutes: 10
 tags:
   - "AI pull request review"
   - "AI code review"

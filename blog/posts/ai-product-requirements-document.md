@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/ffe66824-5538-4096-bfe3-38d7db9695c6/ai-product-requirements-document-guide-infographic.jpg"
   width: 1672
   height: 941
+wordCount: 2481
+readingMinutes: 11
 tags:
   - "AI product requirements document"
   - "PRD template"

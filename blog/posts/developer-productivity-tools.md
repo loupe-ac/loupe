@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/b2abf83b-66c9-4c3e-8dd2-7579d2c4e9c8/developer-productivity-tools-desk-illustration.jpg"
   width: 1672
   height: 941
+wordCount: 2936
+readingMinutes: 13
 tags:
   - "developer productivity tools"
   - "coding agents"

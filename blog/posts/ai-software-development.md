@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/ee215794-fab1-4a51-96a3-bc6664f02eb1/ai-software-development-tech-icons.jpg"
   width: 1672
   height: 941
+wordCount: 1947
+readingMinutes: 9
 tags:
   - "ai software development"
   - "AI coding tools"

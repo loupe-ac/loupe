@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/4b9eb1e1-af58-4565-8311-d7cfd76fc5dd/ai-coding-agents-coding-robot.jpg"
   width: 1672
   height: 941
+wordCount: 3088
+readingMinutes: 14
 tags:
   - "AI coding agents"
   - "coding agents"

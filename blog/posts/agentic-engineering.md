@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/5c358c88-101d-4bcc-9658-20b9a4111fd0/agentic-engineering-title-slide.jpg"
   width: 1672
   height: 941
+wordCount: 1885
+readingMinutes: 8
 tags:
   - "agentic engineering"
   - "AI coding agents"

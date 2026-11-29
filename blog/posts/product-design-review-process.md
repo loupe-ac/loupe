@@ -7,6 +7,8 @@ image:
   src: "https://media.loupe.ac/blog/bc56b3a3-855f-49f9-987b-c6fcb4020378/product-design-review-process-design-process.jpg"
   width: 1672
   height: 941
+wordCount: 2410
+readingMinutes: 10
 tags:
   - "product design review process"
   - "design review checklist"
