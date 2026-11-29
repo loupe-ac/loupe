@@ -176,7 +176,7 @@ func newInitCmd() *cobra.Command {
 			"When a work kind that the rule file lists runs the app prompt for the project, a line that starts with \"Note:\" names it. " +
 			"That app prompt runs no before command. The line also names the setup scripts that the repository holds. " +
 			"A script counts when its name holds setup and it is in bin, bin/worktrees or scripts. " +
-			"It also lists a confirmed copy that the running bridge drops. " +
+			"What remains also lists a confirmed copy that the running bridge drops. " +
 			"These lines do not stop discovery, and they do not change the exit status.\n\n" +
 			"Steps 1, 2, 3, 4 and 6 stop the command when they fail. The other steps report a failure and go on. " +
 			"A bridge that fails to start, or a used account that fails for this project, makes the command exit with an error after the last step.",
