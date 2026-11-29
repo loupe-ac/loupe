@@ -400,6 +400,21 @@ final class InboxActionRunToolTest extends KernelTestCase
         self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM inbox_actions'));
     }
 
+    public function test_a_confirmation_of_the_repository_entries_is_refused_and_queues_nothing(): void
+    {
+        $item = $this->commandTodo();
+        $this->readyTool();
+
+        try {
+            ($this->tool)((string) $item->id, 'confirm-entries');
+            self::fail('Expected a refusal, because the owner must read the diff.');
+        } catch (ToolCallException $e) {
+            self::assertSame('action: "confirm-entries" stays on the inbox page, because the owner reads the diff there before the confirmation.', $e->getMessage());
+        }
+
+        self::assertSame(0, $this->workRequestCount());
+    }
+
     public function test_a_run_command_with_a_bad_value_is_refused_and_queues_nothing(): void
     {
         $item = $this->commandTodo();

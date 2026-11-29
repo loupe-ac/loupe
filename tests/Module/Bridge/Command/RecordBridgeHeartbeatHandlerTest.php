@@ -15,6 +15,7 @@ use App\Module\Bridge\Entity\WorkRequest;
 use App\Module\Bridge\Event\BridgeAccountReadingsStored;
 use App\Module\Bridge\Event\BridgeAvailabilityChanged;
 use App\Module\Bridge\Event\BridgeReported;
+use App\Module\Bridge\Event\BridgeRepositoryEntriesChanged;
 use App\Module\Bridge\Repository\BridgeClaimRefusalRepository;
 use App\Module\Bridge\Repository\BridgeRepository;
 use App\Module\Bridge\Service\CliCompatibility;
@@ -733,6 +734,94 @@ final class RecordBridgeHeartbeatHandlerTest extends KernelTestCase
         $bridge = $this->reload($owner, $bridgeId);
         self::assertSame([], $bridge->repositories);
         self::assertSame('2026-09-14 16:02:00', $bridge->repositoriesReportedAt?->format('Y-m-d H:i:s'));
+    }
+
+    public function test_repository_entry_rows_are_replaced_kept_and_cleared_and_a_foreign_row_is_dropped(): void
+    {
+        self::bootKernel();
+        $owner = $this->user($this->em(), 'heartbeat-repository-entries@example.com');
+        $project = (string) $this->project($this->em(), $owner, 'Own Entries')->id;
+        $other = $this->user($this->em(), 'heartbeat-repository-entries-other@example.com');
+        $foreign = (string) $this->project($this->em(), $other, 'Foreign Entries')->id;
+        $bridgeId = Uuid::v4();
+        $handler = $this->handler();
+
+        $handler(new RecordBridgeHeartbeatCommand($owner, $bridgeId, [$project, $foreign], 'b4e39aa7'));
+        self::assertNull($this->reload($owner, $bridgeId)->repositoryEntries);
+
+        $handler(new RecordBridgeHeartbeatCommand($owner, $bridgeId, [$project, $foreign], 'b4e39aa7', repositoryEntries: [
+            self::entryRow($foreign),
+            self::entryRow($project),
+            self::entryRow($project, pendingBlob: 'second'),
+            self::entryRow((string) Uuid::v7()),
+        ]));
+        $handler(new RecordBridgeHeartbeatCommand($owner, $bridgeId, [$project], 'b4e39aa7'));
+
+        self::assertSame([self::entryRow($project)], $this->reload($owner, $bridgeId)->repositoryEntries);
+
+        $handler(new RecordBridgeHeartbeatCommand($owner, $bridgeId, [$project], 'b4e39aa7', repositoryEntries: []));
+
+        self::assertSame([], $this->reload($owner, $bridgeId)->repositoryEntries);
+    }
+
+    /** A row of a project the heartbeat does not follow is dropped, although the owner holds the project. */
+    public function test_a_repository_entry_row_of_a_project_the_bridge_does_not_follow_is_dropped(): void
+    {
+        self::bootKernel();
+        $owner = $this->user($this->em(), 'heartbeat-repository-unfollowed@example.com');
+        $project = (string) $this->project($this->em(), $owner, 'Unfollowed Entries')->id;
+        $bridgeId = Uuid::v4();
+
+        $this->handler()(new RecordBridgeHeartbeatCommand($owner, $bridgeId, [], 'b4e39aa7', repositoryEntries: [self::entryRow($project)]));
+
+        self::assertSame([], $this->reload($owner, $bridgeId)->repositoryEntries);
+    }
+
+    public function test_only_a_change_of_the_repository_entries_or_of_the_followed_projects_is_announced_for_the_projects_it_touches(): void
+    {
+        self::bootKernel();
+        $owner = $this->user($this->em(), 'heartbeat-repository-event@example.com');
+        $first = (string) $this->project($this->em(), $owner, 'First Entries')->id;
+        $second = (string) $this->project($this->em(), $owner, 'Second Entries')->id;
+        $bridgeId = Uuid::v4();
+        $announced = new RecordedEvents();
+        $dispatcher = self::getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $dispatcher->addListener(BridgeRepositoryEntriesChanged::class, $announced);
+        $rows = [self::entryRow($first), self::entryRow($second, state: 'none', pendingBlob: '', diff: '')];
+
+        self::assertSame([[$first, $second]], $this->announcedEntryProjects($announced, $owner, $bridgeId, [$first, $second], $rows), 'A new bridge follows new projects.');
+        self::assertSame([], $this->announcedEntryProjects($announced, $owner, $bridgeId, [$first, $second], $rows), 'The same rows.');
+        self::assertSame([], $this->announcedEntryProjects($announced, $owner, $bridgeId, [$second, $first], array_reverse($rows)), 'Another order says the same.');
+        self::assertSame([], $this->announcedEntryProjects($announced, $owner, $bridgeId, [$first, $second], null), 'No list keeps the rows.');
+        self::assertSame([[$first]], $this->announcedEntryProjects($announced, $owner, $bridgeId, [$first, $second], [self::entryRow($first, diff: 'a longer diff'), $rows[1]]));
+        // Loose comparison reads these two blob ids as the same number.
+        self::assertSame([[$first]], $this->announcedEntryProjects($announced, $owner, $bridgeId, [$first, $second], [self::entryRow($first, pendingBlob: '0e1', diff: 'a longer diff'), $rows[1]]));
+        self::assertSame([[$first]], $this->announcedEntryProjects($announced, $owner, $bridgeId, [$first, $second], [self::entryRow($first, pendingBlob: '0e2', diff: 'a longer diff'), $rows[1]]));
+        self::assertSame([[$second]], $this->announcedEntryProjects($announced, $owner, $bridgeId, [$first], [self::entryRow($first, pendingBlob: '0e2', diff: 'a longer diff')]), 'A dropped project.');
+        self::assertSame([[$first]], $this->announcedEntryProjects($announced, $owner, $bridgeId, [$first], []));
+    }
+
+    /**
+     * Sends one heartbeat, and returns the projects of each event it announced.
+     *
+     * @param list<string>                                                                                                                                      $projects
+     * @param list<array{projectId: string, state: string, branch: string, confirmedBlob: string, pendingBlob: string, diff: string, diffTruncated: bool}>|null $rows
+     *
+     * @return list<list<string>>
+     */
+    private function announcedEntryProjects(RecordedEvents $announced, User $owner, Uuid $bridgeId, array $projects, ?array $rows): array
+    {
+        $before = \count($announced->of(BridgeRepositoryEntriesChanged::class));
+        $this->handler()(new RecordBridgeHeartbeatCommand($owner, $bridgeId, $projects, 'b4e39aa7', repositoryEntries: $rows));
+
+        return array_map(static fn (BridgeRepositoryEntriesChanged $event): array => $event->projectIds, \array_slice($announced->of(BridgeRepositoryEntriesChanged::class), $before));
+    }
+
+    /** @return array{projectId: string, state: string, branch: string, confirmedBlob: string, pendingBlob: string, diff: string, diffTruncated: bool} */
+    private static function entryRow(string $projectId, string $state = 'pending', string $pendingBlob = 'b0b', string $diff = "implement (added)\n"): array
+    {
+        return ['projectId' => $projectId, 'state' => $state, 'branch' => 'main', 'confirmedBlob' => 'c0c', 'pendingBlob' => $pendingBlob, 'diff' => $diff, 'diffTruncated' => false];
     }
 
     public function test_every_heartbeat_announces_the_projects_it_touched(): void

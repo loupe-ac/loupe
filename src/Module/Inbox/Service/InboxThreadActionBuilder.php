@@ -59,8 +59,8 @@ final readonly class InboxThreadActionBuilder
             } else {
                 $rows[] = $row;
             }
-            // A run-command action stays the main button when it is off, because its reason and its dialog belong beside the button.
-            if ($action->default && InboxActionKind::Dismiss !== $action->kind && (null === $action->disabledReasonKey || InboxActionKind::RunCommand === $action->kind)) {
+            // A run-command and a confirm-entries action stay the main button when off, because their reason belongs beside the button.
+            if ($action->default && InboxActionKind::Dismiss !== $action->kind && (null === $action->disabledReasonKey || \in_array($action->kind, [InboxActionKind::RunCommand, InboxActionKind::ConfirmEntries], true))) {
                 $default = $row;
             }
         }

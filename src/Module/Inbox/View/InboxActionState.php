@@ -17,13 +17,14 @@ enum InboxActionState: string
     case Held = 'held';
     case Running = 'running';
     case Added = 'added';
+    case Confirmed = 'confirmed';
 
     /** The action still answers the wait, so the thread shows no reply card beside it. A session never answers a wait. */
     public function inProgress(): bool
     {
         return match ($this) {
             self::Queued, self::Resumed, self::Preparing, self::Retried, self::Running => true,
-            self::Held, self::Added, self::Expired, self::Refused, self::Cancelled => false,
+            self::Held, self::Added, self::Confirmed, self::Expired, self::Refused, self::Cancelled => false,
         };
     }
 }

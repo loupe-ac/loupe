@@ -22,6 +22,7 @@ use App\Module\Bridge\Entity\WorkerRunOutputChunk;
 use App\Module\Bridge\Entity\WorkerRunStateChange;
 use App\Module\Bridge\Entity\WorkRequest;
 use App\Module\Bridge\Repository\BridgeRepository;
+use App\Module\Bridge\ValueObject\RepositoryEntryState;
 use App\Module\Bridge\ValueObject\WorkerRunKind;
 use App\Module\Bridge\ValueObject\WorkerRunState;
 use App\Module\Bridge\ValueObject\WorkRequestState;
@@ -40,14 +41,17 @@ use App\Module\Inbox\Entity\InboxItemCard;
 use App\Module\Inbox\Entity\InboxItemDocument;
 use App\Module\Inbox\Entity\InboxItemKind;
 use App\Module\Inbox\Entity\InboxItemState;
+use App\Module\Inbox\Entity\InboxRepositoryEntryChange;
 use App\Module\Inbox\Entity\InboxReview;
 use App\Module\Inbox\Entity\InboxReviewVerdict;
 use App\Module\Inbox\Repository\InboxActionRepository;
 use App\Module\Inbox\Repository\InboxBridgeOutageRepository;
 use App\Module\Inbox\Repository\InboxItemRepository;
+use App\Module\Inbox\Repository\InboxRepositoryEntryChangeRepository;
 use App\Module\Inbox\Repository\InboxReviewRepository;
 use App\Module\Inbox\Service\InboxSearchIndexer;
 use App\Module\Inbox\Service\MarkdownLiteral;
+use App\Module\Inbox\Service\RepositoryEntryChangeText;
 use App\Module\Project\Entity\Project;
 use App\Module\Project\Repository\ProjectRepository;
 use App\Module\Project\Service\Dev\DevProjectSeeder;
@@ -99,6 +103,8 @@ final readonly class DevInboxSeeder implements DevSeederInterface
         private CardEvaluations $evaluations,
         private InboxBridgeOutageRepository $inboxBridgeOutages,
         private TranslatorInterface $translator,
+        private InboxRepositoryEntryChangeRepository $inboxRepositoryEntryChanges,
+        private RepositoryEntryChangeText $entryChangeText,
 
         #[Autowire(param: 'kernel.default_locale')]
         private string $locale,
@@ -147,6 +153,8 @@ final readonly class DevInboxSeeder implements DevSeederInterface
             $this->seedBridgeOutageNotice($context, $project, [$checkout, $history]),
             // After the notice, for the same reason.
             $this->seedReplacedCommand($context, $project, $onboarding),
+            // After it, for the same reason.
+            ...$this->seedRepositoryEntryChanges($context, $project, $owner),
         ];
         $this->em->flush();
 
@@ -456,6 +464,76 @@ final readonly class DevInboxSeeder implements DevSeederInterface
         $this->ask($context, 'command-replaced', $project, [$item], 270, 'The cleanup needs a run on your machine.', $bridge->id);
 
         return $item;
+    }
+
+    /**
+     * A waiting change of the repository entries on three bridges, one for each state of Confirm: on, off because
+     * the bridge takes no confirmation, and off because Loupe holds only a part of the diff. Each bridge row and
+     * notice hold what the reconciler would write, so the sweep leaves them as they are.
+     *
+     * @return list<InboxItem>
+     */
+    private function seedRepositoryEntryChanges(SeedContext $context, Project $project, User $owner): array
+    {
+        $confirms = [Bridge::CAPABILITY_WORK_REQUESTS, Bridge::CAPABILITY_WAITS, Bridge::CAPABILITY_ADD_ENTRY, Bridge::CAPABILITY_CONFIRM_ENTRIES];
+        $diff = <<<'DIFF'
+            .loupe/bridge.yaml on origin/main of git@github.com:acme/webshop.git, blob 7d1f0c9a52b84e6f9a3c2d18e5b0a47c6f29d3b1
+
+            implement (changed)
+              prompt: Implement card {cardNumber}.
+              before:
+            -   run: [bin/setup, '{cardNumber}']
+            +   run: [bin/worktrees/worktree-setup.sh, '{cardNumber}']
+
+            teardown (added)
+            + action: command
+            + run: [bin/worktrees/worktree-teardown.sh, '{cardNumber}']
+
+            Summary for webshop:
+              added: teardown
+              changed: implement
+
+            DIFF;
+
+        $items = [];
+        foreach ([
+            ['entries-confirm', 'entries-studio', $confirms, $diff, false],
+            ['entries-manual', 'entries-build-box', [Bridge::CAPABILITY_WORK_REQUESTS, Bridge::CAPABILITY_WAITS], $diff, false],
+            ['entries-cut', 'entries-old-laptop', $confirms, substr($diff, 0, (int) strpos($diff, 'teardown (added)')), true],
+        ] as $index => [$slug, $name, $capabilities, $shown, $truncated]) {
+            $bridgeId = DevSeedId::of('bridge/bridge/'.$slug);
+            $row = [
+                'projectId' => $project->requireId()->toRfc4122(),
+                'state' => RepositoryEntryState::Pending->value,
+                'branch' => 'main',
+                'confirmedBlob' => '2a9e4b7c1d0f58e3a6b2c94d7e1f0a35c8b6d2e4',
+                'pendingBlob' => '7d1f0c9a52b84e6f9a3c2d18e5b0a47c6f29d3b1',
+                'diff' => $shown,
+                'diffTruncated' => $truncated,
+            ];
+            $bridge = $this->bridges->findOneBy(['id' => $bridgeId]);
+            if (!$bridge instanceof Bridge) {
+                $bridge = new Bridge($owner, $bridgeId, [$row['projectId']], self::CLI_VERSION, $context->now);
+                $bridge->name = $name;
+                $bridge->requestedName = $name;
+                $bridge->capabilities = $capabilities;
+                $bridge->repositoryEntries = [$row];
+                $this->em->persist($bridge);
+            }
+
+            $secondsAgo = 200 - $index * 10;
+            $item = $this->item($context, $slug, $project, InboxItemKind::Notice, $this->entryChangeText->title($name), false, $secondsAgo, [
+                'body' => $this->entryChangeText->body($project, $name, $row['branch'], $row['pendingBlob']),
+            ], origin: InboxAskOrigin::Loupe);
+            if (null === $this->inboxRepositoryEntryChanges->findOneForItem($item)) {
+                $this->em->persist(new InboxRepositoryEntryChange($project, $item, $owner->id ?? throw new \LogicException('A stored user has an id.'), $bridgeId, $row['pendingBlob'], $context->at($secondsAgo), $row['branch'], $row['confirmedBlob'], $row['diff'], $row['diffTruncated']));
+            }
+            // The next item takes the next number, which it reads from the stored items.
+            $this->em->flush();
+            $items[] = $item;
+        }
+
+        return $items;
     }
 
     /**

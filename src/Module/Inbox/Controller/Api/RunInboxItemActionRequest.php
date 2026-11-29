@@ -17,11 +17,11 @@ use Symfony\Component\Validator\Context\ExecutionContextInterface;
 #[OA\Schema(x: [PartialChangeSchemaProcessor::MARKER => ['action']])]
 final class RunInboxItemActionRequest
 {
-    public const array ACTIONS = ['answer', 'complete', 'dismiss', 'resume-run', 'retry-card', 'send-agent', 'start-session', 'run-command', 'add-entry'];
+    public const array ACTIONS = ['answer', 'complete', 'dismiss', 'resume-run', 'retry-card', 'send-agent', 'start-session', 'run-command', 'add-entry', 'confirm-entries'];
 
     #[Assert\Choice(choices: self::ACTIONS)]
     #[Assert\NotNull]
-    #[OA\Property(description: '`answer` responds to a question, `complete` marks a to-do done and `dismiss` declines an item that allows it. A response is final. The other actions ask a bridge or the workflow. The action must fit the item now; `getInboxItem` lists the actions that fit. The links `open` and `review` are not actions of the API.', nullable: false, enum: self::ACTIONS)]
+    #[OA\Property(description: '`answer` responds to a question, `complete` marks a to-do done and `dismiss` declines an item that allows it. A response is final. The other actions ask a bridge or the workflow. `confirm-entries` confirms a waiting change of the repository entries on one bridge; the API returns no diff, so read the change on the inbox page first. The action must fit the item now; `getInboxItem` lists the actions that fit. The links `open` and `review` are not actions of the API.', nullable: false, enum: self::ACTIONS)]
     public ?string $action = null;
 
     #[Assert\Length(max: RunInboxActionRequest::MAX_RESPONSE_LENGTH)]

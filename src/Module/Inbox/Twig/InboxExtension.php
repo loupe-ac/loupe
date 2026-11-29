@@ -14,6 +14,7 @@ use App\Module\Inbox\Entity\InboxCardWait;
 use App\Module\Inbox\Entity\InboxItem;
 use App\Module\Inbox\Entity\InboxItemKind;
 use App\Module\Inbox\Entity\InboxItemState;
+use App\Module\Inbox\Entity\InboxRepositoryEntryChange;
 use App\Module\Inbox\Entity\InboxRepositoryMisfit;
 use App\Module\Inbox\Entity\InboxReview;
 use App\Module\Inbox\Form\CancelInboxActionFormType;
@@ -21,6 +22,7 @@ use App\Module\Inbox\Form\RunInboxActionFormType;
 use App\Module\Inbox\Form\RunInboxActionRequest;
 use App\Module\Inbox\Repository\InboxActionRepository;
 use App\Module\Inbox\Repository\InboxItemRepository;
+use App\Module\Inbox\Repository\InboxRepositoryEntryChangeRepository;
 use App\Module\Inbox\Repository\InboxRepositoryMisfitRepository;
 use App\Module\Inbox\Service\CardWaitText;
 use App\Module\Inbox\Service\InboxOutcome;
@@ -66,6 +68,7 @@ final class InboxExtension extends AbstractExtension
         private readonly InboxActionRepository $inboxActions,
         private readonly ShowInboxOpenTotalHandler $openTotal,
         private readonly InboxRepositoryMisfitRepository $inboxRepositoryMisfits,
+        private readonly InboxRepositoryEntryChangeRepository $inboxRepositoryEntryChanges,
         private readonly InboxOutcome $outcome,
         private readonly InboxThreadBuilder $threads,
         private readonly ItemActions $itemActions,
@@ -85,6 +88,7 @@ final class InboxExtension extends AbstractExtension
             new TwigFunction('inbox_review_target', $this->reviewTargetLine(...)),
             new TwigFunction('inbox_review_targets', $this->reviewTargets(...)),
             new TwigFunction('inbox_repository_misfit', $this->repositoryMisfit(...)),
+            new TwigFunction('inbox_repository_entry_change', $this->repositoryEntryChange(...)),
             new TwigFunction('inbox_wait_line', $this->waitLine(...)),
             new TwigFunction('inbox_review_withdrawal', $this->reviewWithdrawal(...)),
             new TwigFunction('inbox_review_version', $this->reviewVersion(...)),
@@ -186,6 +190,12 @@ final class InboxExtension extends AbstractExtension
         }
 
         return $reviews;
+    }
+
+    /** The repository entry change behind a notice, open or closed, or null for any other item. */
+    public function repositoryEntryChange(InboxItem $item): ?InboxRepositoryEntryChange
+    {
+        return InboxItemKind::Notice === $item->kind ? $this->inboxRepositoryEntryChanges->findOneForItem($item) : null;
     }
 
     /** The misfit behind an open notice of a blocking repository, or null for any other item. */

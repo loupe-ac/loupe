@@ -69,12 +69,18 @@ final class InboxActionTest extends KernelTestCase
     public function test_every_kind_value_is_spelled_in_full_and_fits_the_column(): void
     {
         self::assertSame(
-            ['resume-run', 'retry-card', 'review', 'open', 'send-agent', 'start-session', 'run-command', 'dismiss', 'add-entry', 'open-pull-request', 'approve-pull-request', 'hold-card', 'answer', 'complete', 'submit-review'],
+            ['resume-run', 'retry-card', 'review', 'open', 'send-agent', 'start-session', 'run-command', 'dismiss', 'add-entry', 'confirm-entries', 'open-pull-request', 'approve-pull-request', 'hold-card', 'answer', 'complete', 'submit-review'],
             array_map(static fn (InboxActionKind $kind): string => $kind->value, InboxActionKind::cases()),
         );
         foreach (InboxActionKind::cases() as $kind) {
             self::assertLessThanOrEqual(20, \strlen($kind->value));
         }
+    }
+
+    /** The owner reads the diff before a confirmation, so no agent suggests it. */
+    public function test_no_agent_suggests_a_confirmation_of_the_repository_entries(): void
+    {
+        self::assertFalse(InboxActionKind::ConfirmEntries->isSuggestable());
     }
 
     public function test_the_inbox_action_cause_fits_the_cause_column(): void

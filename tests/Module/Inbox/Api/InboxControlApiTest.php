@@ -18,6 +18,8 @@ use App\Module\Inbox\Entity\InboxItem;
 use App\Module\Inbox\Entity\InboxItemCard;
 use App\Module\Inbox\Entity\InboxItemKind;
 use App\Module\Inbox\Entity\InboxItemState;
+use App\Module\Inbox\Repository\InboxRepositoryEntryChangeRepository;
+use App\Module\Inbox\Service\RepositoryEntryChangeReconciler;
 use App\Module\Project\Entity\Project;
 use App\Module\Workflow\Contract\Actor;
 use App\Tests\Module\Inbox\InboxScenario;
@@ -408,10 +410,31 @@ final class InboxControlApiTest extends WebTestCase
         self::assertSame(1, $this->workRequestCount());
     }
 
+    public function test_a_waiting_change_of_the_repository_entries_is_confirmed(): void
+    {
+        $this->bridge = new Bridge($this->project->owner, Uuid::v4(), [(string) $this->project->id], 'b4e39aa7', new \DateTimeImmutable());
+        $this->bridge->capabilities = [Bridge::CAPABILITY_WORK_REQUESTS, Bridge::CAPABILITY_WAITS, Bridge::CAPABILITY_CONFIRM_ENTRIES];
+        $this->em->persist($this->bridge);
+        $this->bridge->repositoryEntries = [['projectId' => (string) $this->project->id, 'state' => 'pending', 'branch' => 'main', 'confirmedBlob' => '', 'pendingBlob' => 'b0b', 'diff' => 'implement (added)', 'diffTruncated' => false]];
+        $this->em->flush();
+        $reconciler = static::getContainer()->get(RepositoryEntryChangeReconciler::class);
+        self::assertInstanceOf(RepositoryEntryChangeReconciler::class, $reconciler);
+        $reconciler->reconcile($this->project);
+        $changes = static::getContainer()->get(InboxRepositoryEntryChangeRepository::class);
+        self::assertInstanceOf(InboxRepositoryEntryChangeRepository::class, $changes);
+        $item = $changes->findAll()[0]->item;
+
+        $this->send(Request::METHOD_POST, $this->actionUrl($item), ['action' => 'confirm-entries']);
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertNotNull($this->json()['actionId']);
+        self::assertSame(1, $this->workRequestCount());
+    }
+
     /** @return iterable<string, array{string}> */
     public static function actionsThatDoNotFitATodo(): iterable
     {
-        foreach (['resume-run', 'retry-card', 'send-agent', 'start-session', 'add-entry'] as $action) {
+        foreach (['resume-run', 'retry-card', 'send-agent', 'start-session', 'add-entry', 'confirm-entries'] as $action) {
             yield $action => [$action];
         }
     }

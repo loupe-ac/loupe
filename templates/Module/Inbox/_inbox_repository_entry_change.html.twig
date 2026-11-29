@@ -1,0 +1,9 @@
+{# The change that a notice of waiting repository entries asks about. The repository wrote the diff, so it shows as
+   literal text, never as Markdown.
+   Params: item (InboxItem), change (InboxRepositoryEntryChange). #}
+<div data-inbox-entry-change="{{ item.number }}">
+    <twig:Ds:CodeBlock :label="change.branch is empty ? 'inbox.repository_entry_change.diff.label_no_branch'|trans : 'inbox.repository_entry_change.diff.label'|trans({'%branch%': change.branch})" :text="change.diff" :copy="false" testid="inbox-entry-change-diff" />
+    {% if change.diffTruncated %}
+        <twig:Ds:Hint data-inbox-entry-change-truncated>{{ 'inbox.repository_entry_change.diff.truncated'|trans }}</twig:Ds:Hint>
+    {% endif %}
+</div>

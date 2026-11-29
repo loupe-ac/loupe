@@ -22,6 +22,10 @@
 {% if controllers %}{% set attrs = attrs|merge({'data-controller': controllers|join(' ')}) %}{% endif %}
 <div class="lp-inbox-item__actions">
     {{ form_start(form, {action: path('app_inbox_item_action', actionParams|merge({kind: mainPost ?? 'resume-run'})), attr: attrs}) }}
+        {% set confirmOff = main and main.action.kind.value == 'confirm-entries' ? main.action.disabledReasonKey : null %}
+        {% if confirmOff %}
+            <p class="lp-run-command__why-off" data-inbox-confirm-entries-off>{{ confirmOff|trans }}</p>
+        {% endif %}
         {% if card.targetGone %}
             <p role="status">{{ 'inbox.review.error.target_unavailable'|trans }}</p>
         {% else %}
@@ -176,6 +180,8 @@
                         <twig:Ds:Button variant="primary" size="sm" class="inbox-split__main" type="button" data-action="click->modal#open" data-inbox-action="add-entry">{{ 'inbox.action.add-entry.label'|trans }}</twig:Ds:Button>
                     {% elseif main and main.action.runCommand %}
                         <twig:Ds:Button variant="primary" size="sm" class="inbox-split__main" type="button" :disabled="not runCommand.canOpenDialog" :title="runCommand.canOpenDialog ? null : runCommand.disabledReasonKey|trans" data-action="click->modal#open" data-inbox-action="run-command">{{ 'inbox.action.run-command.run'|trans({'%entry%': runCommand.entry, '%branch%': runCommand.branch}) }}</twig:Ds:Button>
+                    {% elseif confirmOff %}
+                        <twig:Ds:Button variant="primary" size="sm" class="inbox-split__main" type="button" :disabled="true" :title="confirmOff|trans" data-inbox-action="confirm-entries">{{ main.action.labelKey|trans(main.action.labelParams) }}</twig:Ds:Button>
                     {% elseif main %}
                         <twig:Ds:Button variant="primary" size="sm" class="inbox-split__main" type="submit" :formaction="path('app_inbox_item_action', actionParams|merge({kind: main.action.kind.value}))" data-inbox-action="{{ main.action.kind.value }}">{{ main.action.labelKey|trans(main.action.labelParams) }}</twig:Ds:Button>
                     {% endif %}

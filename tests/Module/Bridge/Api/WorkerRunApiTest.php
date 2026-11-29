@@ -274,12 +274,15 @@ final class WorkerRunApiTest extends WebTestCase
             $row('export', 'own-export') + ['projectId' => $mine],
             $row('secret', 'their-secret') + ['projectId' => $theirs],
         ];
+        $this->bridge->repositoryEntries = [['projectId' => $theirs, 'state' => 'pending', 'branch' => 'main', 'confirmedBlob' => '', 'pendingBlob' => 'b0b', 'diff' => 'their-secret-diff', 'diffTruncated' => false]];
         $this->em->flush();
 
         $this->send(Request::METHOD_GET, '/api/v1/projects/'.$mine.'/bridges');
 
         self::assertResponseStatusCodeSame(200);
         self::assertSame([$row('lint', 'shared-lint'), $row('export', 'own-export')], $this->json()['items'][0]['commandEntries']);
+        self::assertArrayNotHasKey('repositoryEntries', $this->json()['items'][0]);
+        self::assertStringNotContainsString('their-secret-diff', json_encode($this->json(), \JSON_THROW_ON_ERROR));
     }
 
     public function test_a_credential_bound_to_one_project_sees_only_the_bridges_that_serve_it(): void

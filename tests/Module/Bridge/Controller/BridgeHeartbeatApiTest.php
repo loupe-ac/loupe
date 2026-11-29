@@ -506,6 +506,81 @@ final class BridgeHeartbeatApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
     }
 
+    /** The longest values the CLI sends: each count here is a count of characters, and the CLI counts bytes of the diff. */
+    public function test_the_largest_repository_entry_row_that_the_cli_sends_is_stored(): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        $owner = $this->user($em, 'heartbeat-entry-row@example.com');
+        $project = (string) $this->project($em, $owner, 'Entry Row')->id;
+        $raw = $this->agentToken($client, $owner);
+        $bridgeId = (string) Uuid::v4();
+        $row = [
+            'projectId' => strtoupper($project),
+            'state' => 'pending',
+            'branch' => str_repeat('é', 255),
+            'confirmedBlob' => str_repeat('a', 64),
+            'pendingBlob' => str_repeat('b', 64),
+            'diff' => str_repeat('d', 16384),
+            'diffTruncated' => true,
+        ];
+
+        $this->put($client, $bridgeId, $raw, ['projects' => [$project], 'cliVersion' => 'b4e39aa7', 'repositoryEntries' => [$row]]);
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame([['projectId' => $project] + $row], $this->bridge($owner, $bridgeId)->repositoryEntries);
+    }
+
+    /** A Postgres text column refuses a NUL byte, and only a pending row has a diff. */
+    public function test_a_repository_entry_row_is_normalised(): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        $owner = $this->user($em, 'heartbeat-entry-normal@example.com');
+        $project = (string) $this->project($em, $owner, 'Entry Normal')->id;
+        $other = (string) $this->project($em, $owner, 'Entry Other')->id;
+        $raw = $this->agentToken($client, $owner);
+        $bridgeId = (string) Uuid::v4();
+        $blank = ['branch' => '', 'confirmedBlob' => '', 'pendingBlob' => ''];
+
+        $this->put($client, $bridgeId, $raw, ['projects' => [$project, $other], 'cliVersion' => 'b4e39aa7', 'repositoryEntries' => [
+            ['projectId' => $project, 'state' => 'pending', 'branch' => "ma\0in", 'confirmedBlob' => "c\0", 'pendingBlob' => "b\0", 'diff' => "a\0b", 'diffTruncated' => false],
+            ['projectId' => $other, 'state' => 'none', 'diff' => 'stray', 'diffTruncated' => true] + $blank,
+        ]]);
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame([
+            ['projectId' => $project, 'state' => 'pending', 'branch' => "ma\u{FFFD}in", 'confirmedBlob' => "c\u{FFFD}", 'pendingBlob' => "b\u{FFFD}", 'diff' => "a\u{FFFD}b", 'diffTruncated' => false],
+            ['projectId' => $other, 'state' => 'none'] + $blank + ['diff' => '', 'diffTruncated' => false],
+        ], $this->bridge($owner, $bridgeId)->repositoryEntries);
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function badRepositoryEntryRows(): iterable
+    {
+        yield 'no project' => [['projectId' => '']];
+        yield 'a project that is no uuid' => [['projectId' => 'loupe']];
+        yield 'an unknown state' => [['state' => 'waiting']];
+        yield 'a long branch' => [['branch' => str_repeat('b', 256)]];
+        yield 'a long confirmed blob' => [['confirmedBlob' => str_repeat('a', 65)]];
+        yield 'a long pending blob' => [['pendingBlob' => str_repeat('a', 65)]];
+        yield 'a long diff' => [['diff' => str_repeat('d', 16385)]];
+    }
+
+    /** @param array<string, mixed> $change */
+    #[DataProvider('badRepositoryEntryRows')]
+    public function test_a_bad_repository_entry_row_is_refused(array $change): void
+    {
+        $client = static::createClient();
+        $owner = $this->user($this->em(), 'heartbeat-entry-bad-'.bin2hex(random_bytes(4)).'@example.com');
+        $raw = $this->agentToken($client, $owner);
+        $row = $change + ['projectId' => (string) Uuid::v7(), 'state' => 'pending', 'branch' => 'main', 'confirmedBlob' => '', 'pendingBlob' => 'b0b', 'diff' => 'd', 'diffTruncated' => false];
+
+        $this->put($client, (string) Uuid::v4(), $raw, ['projects' => [], 'cliVersion' => 'b4e39aa7', 'repositoryEntries' => [$row]]);
+
+        self::assertResponseStatusCodeSame(422);
+    }
+
     public function test_the_command_entries_and_worktrees_are_stored(): void
     {
         $client = static::createClient();
