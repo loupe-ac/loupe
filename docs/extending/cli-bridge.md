@@ -2449,6 +2449,10 @@ directory. It holds the project folder, the origin URL, the time and a default
 branch. The record counts only for that folder and that origin. The bridge,
 `loupe bridge entries confirm` and `loupe init` write it.
 
+Fetches can end out of order. The record then keeps the branch of the fetch
+that asked origin last, and the newest time. A lock on
+`repository-fetches/<slug>.lock` orders the writes of all processes.
+
 The bridge stores only a branch name that origin gave. `confirm` and
 `loupe init` store the branch that they read, also after a no. After the fetch
 for a worktree, the bridge writes the time only when that fetch brought the

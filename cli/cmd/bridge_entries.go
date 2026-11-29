@@ -181,7 +181,7 @@ func (c *entriesConfirm) project(ctx context.Context, slug string) (result confi
 	read, found, err := readOriginFile(ctx, c.dirs[slug], !c.keepOriginHead)
 	// A file that fails a check below still came with a good fetch.
 	if !read.fetchedAt.IsZero() {
-		fetched := fetchRecord{Dir: c.dirs[slug], OriginURL: read.origin, Branch: read.branch, FetchedAt: read.fetchedAt}
+		fetched := fetchRecord{Dir: c.dirs[slug], OriginURL: read.origin, Branch: read.branch, FetchedAt: read.fetchedAt, AskedAt: read.askedAt}
 		if werr := writeLastFetch(c.configDir, slug, fetched); werr != nil {
 			if c.keepOriginHead {
 				return entriesFailed, "", fmt.Errorf("could not record the fetch of %s: %w", c.dirs[slug], werr)
@@ -260,8 +260,9 @@ type originFile struct {
 	origin, branch, blob string
 	text                 []byte
 	lost                 string
-	// fetchedAt is the time of a good fetch, and zero with none.
-	fetchedAt time.Time
+	// fetchedAt is the time of a good fetch, and zero with none. askedAt is the
+	// time of its question to origin.
+	fetchedAt, askedAt time.Time
 }
 
 // readOriginFile fetches the default branch of origin and reads the repository
@@ -273,7 +274,7 @@ func readOriginFile(ctx context.Context, dir string, setHead bool) (read originF
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	fetched, found, err := fetchOriginDefault(ctx, dir, nil)
-	read.origin, read.branch = fetched.origin, fetched.branch
+	read.origin, read.branch, read.askedAt = fetched.origin, fetched.branch, fetched.asked
 	if err != nil || !found {
 		return read, found, err
 	}

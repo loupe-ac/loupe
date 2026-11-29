@@ -279,14 +279,14 @@ func TestAWorktreeFetchKeepsTheBranchThatOriginReported(t *testing.T) {
 	_, w, _ := watchOf(t, r)
 	seedRecord(t, r.dir, r.origin, "main", oldFetch)
 
-	w.worktreeFetched("loupe", r.dir, "develop", true)
+	w.worktreeFetched("loupe", r.dir, "develop", true, time.Now())
 	w.wg.Wait()
 
 	if got, ok := recordOf(t, r); !ok || got.Branch != "main" || !got.FetchedAt.Equal(oldFetch) {
 		t.Fatalf("a fetch of another branch changed the record: %+v, %v", got, ok)
 	}
 
-	w.worktreeFetched("loupe", r.dir, "main", true)
+	w.worktreeFetched("loupe", r.dir, "main", true, time.Now())
 	w.wg.Wait()
 
 	if got, ok := recordOf(t, r); !ok || got.Branch != "main" || !got.FetchedAt.After(oldFetch) {
@@ -301,7 +301,7 @@ func TestAWorktreeFetchRecordsNoBranchOfItsOwn(t *testing.T) {
 	// A record of another origin counts for nothing.
 	seedRecord(t, r.dir, "https://example.com/old.git", "old", oldFetch)
 
-	w.worktreeFetched("loupe", r.dir, "main", true)
+	w.worktreeFetched("loupe", r.dir, "main", true, time.Now())
 	w.wg.Wait()
 
 	if got, ok := recordOf(t, r); !ok || got.Branch != "" {
@@ -532,6 +532,111 @@ func TestAFailedFetchKeepsTheLastRefAndTheLastGoodTime(t *testing.T) {
 	}
 }
 
+// The first fetch asks origin, then ends after a second one that got another
+// default branch.
+func TestALaterFetchDoesNotLoseToAnOlderOne(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, repoBuild)
+	_, w, _ := watchOf(t, r)
+	gate := t.TempDir()
+	held, release := filepath.Join(gate, "held"), filepath.Join(gate, "release")
+	// The first upload-pack gives its answer, and then does not exit.
+	script := filepath.Join(gate, "upload-pack")
+	text := "#!/bin/sh\ngit-upload-pack \"$@\"\nstatus=$?\n" +
+		"if mkdir '" + held + "' 2>/dev/null; then\n" +
+		"  n=0\n  while [ ! -e '" + release + "' ] && [ $n -lt 1000 ]; do sleep 0.01; n=$((n+1)); done\n" +
+		"fi\nexit $status\n"
+	if err := os.WriteFile(script, []byte(text), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, r.dir, "config", "remote.origin.uploadpack", script)
+
+	older := make(chan struct{})
+	go func() {
+		defer close(older)
+		w.fetch(context.Background(), "loupe", r.dir)
+	}()
+	waitFor(t, func() bool {
+		_, err := os.Stat(held)
+
+		return err == nil
+	})
+	runGit(t, r.origin, "checkout", "-b", "develop")
+	w.fetch(context.Background(), "loupe", r.dir)
+	if got, ok := recordOf(t, r); !ok || got.Branch != "develop" {
+		t.Fatalf("record of the later fetch = %+v, %v", got, ok)
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	<-older
+
+	if got, ok := recordOf(t, r); !ok || got.Branch != "develop" {
+		t.Fatalf("record = %+v, %v", got, ok)
+	}
+}
+
+// Each writer of the record can end after a writer that started later.
+func TestAnOlderResultDoesNotReplaceTheRecord(t *testing.T) {
+	asked := time.Now().Add(-time.Minute).UTC()
+	fetched := asked.Add(30 * time.Second).Truncate(time.Second)
+	newer := fetchRecord{Dir: "/work/loupe", OriginURL: "a", Branch: "develop", AskedAt: asked, FetchedAt: fetched}
+	for name, tc := range map[string]struct {
+		late, want fetchRecord
+	}{
+		"an older check of another branch": {
+			late: fetchRecord{Dir: newer.Dir, OriginURL: "a", Branch: "main", AskedAt: asked.Add(-time.Second), FetchedAt: fetched.Add(time.Second)},
+			want: fetchRecord{Dir: newer.Dir, OriginURL: "a", Branch: "develop", AskedAt: asked, FetchedAt: fetched.Add(time.Second)},
+		},
+		"an older fetch time": {
+			late: fetchRecord{Dir: newer.Dir, OriginURL: "a", AskedAt: asked.Add(time.Second), FetchedAt: fetched.Add(-time.Second)},
+			want: newer,
+		},
+		"an older check of another origin": {
+			late: fetchRecord{Dir: newer.Dir, OriginURL: "b", Branch: "main", AskedAt: asked.Add(-time.Second), FetchedAt: fetched.Add(time.Second)},
+			want: newer,
+		},
+		"a later check": {
+			late: fetchRecord{Dir: newer.Dir, OriginURL: "a", Branch: "main", AskedAt: asked.Add(time.Second), FetchedAt: fetched.Add(time.Second)},
+			want: fetchRecord{Dir: newer.Dir, OriginURL: "a", Branch: "main", AskedAt: asked.Add(time.Second), FetchedAt: fetched.Add(time.Second)},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, r := range []fetchRecord{newer, tc.late} {
+				if err := writeLastFetch(dir, "loupe", r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path, err := fetchRecordPath(dir, "loupe")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := storedFetchRecord(path); !ok || got != tc.want {
+				t.Fatalf("record = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A clock that went back must not freeze the record.
+func TestARecordFromTheFutureOrdersNothing(t *testing.T) {
+	dir := t.TempDir()
+	future, now := time.Now().Add(time.Hour), time.Now()
+	for _, r := range []fetchRecord{
+		{Dir: "/work/loupe", OriginURL: "a", Branch: "develop", AskedAt: future, FetchedAt: future},
+		{Dir: "/work/loupe", OriginURL: "a", Branch: "main", AskedAt: now, FetchedAt: now},
+	} {
+		if err := writeLastFetch(dir, "loupe", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, ok := readFetchRecord(dir, "loupe", "/work/loupe", "a")
+	if !ok || got.Branch != "main" || got.FetchedAt.After(now) {
+		t.Fatalf("record = %+v, %v", got, ok)
+	}
+}
+
 func TestAFailedFetchDoesNotOverwriteTheRecord(t *testing.T) {
 	shortConfigHome(t)
 	r := newEntriesRepo(t, repoBuild)
@@ -659,7 +764,7 @@ func TestAWatchThatIsNilOrNotOpenDoesNothing(t *testing.T) {
 	var none *repositoryWatch
 	for _, w := range []*repositoryWatch{none, newRepositoryWatch(h.router.log, "", h.router.rules), opened} {
 		w.fetchAll(set)
-		w.worktreeFetched("loupe", r.dir, "main", true)
+		w.worktreeFetched("loupe", r.dir, "main", true, time.Now())
 		ctx := context.Background()
 		if w == nil && w.observe(ctx, "loupe", r.dir) != ctx {
 			t.Fatal("a nil watch observes the fetch")
@@ -876,7 +981,7 @@ func TestAWorktreeFetchWithNoRecordedDefaultBranchWritesNoRecord(t *testing.T) {
 	_, w, set := watchOf(t, r)
 	runGit(t, r.dir, "remote", "set-head", "origin", "--delete")
 
-	w.worktreeFetched("loupe", r.dir, "main", true)
+	w.worktreeFetched("loupe", r.dir, "main", true, time.Now())
 	w.wg.Wait()
 
 	if at := fetchTime(t, set, "loupe"); at != nil {

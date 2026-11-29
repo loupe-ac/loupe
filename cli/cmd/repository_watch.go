@@ -46,6 +46,8 @@ type originFetch struct {
 	origin, branch string
 	// reported says that origin named the branch. If not, it is a local guess.
 	reported bool
+	// asked is the time just before the question to origin.
+	asked time.Time
 }
 
 // fetchOriginDefault asks origin for its default branch and fetches it. It
@@ -62,6 +64,7 @@ func fetchOriginDefault(ctx context.Context, dir string, last func(origin string
 	if last != nil {
 		known = last(out.origin)
 	}
+	out.asked = time.Now()
 	if out.branch, out.reported, err = originDefaultBranch(ctx, dir, known); err != nil {
 		return out, true, err
 	}
@@ -95,6 +98,9 @@ type fetchRecord struct {
 	// and "" when neither did.
 	Branch    string    `json:"branch,omitempty"`
 	FetchedAt time.Time `json:"fetchedAt"`
+	// AskedAt is the time of the question that gave Branch, and zero with none.
+	// A writer sets it to the start of its own fetch.
+	AskedAt time.Time `json:"askedAt,omitzero"`
 }
 
 func fetchRecordPath(configDir, slug string) (string, error) {
@@ -105,26 +111,99 @@ func fetchRecordPath(configDir, slug string) (string, error) {
 	return filepath.Join(configDir, fetchRecordFolder, slug+".json"), nil
 }
 
+// lockFetchRecord runs fn while no other writer, in any process, holds the
+// record at path.
+func lockFetchRecord(path string, fn func() error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(strings.TrimSuffix(path, ".json")+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := waitLockFile(f, true); err != nil {
+		return err
+	}
+
+	return fn()
+}
+
+// writeLastFetch merges r into the record of a project, because fetches can end
+// out of order. r.Branch is "" when its fetch named no default branch. A result
+// that a newer one makes useless changes nothing, and is no error.
 func writeLastFetch(configDir, slug string, r fetchRecord) error {
+	return writeLastFetchIf(configDir, slug, r, nil)
+}
+
+// writeLastFetchIf is writeLastFetch when accept takes the branch of the stored
+// record of this folder and origin, or "" with none. No writer changes that
+// record between the two. A nil accept takes each one.
+func writeLastFetchIf(configDir, slug string, r fetchRecord, accept func(branch string) bool) error {
 	path, err := fetchRecordPath(configDir, slug)
 	if err != nil {
 		return err
 	}
-	r.Dir, r.FetchedAt = filepath.Clean(r.Dir), r.FetchedAt.UTC().Truncate(time.Second)
-	data, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+	r.Dir = filepath.Clean(r.Dir)
+	r.AskedAt, r.FetchedAt = r.AskedAt.UTC(), r.FetchedAt.UTC().Truncate(time.Second)
+
+	return lockFetchRecord(path, func() error {
+		last, ok := storedFetchRecord(path)
+		now := time.Now()
+		// A time in the future means that the clock went back, so it orders
+		// nothing.
+		newer := ok && last.AskedAt.After(r.AskedAt) && !last.AskedAt.After(now)
+		same := ok && last.Dir == r.Dir && last.OriginURL == r.OriginURL
+		if accept != nil {
+			branch := ""
+			if same {
+				branch = last.Branch
+			}
+			if !accept(branch) {
+				return nil
+			}
+		}
+		if !same && newer {
+			return nil
+		}
+		if same {
+			if r.Branch == "" || newer {
+				r.Branch, r.AskedAt = last.Branch, last.AskedAt
+			}
+			if last.FetchedAt.After(r.FetchedAt) && !last.FetchedAt.After(now) {
+				r.FetchedAt = last.FetchedAt
+			}
+		}
+		if r.Branch == "" {
+			r.AskedAt = time.Time{}
+		}
+		data, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+
+		return update.ReplaceFile(path, data, 0o600, nil)
+	})
+}
+
+func storedFetchRecord(path string) (r fetchRecord, ok bool) {
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &r) != nil {
+		return fetchRecord{}, false
 	}
 
-	return update.ReplaceFile(path, data, 0o600, nil)
+	return r, true
 }
 
 func removeFetchRecord(configDir, slug string) {
-	if path, err := fetchRecordPath(configDir, slug); err == nil {
-		_ = os.Remove(path)
+	path, err := fetchRecordPath(configDir, slug)
+	if err != nil {
+		return
+	}
+	remove := func() error { return os.Remove(path) }
+	if lockFetchRecord(path, remove) != nil {
+		// A lock that fails must not keep an old record.
+		_ = remove()
 	}
 }
 
@@ -135,11 +214,8 @@ func readFetchRecord(configDir, slug, dir, origin string) (r fetchRecord, ok boo
 	if err != nil {
 		return fetchRecord{}, false
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fetchRecord{}, false
-	}
-	if json.Unmarshal(data, &r) != nil || r.Dir != filepath.Clean(dir) || r.OriginURL != origin || r.FetchedAt.IsZero() {
+	r, ok = storedFetchRecord(path)
+	if !ok || r.Dir != filepath.Clean(dir) || r.OriginURL != origin || r.FetchedAt.IsZero() {
 		return fetchRecord{}, false
 	}
 
@@ -178,8 +254,8 @@ type repositoryWatch struct {
 	// pending blobs that the log named last.
 	told map[string][2]string
 
-	// recordMu keeps one write of a fetch record from undoing another.
-	recordMu sync.Mutex
+	// reportMu keeps an older state from replacing a newer one in told.
+	reportMu sync.Mutex
 }
 
 func newRepositoryWatch(log *slog.Logger, rulesPath string, set func() *rules.Set) *repositoryWatch {
@@ -269,20 +345,17 @@ func (w *repositoryWatch) fetch(ctx context.Context, slug, dir string) {
 		// Info, so an offline start leaves the last error of the status alone.
 		w.log.Info("repository_fetch_failed", "project", slug, "error", err.Error())
 	case found:
-		at := time.Now()
-		w.recordMu.Lock()
-		defer w.recordMu.Unlock()
-		last, _ := readFetchRecord(configDir, slug, dir, got.origin)
+		r := fetchRecord{Dir: dir, OriginURL: got.origin, FetchedAt: time.Now(), AskedAt: got.asked}
 		if got.reported {
-			last.Branch = got.branch
+			r.Branch = got.branch
 		}
-		w.record(configDir, slug, fetchRecord{Dir: dir, OriginURL: got.origin, Branch: last.Branch, FetchedAt: at})
+		w.record(configDir, slug, r, nil)
 	}
 }
 
-// record writes r. The caller holds recordMu.
-func (w *repositoryWatch) record(configDir, slug string, r fetchRecord) {
-	if err := writeLastFetch(configDir, slug, r); err != nil {
+// record writes r, as writeLastFetchIf does.
+func (w *repositoryWatch) record(configDir, slug string, r fetchRecord, accept func(string) bool) {
+	if err := writeLastFetchIf(configDir, slug, r, accept); err != nil {
 		w.log.Info("repository_fetch_not_recorded", "project", slug, "error", err.Error())
 	}
 }
@@ -294,25 +367,27 @@ func (w *repositoryWatch) observe(ctx context.Context, slug, dir string) context
 		return ctx
 	}
 
+	started := time.Now()
+
 	return context.WithValue(ctx, fetchObserverKey{}, func(branch string, ok bool) {
-		w.worktreeFetched(slug, dir, branch, ok)
+		w.worktreeFetched(slug, dir, branch, ok, started)
 	})
 }
 
 // worktreeFetched takes the fetch that a new worktree ran. It records the time
 // of a good one only when the state reads the branch it brought. That branch is
 // a local choice, so the record keeps its own.
-func (w *repositoryWatch) worktreeFetched(slug, dir, branch string, ok bool) {
+func (w *repositoryWatch) worktreeFetched(slug, dir, branch string, ok bool, started time.Time) {
 	at := time.Now()
 	w.spawn(func(ctx context.Context) {
 		if ok {
-			w.recordWorktreeFetch(ctx, slug, dir, branch, at)
+			w.recordWorktreeFetch(ctx, slug, dir, branch, started, at)
 		}
 		w.report(ctx, slug)
 	})
 }
 
-func (w *repositoryWatch) recordWorktreeFetch(ctx context.Context, slug, dir, branch string, at time.Time) {
+func (w *repositoryWatch) recordWorktreeFetch(ctx context.Context, slug, dir, branch string, started, at time.Time) {
 	configDir, err := config.Dir()
 	if err != nil {
 		return
@@ -325,12 +400,9 @@ func (w *repositoryWatch) recordWorktreeFetch(ctx context.Context, slug, dir, br
 	}
 	head := recordedDefaultBranch(ctx, dir)
 	confirmed, _ := repoentries.Read(configDir, slug)
-	w.recordMu.Lock()
-	defer w.recordMu.Unlock()
-	last, _ := readFetchRecord(configDir, slug, dir, origin)
-	if stateBranch(last.Branch, head, confirmed.Branch) == branch {
-		w.record(configDir, slug, fetchRecord{Dir: dir, OriginURL: origin, Branch: last.Branch, FetchedAt: at})
-	}
+	w.record(configDir, slug, fetchRecord{Dir: dir, OriginURL: origin, FetchedAt: at, AskedAt: started}, func(last string) bool {
+		return stateBranch(last, head, confirmed.Branch) == branch
+	})
 }
 
 // report logs a change that waits, once until the confirmed or the pending blob
@@ -341,6 +413,8 @@ func (w *repositoryWatch) report(ctx context.Context, slug string) {
 	if err != nil {
 		return
 	}
+	w.reportMu.Lock()
+	defer w.reportMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, checkStateTimeout)
 	defer cancel()
 	state := repositoryStateOf(ctx, w.set(), configDir, slug)
