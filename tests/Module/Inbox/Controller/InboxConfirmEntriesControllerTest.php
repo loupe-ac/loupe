@@ -70,6 +70,7 @@ final class InboxConfirmEntriesControllerTest extends WebTestCase
         $code = $change->filter('[data-testid="inbox-entry-change-diff"]');
         self::assertSame(self::DIFF, $code->text(normalizeWhitespace: false));
         self::assertCount(0, $code->children(), 'The diff is text, so it makes no element.');
+        self::assertCount(1, $change->filter('.lp-code-dark--wrap'), 'The owner confirms what the block shows, so no line runs out of sight.');
         self::assertStringContainsString('main', $change->filter('.lp-code-dark__label')->text());
         self::assertContains('loupe bridge entries confirm --project '.$this->project->slug, $thread->filter('.lp-inbox-item__body code')->each(static fn (Crawler $code): string => $code->text()));
         self::assertStringContainsString('studio', $thread->filter('.lp-inbox-item__body')->text());

@@ -6,12 +6,13 @@
     copyLabel    string   The words on the copy button. Needed when copy is true.
     copiedLabel  string   The words shown for two seconds after the copy. Optional.
     testid       string   A data-testid for the code element. Optional.
+    wrap         bool     Whether every line wraps, so none runs out of sight. Set it for text that a person approves or pastes into a file. false by default.
   The meta block adds a marker to the header after the label. The tail block adds markup after the code, such as a cursor. Both are optional.
   Any other attribute, class included, is passed to the block.
   The code sits in an overflow-cue wrapper with no arrows. The right edge fades while more text lies past it.
 #}
-{%- props label, text, copy = true, copyLabel = null, copiedLabel = null, testid = null -%}
-<div{{ attributes.defaults({class: 'lp-code-dark'}) }}>
+{%- props label, text, copy = true, copyLabel = null, copiedLabel = null, testid = null, wrap = false -%}
+<div{{ attributes.defaults({class: 'lp-code-dark' ~ (wrap ? ' lp-code-dark--wrap' : '')}) }}>
     <div class="lp-code-dark__header">
         <span class="lp-code-dark__label">{{ label }}</span>
         {%- block meta %}{% endblock -%}

@@ -54,6 +54,17 @@ final class CodeBlockComponentTest extends KernelTestCase
         self::assertStringContainsString("<code>one\ntwo</code>", $html);
     }
 
+    /** A reader approves a wrapped block, so no end of a line can sit outside the box. */
+    public function test_wrap_adds_the_modifier_that_wraps_every_line(): void
+    {
+        $html = $this->render('<twig:Ds:CodeBlock label="L" text="x" :copy="false" :wrap="true" class="extra" />');
+
+        self::assertStringContainsString('class="lp-code-dark lp-code-dark--wrap extra"', $html);
+        self::assertStringNotContainsString('wrap="', $html);
+        $css = (string) file_get_contents(\dirname(__DIR__, 3).'/assets/styles/components/code-block.css');
+        self::assertMatchesRegularExpression('/\.lp-code-dark--wrap \.lp-code-dark__body \{\s*@apply whitespace-pre-wrap wrap-anywhere;\s*\}/', $css);
+    }
+
     public function test_the_meta_block_follows_the_label_and_the_tail_block_follows_the_code(): void
     {
         $html = $this->render('<twig:Ds:CodeBlock label="Output" text="a" :copy="false"><twig:block name="meta"><span class="marker">Live</span></twig:block><twig:block name="tail"><i class="cursor"></i></twig:block></twig:Ds:CodeBlock>');

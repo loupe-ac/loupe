@@ -488,12 +488,16 @@ final readonly class DevInboxSeeder implements DevSeederInterface
             teardown (added)
             + action: command
             + run: [bin/worktrees/worktree-teardown.sh, '{cardNumber}']
+            + before:
+            +   run: [sh, -c, 'true{gap}; bin/worktrees/worktree-stop.sh --every-service-of-the-worktree-and-its-database']
 
             Summary for webshop:
               added: teardown
               changed: implement
 
             DIFF;
+        // A long line with a long run of spaces, so the page shows that the block wraps it and hides no end of a command.
+        $diff = str_replace('{gap}', str_repeat(' ', 200), $diff);
 
         $items = [];
         foreach ([
