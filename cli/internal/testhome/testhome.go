@@ -16,8 +16,12 @@ import (
 func Run(m *testing.M) int {
 	cache, cacheErr := os.UserCacheDir()
 	userHome, homeErr := os.UserHomeDir()
-	// A short path, because a socket under it has a length limit.
-	home, err := os.MkdirTemp("", "lh")
+	// The control socket of a bridge sits under the home folder, and its path
+	// has a length limit that the temp folder of macOS can pass.
+	home, err := os.MkdirTemp("/tmp", "lh")
+	if err != nil {
+		home, err = os.MkdirTemp("", "lh")
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 
@@ -30,7 +34,7 @@ func Run(m *testing.M) int {
 	// A test that builds keeps the Go caches. RemoveAll removes a link and
 	// leaves its target.
 	if now, err := os.UserCacheDir(); err == nil && cacheErr == nil {
-		link(cache, now)
+		link(filepath.Join(cache, "go-build"), filepath.Join(now, "go-build"))
 	}
 	if homeErr == nil {
 		link(filepath.Join(userHome, "go"), filepath.Join(home, "go"))
