@@ -2298,6 +2298,7 @@ its own `before` command.
 - A top-level experiment covers the shared entry only. A project entry of a covered kind runs without its variants. To run a trial on a project, put an `experiments:` block under the project, as [Experiments of a project](#experiments-of-a-project) says. An experiment covers only a worker entry about a card, so it never covers a command entry.
 - `loupe bridge check` and `loupe bridge status` warn about a relative setup command that its project folder lacks, and about a kind that a project cannot run.
 - `loupe bridge reload` names a project entry as `<slug>/<kind>` in its added, changed and removed lists.
+- A [repository entry](#work-entries-of-a-repository) replaces both the project entry and the shared entry of its kind.
 
 A bridge on a CLI older than this change refuses a `work` key under a project.
 Move an entry under its project only after the CLI of the bridge machine is
@@ -2311,6 +2312,138 @@ another project, or a shared command that the project replaces. The bridge still
 checks the run against its own entry. It refuses the run as `entry-missing` when
 the project has no such command, and as `entry-changed` when the `run` lists
 differ.
+
+## Work entries of a repository
+
+A repository can commit its own work entries in `.loupe/bridge.yaml`, at its
+root. The bridge runs them for the project whose folder holds that repository.
+It runs only the copy that you confirmed on this machine. This needs the next
+release of the CLI after v2.10.2.
+
+```yaml
+work:
+  implement:
+    prompt: Implement card {cardNumber}.
+    before:
+      run: [bin/worktrees/bridge-before.sh, '{cardNumber}']
+  check:
+    action: command
+    run: [make, check]
+    timeout: 10m
+```
+
+For its project, a repository entry replaces the entry of the same kind in
+`rules.yaml`. That covers the [entry of the project](#work-entries-of-a-project)
+and the shared entry. A kind that the repository does not list keeps its entry
+from `rules.yaml`. A kind that only the repository lists is advertised and
+claimed.
+
+### The file
+
+- The file holds one YAML document with the single key `work`. Write `work: {}` to list no entry.
+- It is at most 64 KiB of UTF-8 text. No string in it holds a NUL byte.
+- On the default branch it must be a regular file. `confirm` refuses a link.
+- An entry takes the keys of an entry in `rules.yaml`, with the same rules for each `action`. It refuses `permissionMode`, so use `permissions`.
+- An `account` and a `workerPool` must exist in `rules.yaml`. The file declares no account, pool, hook or launch command of its own.
+- `action: interactive` needs `launch.command` in `rules.yaml`.
+- The `timeout` of a command entry is at most 20 characters long, such as `10m`.
+
+### What an entry inherits
+
+A worker entry takes each of `account`, `model`, `permissions` and `workerPool`
+that it leaves out from the `rules.yaml` entry that it replaces. An interactive
+entry takes `account`, `model` and `permissions` the same way. A command entry
+takes nothing. No entry takes `prompt`, `before`, `refresh`, `reset` or
+`subject`, so write each one that you need.
+
+An experiment of the project in `rules.yaml` can cover a repository entry. A
+top-level experiment covers the shared entry only.
+
+### Permission rules
+
+A repository entry cannot raise what an agent may do. The bridge compares it
+with the `rules.yaml` entry that it replaces, as that entry is written. It does
+not read the variants of an experiment. The levels, from tight to loose, are
+`read-only`, `workspace` and `full`.
+
+An entry that has a level, its own or an inherited one:
+
+- `read-only` always passes.
+- A higher level must not be looser than the level of the `rules.yaml` entry.
+- When that entry names no level, `defaults.permissions` is the limit. This holds only when both entries run a worker, and neither of their accounts sets `permissionMode`.
+- When neither of these gives a limit, the repository entry can name `read-only` only.
+
+An agent entry that ends with no level must pass each rule here:
+
+- A worker entry cannot replace an interactive entry that has no level. Set `permissions: read-only`, or keep `action: interactive`.
+- An interactive entry cannot replace a limited worker. A worker is limited when its account sets `permissionMode`, when `defaults.permissions` is set, or when its account is a `codex` account, which runs in a sandbox. With `appPrompts: true`, a kind that `rules.yaml` does not list runs a worker too. A level on the `rules.yaml` entry is inherited, so the interactive entry then has that level.
+- An entry on another account than the `rules.yaml` entry passes when both accounts have the same harness and give the same mode. A worker entry also passes when `defaults.permissions` is set and neither account sets `permissionMode`. Otherwise set `permissions: read-only`, or drop `account`. With no entry in `rules.yaml`, the comparison is with `defaults.account`.
+
+These rules read no flag of `loupe bridge run`, so each load agrees. A worker
+that only `--permission-mode` limits counts as a worker with no limit here. Set
+`defaults.permissions` to make the limit part of the check.
+
+A command entry has no level. It runs its command with your rights, so read each
+command before you confirm it.
+
+### Confirm the entries
+
+Anybody who can commit to the default branch can change the file. The bridge
+therefore runs only the bytes that you confirmed:
+
+```bash
+loupe bridge entries confirm --project loupe
+```
+
+The command asks origin for its default branch, fetches it and reads the file on
+it. It prints each entry and each change against the confirmed copy, and asks
+`Run these entries for loupe? [y/N]`. After a yes it stores those bytes in
+`repository-entries/<slug>.yaml` in the config directory. It then asks the
+running bridge to reload. See
+[`loupe bridge entries confirm`](../reference/cli.md#loupe-bridge-entries-confirm).
+
+A confirmation covers the text of the entries. It does not cover a script that a
+command runs, and such a script can change with no new confirmation.
+
+The step is manual. The bridge fetches nothing for it, and it asks you nothing.
+Run the command after a change of the file reaches the default branch.
+
+### A copy that fails its check
+
+A confirmed copy can stop passing, for example after you remove an account from
+`rules.yaml` or lower a level there. The bridge also drops a copy that would make
+it report more work kinds or capabilities than Loupe takes in a heartbeat. It
+counts the projects in name order.
+
+The bridge then runs no repository entry of that project, so each kind falls
+back to its entry in `rules.yaml`. The other projects keep their entries. The
+bridge logs `repository_entries_invalid` with the project and the reason, at the
+start and at each applied reload. `loupe init` lists the copy as something to
+fix.
+
+[Accept entries from Loupe](#accept-entries-from-loupe) refuses a name that the
+repository entries of the project hold. It also refuses an entry that would make
+the bridge drop a copy.
+
+### The state of a repository file
+
+`loupe bridge check` prints the state of each project that has a file or a
+confirmed copy. `loupe bridge status` prints a line for each project in the state
+`pending`, `invalid` or `unreadable`.
+
+| State | Meaning |
+|---|---|
+| `none` | There is no file and no confirmed copy. A folder with no git or no origin and no copy reads `none` too |
+| `confirmed` | The file on the last fetched ref is the confirmed one |
+| `pending` | The file differs from the confirmed copy, or no copy is confirmed yet. A file that the branch no longer holds is pending too, and so is a changed origin URL |
+| `invalid` | The confirmed copy fails its check. It wins over `pending` |
+| `unreadable` | There is an origin or a copy, and git cannot read the ref. The line gives the reason |
+
+Neither command fetches. Each one reads `origin/<default branch>` as git last
+fetched it. A change on origin therefore shows only after a fetch.
+`confirm` fetches on its own.
+
+`loupe bridge reload` names a repository entry `<slug>/<kind> (repository)`.
 
 ## Worker isolation
 
@@ -2689,12 +2822,16 @@ file as it was:
 
 - `entry-invalid`: the text does not parse, holds more or less than one key,
   has a body that is no mapping, has an action other than `command`, or the
-  new file fails its checks.
+  new file fails its checks. An entry that would make the bridge drop the
+  confirmed [repository entries](#work-entries-of-a-repository) of a project is
+  one of them.
 - `entry-exists`: the project of the request lists its own entry of this name,
   and that entry differs from the new one. For a project with no such entry, the
   shared `work` map holds a different entry of this name. An identical entry
   counts as present. The bridge then writes nothing, reloads, and settles the
-  request as `done`.
+  request as `done`. A confirmed entry of this name in the
+  `.loupe/bridge.yaml` of the project gives this code too, even when the entry
+  is the same.
 - `not-accepted`: the file does not set `acceptEntries: true`.
 - `write-failed`: the bridge could not read or write the file.
 - `file-changed`: the file changed while the bridge added the entry. The

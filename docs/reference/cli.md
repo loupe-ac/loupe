@@ -559,8 +559,47 @@ workflow opens, and runs an agent for each one. The
 - `loupe bridge reload` applies a changed rule file to a running bridge.
 - `loupe bridge status` shows the running bridges. See [`loupe bridge status`](#loupe-bridge-status).
 - `loupe bridge check` loads the rule file and lists what a project cannot run. See [`loupe bridge check`](#loupe-bridge-check).
+- `loupe bridge entries confirm` confirms the work entries that a repository commits. See [`loupe bridge entries confirm`](#loupe-bridge-entries-confirm).
 
-`run`, `stop`, `reload` and `check` take `--rules` to name another rule file.
+`run`, `stop`, `reload`, `check` and `entries confirm` take `--rules` to name another rule file.
+
+## `loupe bridge entries confirm`
+
+```bash
+loupe bridge entries confirm
+loupe bridge entries confirm --project loupe
+loupe bridge entries confirm --project loupe --yes
+```
+
+A repository can commit [work entries](../extending/cli-bridge.md#work-entries-of-a-repository)
+in `.loupe/bridge.yaml`. The bridge runs only the copy that this command
+confirmed. The command needs the next release of the CLI after v2.10.2.
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--project` | each project with a change | Confirm the entries of this project alone |
+| `--yes` | off | Confirm without the question |
+| `--rules` | `rules.yaml` in your config directory | The rule file that maps the projects |
+
+For each project, the command:
+
+1. Asks origin for its default branch. When origin does not say, it uses the `origin/HEAD` that git recorded.
+2. Fetches that branch. A failed fetch is an error, and nothing is confirmed.
+3. Reads `.loupe/bridge.yaml` on the fetched branch once, by its blob id.
+4. Checks the file against the rule file and the other confirmed copies. A file that fails is not confirmed. When the file passes but makes the bridge drop the entries of another project, the command prints a warning.
+5. Prints each entry and each change against the confirmed copy. It escapes each character that is not printable, except a newline and a tab.
+6. Asks `Run these entries for <slug>? [y/N]`.
+7. Stores the bytes that it read, and asks a running bridge to reload. With no running bridge, it says so.
+
+A file that the branch no longer holds is a change. A yes then removes the
+confirmed copy. When nothing changed, the command says so.
+
+Without `--project`, it asks about each project that has a change, one at a time.
+It skips a project with no git origin and no confirmed copy.
+
+With no terminal on stdin and no `--yes`, it confirms nothing. The command exits
+with status 1 when it does not confirm a change, also after a no. It exits with
+status 0 when each change is confirmed, or when there is none.
 
 ## `loupe bridge check`
 
@@ -572,19 +611,29 @@ each warning, one line each:
 - A project entry of a kind that a top-level experiment covers. That experiment covers the shared entry only, so the project entry runs without the variants. Add an `experiments:` block under the project to run a trial on it.
 - A project experiment that covers a kind that a top-level experiment also covers. The runs of that project leave the top-level experiment.
 
+The command loads the confirmed [repository entries](../extending/cli-bridge.md#work-entries-of-a-repository)
+too. Under `Repository entries:` it prints one line for each project that has a
+`.loupe/bridge.yaml` or a confirmed copy, with its
+[state](../extending/cli-bridge.md#the-state-of-a-repository-file). When one of
+them is `pending`, `invalid` or `unreadable`, the first line says only that the
+file loads. The command reads the last fetched refs and fetches nothing.
+
 The command exits with status 1 when the file does not load, and 0 otherwise.
 `loupe bridge status` shows the same warnings for a running bridge.
 
 ## `loupe bridge check --project`
 
-`loupe bridge check --project <slug> --json` prints one JSON object for a project, from the machine of the bridge. Discovery reads it. The slug is the key of the project in the rule file. Both flags go together. The command makes no network call, and it needs the next release of the CLI after v2.1.0. The `app-prompt` action needs the next release after v2.10.2.
+`loupe bridge check --project <slug> --json` prints one JSON object for a project, from the machine of the bridge. Discovery reads it. The slug is the key of the project in the rule file. Both flags go together. The command makes no network call, and it needs the next release of the CLI after v2.1.0. The `app-prompt` action, the source `repository` and the `repository` object need the next release after v2.10.2.
 
 | Field | Meaning |
 |---|---|
 | `project`, `dir`, `dirExists`, `rules` | The slug, its folder, whether the folder exists, and the rule file |
-| `kinds[].kind`, `source`, `action` | A work kind that the bridge advertises. `source` is `project`, `shared`, `app` or `none`. `action` is `worker`, `interactive`, `command`, `app-prompt` or `missing`. The last two are for a kind that another project lists and this project does not, as the text below says |
+| `kinds[].kind`, `source`, `action` | A work kind that the bridge advertises. `source` is `repository`, `project`, `shared`, `app` or `none`. `repository` means that a confirmed entry of `.loupe/bridge.yaml` runs the kind. `action` is `worker`, `interactive`, `command`, `app-prompt` or `missing`. The last two are for a kind that another project lists and this project does not, as the text below says |
 | `kinds[].account`, `harness` | The account and the harness of an agent entry |
 | `kinds[].commands[]` | One item for each `before`, `refresh`, `reset` and `run` command, with `field`, `argv`, `checked`, `resolved` and `exists` |
+| `repository.path`, `branch`, `state` | The repository file `.loupe/bridge.yaml`, the default branch of origin, and the [state](../extending/cli-bridge.md#the-state-of-a-repository-file): `none`, `confirmed`, `pending`, `invalid` or `unreadable`. `branch` can be empty |
+| `repository.confirmedBlob`, `pendingBlob` | The git blob id of the confirmed copy, and of the file that waits for a confirmation. Each is empty when there is none. `pendingBlob` is also empty when the pending change removes the file |
+| `repository.reason` | Why the state is `invalid` or `unreadable`. The other states have no such field |
 | `accounts[].name`, `harness`, `configDir`, `configDirExists` | An account that a kind uses, and its configuration folder. `configDir` is empty for the default folder |
 | `accounts[].mcpServers`, `mcpError` | The names of the MCP servers that the account config and the `.mcp.json` of the project declare, and the reason when a file cannot be read. A server that the config turns off is left out: a Codex table with `enabled = false`, or a name in `disabledMcpServers` or `disabledMcpjsonServers` of the project in `.claude.json` |
 
@@ -609,6 +658,7 @@ bridge, headed by the name of the bridge. A block shows:
 - the time of the last heartbeat that the server accepted
 - the last warning or error of the log, with its time
 - each warning of `loupe bridge check`
+- a line for each project whose [repository file](../extending/cli-bridge.md#the-state-of-a-repository-file) is `pending`, `invalid` or `unreadable`. A bridge on CLI v2.10.2 or older shows no such line
 - each running worker, with its card, its kind and its start time
 
 A bridge on an older CLI cannot report its status. Its block says that the
