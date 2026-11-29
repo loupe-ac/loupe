@@ -46,6 +46,10 @@ type repositoryState struct {
 	State         string `json:"state"`
 	// Reason says why the state is invalid or unreadable.
 	Reason string `json:"reason,omitempty"`
+	// LastFetchAt is the last good fetch of the project that left a record.
+	LastFetchAt *time.Time `json:"lastFetchAt,omitempty"`
+	// origin is the origin remote that git gave, without credentials.
+	origin string
 }
 
 // needsOwner reports whether a person has something to do.
@@ -148,6 +152,9 @@ func repositoryStateOf(ctx context.Context, set *rules.Set, configDir, slug stri
 	record, err := repoentries.Read(configDir, slug)
 	hasCopy := !errors.Is(err, os.ErrNotExist)
 	out := compareWithRef(ctx, set.Dir(slug), record, hasCopy)
+	if out.origin != "" {
+		out.LastFetchAt = lastFetch(configDir, slug, set.Dir(slug), out.origin)
+	}
 	if problem := set.RepositoryProblems()[slug]; problem != "" {
 		out.State, out.Reason = repositoryInvalid, problem
 	}
@@ -163,6 +170,7 @@ func compareWithRef(ctx context.Context, dir string, record repoentries.Record, 
 		return out
 	}
 	origin, found, err := repositoryOrigin(ctx, dir)
+	out.origin = origin
 	switch {
 	case err != nil:
 		return unreadable(err.Error())

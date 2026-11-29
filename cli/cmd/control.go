@@ -314,8 +314,17 @@ type statusResult struct {
 	// Repositories lists each project whose repository entries wait for a
 	// person. An older bridge sends none.
 	Repositories []statusRepository `json:"repositories,omitempty"`
+	// RepositoryFetches lists the last good fetch of each project that has
+	// one. An older bridge sends none.
+	RepositoryFetches []statusFetch `json:"repositoryFetches,omitempty"`
 	// Problems holds the refusal of a bridge that cannot answer the op.
 	Problems []string `json:"problems,omitempty"`
+}
+
+// statusFetch is the last good fetch of one project.
+type statusFetch struct {
+	Project     string    `json:"project"`
+	LastFetchAt time.Time `json:"lastFetchAt"`
 }
 
 // statusRepository is the repository state of one project.

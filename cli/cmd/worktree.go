@@ -87,7 +87,8 @@ func gitFailure(what, out string, err error) error {
 
 // defaultBranch is the commit-ish a new worktree starts at: the remote branch
 // of the default branch of origin, or the local branch when the remote has none.
-// It fetches the branch first and ignores a failed fetch.
+// It fetches the branch first. A failed fetch changes nothing here, and the
+// observer of ctx learns how it ended.
 func defaultBranch(ctx context.Context, dir string) string {
 	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
@@ -100,7 +101,15 @@ func defaultBranch(ctx context.Context, dir string) string {
 	if branch == "" {
 		return "HEAD"
 	}
-	_, _ = git(fetchCtx, dir, "fetch", "origin", branch)
+	err := retryRefLock(func() error {
+		out, err := git(fetchCtx, dir, "fetch", "origin", branchRefspec(branch))
+		if err != nil {
+			return gitFailure("git fetch", out, err)
+		}
+
+		return nil
+	})
+	observeFetch(ctx, branch, err == nil)
 	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch); err == nil {
 		return "origin/" + branch
 	}

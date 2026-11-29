@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/loupe-ac/loupe/cli/internal/repoentries"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
@@ -16,7 +17,11 @@ func printCheck(out io.Writer, set *rules.Set, path string, states map[string]re
 	waits := false
 	for _, slug := range set.Projects() {
 		if s, ok := states[slug]; ok && s.State != repositoryNone {
-			repositories = append(repositories, repositoryLine(slug, path, s))
+			line := repositoryLine(slug, path, s)
+			if s.LastFetchAt != nil {
+				line += " (last good fetch at " + s.LastFetchAt.Format(time.RFC3339) + ")"
+			}
+			repositories = append(repositories, line)
 			waits = waits || s.needsOwner()
 		}
 	}
@@ -55,7 +60,8 @@ func newBridgeCheckCmd() *cobra.Command {
 			"another does not, a project entry that runs without the variants of a " +
 			"top-level experiment, and a project experiment that covers a kind a top-level " +
 			"experiment also covers. A line for each project with a repository file or a confirmed " +
-			"copy then gives its state.\n\n" +
+			"copy then gives its state. The line ends with the time of the last good fetch, " +
+			"when a bridge or `loupe bridge entries confirm` recorded one for this folder and origin.\n\n" +
 			"The command exits with status 1 when the file does not load, and 0 otherwise.\n\n" +
 			"With --project <slug> --json, it prints one JSON object for that project instead, " +
 			"for discovery to read. The slug is the key of the project in the rule file. The object " +
@@ -74,7 +80,8 @@ func newBridgeCheckCmd() *cobra.Command {
 			"a plugin brings. mcpError holds the reason when a file cannot be read.\n" +
 			"  repository: how the " + repoentries.FilePath + " of the project compares with the confirmed " +
 			"copy, with path, branch, confirmedBlob, pendingBlob and state. The command reads the last " +
-			"fetched ref and fetches nothing. state is none (no file and no copy), confirmed, pending " +
+			"fetched ref and fetches nothing. lastFetchAt is the time of the last good fetch, and is " +
+			"absent when nothing recorded one. state is none (no file and no copy), confirmed, pending " +
 			"(a change waits for `loupe bridge entries confirm`), invalid (the confirmed copy fails its " +
 			"check) or unreadable (git cannot read the ref). invalid and unreadable add reason.",
 		Args: cobra.NoArgs,

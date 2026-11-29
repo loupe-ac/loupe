@@ -148,6 +148,12 @@ func (c *entriesConfirm) project(ctx context.Context, slug string, named bool) (
 	}
 
 	read, found, err := readOriginFile(ctx, c.dirs[slug])
+	// A file that fails a check below still came with a good fetch.
+	if !read.fetchedAt.IsZero() {
+		if werr := writeLastFetch(c.configDir, slug, c.dirs[slug], read.origin, read.fetchedAt); werr != nil {
+			fmt.Fprintln(c.out, escapedLine(fmt.Sprintf("Warning: the time of the fetch of %s is not recorded: %v", slug, werr)))
+		}
+	}
 	if err != nil {
 		return false, err
 	}
@@ -213,6 +219,8 @@ type originFile struct {
 	origin, branch, blob string
 	text                 []byte
 	lost                 string
+	// fetchedAt is the time of a good fetch, and zero with none.
+	fetchedAt time.Time
 }
 
 // readOriginFile fetches the default branch of origin and reads the repository
@@ -223,20 +231,12 @@ type originFile struct {
 func readOriginFile(ctx context.Context, dir string) (read originFile, found bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	read.origin, found, err = repositoryOrigin(ctx, dir)
+	fetched, found, err := fetchOriginDefault(ctx, dir)
+	read.origin, read.branch = fetched.origin, fetched.branch
 	if err != nil || !found {
 		return read, found, err
 	}
-	if read.branch, err = originDefaultBranch(ctx, dir); err != nil {
-		return read, true, err
-	}
-	ref := "+refs/heads/" + read.branch + ":refs/remotes/origin/" + read.branch
-	if _, err := readGit(ctx, dir, nil, "fetch", "--no-tags", "--no-recurse-submodules", "origin", ref); err != nil {
-		return read, true, fmt.Errorf("could not fetch %s from origin: %w", read.branch, err)
-	}
-	if _, err := readGit(ctx, dir, nil, "remote", "set-head", "origin", read.branch); err != nil {
-		return read, true, fmt.Errorf("could not record %s as the default branch of origin: %w", read.branch, err)
-	}
+	read.fetchedAt = time.Now()
 	file, err := repositoryFileOn(ctx, dir, read.branch, nil)
 	if err != nil || file.id == "" {
 		return read, true, err

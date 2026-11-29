@@ -166,7 +166,8 @@ func TestBridgeCheckJSONNamesTheRepositoryLayer(t *testing.T) {
 		t.Fatalf("sources = %v", sources)
 	}
 	want := map[string]any{"path": ".loupe/bridge.yaml", "branch": "main", "confirmedBlob": r.blob(t), "pendingBlob": "", "state": "confirmed"}
-	if len(report.Repository) != len(want) {
+	// The confirm recorded its fetch.
+	if report.Repository["lastFetchAt"] == nil || len(report.Repository) != len(want)+1 {
 		t.Fatalf("repository = %v", report.Repository)
 	}
 	for key, value := range want {
