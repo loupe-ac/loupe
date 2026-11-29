@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -132,11 +133,116 @@ func TestInitKeepsTheAnswersOfTheLaterQuestions(t *testing.T) {
 	w := newEntriesWorld(t, goneBuild)
 	writeFile(t, w.path, strings.Replace(readOrEmpty(t, w.path), "autoUpdate: false\n", "", 1))
 
-	w.run(t, "y\ny\n")
+	out := w.run(t, "n\ny\n")
 
-	if body := readOrEmpty(t, w.path); !strings.Contains(body, "autoUpdate: true") {
-		t.Errorf("the second answer is lost:\n%s", body)
+	if _, ok := storedCopy(t, "dev"); !ok {
+		t.Errorf("the second answer is lost:\n%s", out)
 	}
+	if body := readOrEmpty(t, w.path); !strings.Contains(body, "autoUpdate: false") {
+		t.Errorf("rules:\n%s", body)
+	}
+}
+
+// A stop at a later question would leave a stored copy that no bridge read.
+func TestInitAsksNothingBetweenTheStoreAndTheReload(t *testing.T) {
+	w := newEntriesWorld(t, goneBuild)
+	writeFile(t, w.path, strings.Replace(readOrEmpty(t, w.path), "autoUpdate: false\n", "", 1))
+
+	out := w.run(t, "n\ny\n")
+
+	at := 0
+	for _, want := range []string{"Turn on automatic updates?", "Run these entries for dev?", "Entries: done", "Bridge: done, it reloaded"} {
+		i := strings.Index(out[at:], want)
+		if i < 0 {
+			t.Fatalf("%q is missing or out of order:\n%s", want, out)
+		}
+		at += i
+	}
+}
+
+func TestInitLeavesAHandSetDefaultBranch(t *testing.T) {
+	for name, tc := range map[string]struct{ file, answer string }{
+		"a yes":   {goneBuild, "y\n"},
+		"a no":    {goneBuild, "n\n"},
+		"no file": {"", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newEntriesWorld(t, tc.file)
+			handSet(t, w.repo, "develop")
+
+			w.run(t, tc.answer)
+
+			if got := recordedDefaultBranch(context.Background(), w.dir); got != "develop" {
+				t.Fatalf("origin/HEAD = %q", got)
+			}
+			if tc.answer == "y\n" {
+				wantState(t, stateOf(t, w.path, "dev"), repositoryConfirmed, "main", w.repo.blob(t), "")
+			}
+		})
+	}
+}
+
+// With no record and no set-head, the state would read the branch of git.
+func TestInitConfirmsNothingWhenItCannotRecordTheFetch(t *testing.T) {
+	w := newEntriesWorld(t, goneBuild)
+	handSet(t, w.repo, "develop")
+	configDir, err := config.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := filepath.Join(configDir, fetchRecordFolder)
+	if err := os.RemoveAll(records); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, records, "no folder")
+
+	out := w.run(t, "y\n")
+
+	wantOutput(t, out, "Entries: failed, could not record the fetch")
+	wantOutput(t, whatRemains(t, out), entriesAction("to confirm the entries, because init confirmed nothing."))
+	if _, ok := storedCopy(t, "dev"); ok || strings.Contains(out, "Run these entries") || w.reloads != 0 {
+		t.Errorf("stored = %v, reloads = %d\n%s", ok, w.reloads, out)
+	}
+	if got := recordedDefaultBranch(context.Background(), w.dir); got != "develop" {
+		t.Errorf("origin/HEAD = %q", got)
+	}
+}
+
+// The name is short, because it is part of the path of the control socket.
+func TestInitDrop(t *testing.T) {
+	const dropped = "The running bridge runs no entry of " + repoentries.FilePath
+	says := func(reason string) statusResult {
+		return statusResult{Repositories: []statusRepository{
+			{Project: "dev", repositoryState: repositoryState{State: repositoryInvalid, Reason: reason}},
+		}}
+	}
+	t.Run("bridge", func(t *testing.T) {
+		w := newEntriesWorld(t, goneBuild)
+		fakeBridge(t, w.path, statusOps(says("its flags \x1b[2J refuse it")))
+
+		out := w.run(t, "y\n")
+
+		wantOutput(t, whatRemains(t, out), dropped, `its flags \x1b[2J refuse it`)
+		// A later run stores nothing, and the bridge still drops the copy.
+		wantOutput(t, whatRemains(t, w.run(t, "")), dropped)
+	})
+	t.Run("both", func(t *testing.T) {
+		w := newEntriesWorld(t, goneBuild)
+		configDir, err := config.Dir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		bad := "hooks: []\nwork: {}\n"
+		w.repo.commit(t, bad)
+		w.storeUnchecked(t, configDir, bad)
+		fakeBridge(t, w.path, statusOps(says("bad")))
+
+		last := whatRemains(t, w.run(t, ""))
+
+		if strings.Contains(last, dropped) || strings.Count(last, "The bridge runs no entry of the file") != 1 {
+			t.Errorf("want the line of the bridge check alone:\n%s", last)
+		}
+	})
 }
 
 func TestInitConfirmsNothingWithoutAYes(t *testing.T) {

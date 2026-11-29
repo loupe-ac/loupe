@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -59,7 +60,8 @@ func initEntries(cmd *cobra.Command, path, slug string) initEntriesLeft {
 	}
 	c := &entriesConfirm{
 		rulesPath: path, configDir: configDir, dirs: dirs, via: repoentries.ViaInit,
-		canAsk: isTerminal(cmd.InOrStdin()), in: lineReader(cmd.InOrStdin()), out: preview,
+		canAsk: isTerminal(cmd.InOrStdin()) && showsToPerson(preview), keepOriginHead: true,
+		stdin: cmd.InOrStdin(), in: lineReader(cmd.InOrStdin()), out: preview,
 	}
 	result, detail, err := c.project(cmd.Context(), slug)
 
@@ -107,6 +109,24 @@ func signOfRepositoryFile(ctx context.Context, configDir, slug, dir string) bool
 	defer cancel()
 
 	return compareWithRef(ctx, configDir, slug, dir, record, false).PendingBlob != ""
+}
+
+// droppedCopyAction is the line the owner owes when the running bridge drops
+// the confirmed copy of slug, and is empty when it does not. A bridge checks
+// the copy with its own flags, which init does not know.
+func droppedCopyAction(path, slug string) string {
+	sock, err := socketPath(path)
+	if err != nil || !initBridgeRuns(path) {
+		return ""
+	}
+	// The account step reports a rule file that does not load.
+	problems, err := droppedCopies(sock, path, true)
+	reason, dropped := problems[slug]
+	if err != nil || !dropped {
+		return ""
+	}
+
+	return escapedLine(fmt.Sprintf("Fix %s or the flags of the running bridge. The running bridge runs no entry of %s for project %s, because %s. It checks the file with its own --permission-mode and --model flags.", path, repoentries.FilePath, slug, reason))
 }
 
 func ruleProjectDirs(path string) (map[string]string, error) {

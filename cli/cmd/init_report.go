@@ -118,6 +118,8 @@ func checkInitBridge(path, slug string) initBridgeCheck {
 		if scripts := setupScripts(report.Dir); len(scripts) > 0 {
 			out.note += fmt.Sprintf(" The project folder holds these setup scripts: %s. No before command runs a script for these kinds.", strings.Join(scripts, ", "))
 		}
+		// The names of the scripts come from the repository.
+		out.note = escapedLine(out.note)
 	}
 
 	return out

@@ -48,7 +48,8 @@ func newBridgeEntriesConfirmCmd() *cobra.Command {
 			"confirmed copy. For a project folder with no git origin, the command offers to " +
 			"remove that copy.\n\n" +
 			"With no --project, it asks about each project of the rule file that has a change, one " +
-			"at a time. With no terminal on stdin, it confirms nothing unless you pass --yes. It " +
+			"at a time. With no terminal on stdin, or with its output in a file or a pipe, it " +
+			"confirms nothing unless you pass --yes. It drops what you typed before the question. It " +
 			"also confirms nothing when the fetch fails or the file fails its check.\n\n" +
 			"The command exits with status 1 when a project with a change is not confirmed, or " +
 			"when the bridge drops a copy that it stored.",
@@ -77,6 +78,10 @@ type entriesConfirm struct {
 	dirs                 map[string]string
 	via                  repoentries.Via
 	yes, canAsk          bool
+	// keepOriginHead leaves origin/HEAD alone, which a person can set. The state
+	// then reads the branch of the fetch record, so that record must be written.
+	keepOriginHead bool
+	stdin          io.Reader
 	// in buffers stdin once, so no answer of a later question is lost.
 	in  *bufio.Reader
 	out io.Writer
@@ -110,8 +115,9 @@ func confirmEntries(cmd *cobra.Command, rulesPath, project string, yes bool) err
 		return err
 	}
 	c := &entriesConfirm{
-		rulesPath: path, configDir: configDir, dirs: dirs, via: repoentries.ViaTerminal, yes: yes, canAsk: isTerminal(cmd.InOrStdin()),
-		in: lineReader(cmd.InOrStdin()), out: cmd.OutOrStdout(),
+		rulesPath: path, configDir: configDir, dirs: dirs, via: repoentries.ViaTerminal, yes: yes,
+		canAsk: isTerminal(cmd.InOrStdin()) && showsToPerson(cmd.OutOrStdout()),
+		stdin:  cmd.InOrStdin(), in: lineReader(cmd.InOrStdin()), out: cmd.OutOrStdout(),
 	}
 
 	var failed []error
@@ -172,11 +178,14 @@ func (c *entriesConfirm) project(ctx context.Context, slug string) (result confi
 	record, readErr := repoentries.Read(c.configDir, slug)
 	hasCopy := !errors.Is(readErr, fs.ErrNotExist)
 
-	read, found, err := readOriginFile(ctx, c.dirs[slug])
+	read, found, err := readOriginFile(ctx, c.dirs[slug], !c.keepOriginHead)
 	// A file that fails a check below still came with a good fetch.
 	if !read.fetchedAt.IsZero() {
 		fetched := fetchRecord{Dir: c.dirs[slug], OriginURL: read.origin, Branch: read.branch, FetchedAt: read.fetchedAt}
 		if werr := writeLastFetch(c.configDir, slug, fetched); werr != nil {
+			if c.keepOriginHead {
+				return entriesFailed, "", fmt.Errorf("could not record the fetch of %s: %w", c.dirs[slug], werr)
+			}
 			// An old record would override the branch that confirm read.
 			removeFetchRecord(c.configDir, slug)
 			fmt.Fprintln(c.out, escapedLine(fmt.Sprintf("Warning: the time of the fetch of %s is not recorded: %v", slug, werr)))
@@ -217,6 +226,10 @@ func (c *entriesConfirm) project(ctx context.Context, slug string) (result confi
 		if !c.canAsk {
 			return entriesNoTerminal, "", fmt.Errorf("nobody can answer here, so nothing is confirmed: run `%s` in a terminal, or pass --yes", confirmCommand(slug, c.rulesPath))
 		}
+		// An answer typed before this point answers a diff that nobody saw.
+		if err := discardTypedInput(c.stdin, c.in); err != nil {
+			return entriesFailed, "", fmt.Errorf("could not drop the input typed before the question: %w", err)
+		}
 		if !confirmNo(c.out, c.in, "Run these entries for "+slug+"?") {
 			return entriesDeclined, "", errors.New("nothing is confirmed")
 		}
@@ -254,9 +267,9 @@ type originFile struct {
 // readOriginFile fetches the default branch of origin and reads the repository
 // file on it. It resolves the blob once and reads the text by that id, so a ref
 // that moves afterwards changes nothing. found is false for a folder with no
-// git or no origin. After the fetch, it records the branch as the default one
-// of origin, because the owner asked for it.
-func readOriginFile(ctx context.Context, dir string) (read originFile, found bool, err error) {
+// git or no origin. With setHead, it records the fetched branch as the default
+// one of origin, because the owner asked for it.
+func readOriginFile(ctx context.Context, dir string, setHead bool) (read originFile, found bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	fetched, found, err := fetchOriginDefault(ctx, dir, nil)
@@ -264,8 +277,10 @@ func readOriginFile(ctx context.Context, dir string) (read originFile, found boo
 	if err != nil || !found {
 		return read, found, err
 	}
-	if _, err := readGit(ctx, dir, nil, "remote", "set-head", "origin", read.branch); err != nil {
-		return read, true, fmt.Errorf("could not record %s as the default branch of origin: %w", read.branch, err)
+	if setHead {
+		if _, err := readGit(ctx, dir, nil, "remote", "set-head", "origin", read.branch); err != nil {
+			return read, true, fmt.Errorf("could not record %s as the default branch of origin: %w", read.branch, err)
+		}
 	}
 	read.fetchedAt = time.Now()
 	file, err := repositoryFileOn(ctx, dir, read.branch, nil)

@@ -705,7 +705,7 @@ func TestTheFetchOfConfirmKeepsTheTerminalSession(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _, _ = readOriginFile(ctx, r.dir)
+		_, _, _ = readOriginFile(ctx, r.dir, true)
 	}()
 	defer func() { cancel(); <-done }()
 
