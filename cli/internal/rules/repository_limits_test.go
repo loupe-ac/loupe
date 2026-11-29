@@ -273,6 +273,8 @@ func TestAnExperimentOnAKindThatNoDroppedCopyListedStillFailsTheLoad(t *testing.
 
 	for name, repo := range map[string]map[string]string{
 		"no copy":                      nil,
+		"a null work":                  {"loupe": "work:\n"},
+		"an empty first document":      {"loupe": "---\n---\nwork:\n  fix: {prompt: y, permissions: full}\n"},
 		"a good copy without the kind": {"loupe": "work:\n  other: {prompt: y}\n"},
 		"a dropped copy without it":    {"loupe": "work:\n  fix: {prompt: y, permissions: full}\n"},
 		"a dropped copy of another":    {"plans": "work:\n  triage: {prompt: y, permissions: full}\n"},
@@ -332,7 +334,5 @@ func TestARepositoryPastTheCommandEntriesOfAHeartbeatIsDropped(t *testing.T) {
 
 	// A rule file past the limit on its own drops no copy that adds no row.
 	alone := machineFile(t, "", sharedFix+strings.TrimPrefix(commandKinds("", "s", 49), "work:\n")+"  s49: {action: command, run: [make]}\n  s50: {action: command, run: [make]}\n")
-	if _, err := ParseWith([]byte(alone), Defaults{}, texts(map[string]string{"loupe": "work:\n  fix: {prompt: y}\n"})); err != nil {
-		t.Fatal(err)
-	}
+	noProblems(t, parseRepo(t, alone, map[string]string{"loupe": "work:\n  fix: {prompt: y}\n"}))
 }

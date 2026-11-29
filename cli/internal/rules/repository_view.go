@@ -68,12 +68,11 @@ func hiddenInYAML(r rune) bool {
 	return r != '\n' && Hidden(r)
 }
 
-// RenderRepositoryEntries gives each entry of a repository file as YAML, by
-// kind. It decodes the file as the bridge does and writes what it decoded. It
-// leaves out each empty setting, and keeps each element of a list. A string
-// with a hidden rune is double-quoted with that rune escaped, so it never reads
-// as a string that holds the text of the escape. It refuses a result that is
-// too long, and never cuts one.
+// RenderRepositoryEntries gives each entry of a repository file, as the bridge
+// decodes it, as YAML by kind. It leaves out each empty setting, and keeps each
+// element of a list. A string with a hidden rune is double-quoted and escaped,
+// so it never reads as the text of the escape. It refuses a result that is too
+// long, and never cuts one.
 func RenderRepositoryEntries(text []byte) (map[string]string, error) {
 	var f repositoryFile
 	if _, err := repoentries.Decode(text, &f); err != nil {

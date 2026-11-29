@@ -2360,8 +2360,9 @@ takes nothing. No entry takes `prompt`, `before`, `refresh`, `reset` or
 
 An experiment of the project in `rules.yaml` can cover a repository entry, also
 of a kind that only the repository lists. The file then loads only while a
-confirmed copy lists that kind, or while the bridge drops the copy of the
-project. With no copy at all, the kind has no entry and the file fails to load.
+confirmed copy lists that kind, or while the bridge drops a copy that
+[may list it](#a-copy-that-fails-its-check). With no copy at all, the kind has
+no entry and the file fails to load.
 A top-level experiment covers the shared entry only.
 
 ### Permission rules

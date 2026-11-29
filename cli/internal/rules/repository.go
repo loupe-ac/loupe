@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -131,17 +132,31 @@ func ConfirmedEntries(data []byte) (map[string]RepositoryText, error) {
 // mayList reports whether a repository file lists a kind. A file whose list
 // cannot be read may list any kind.
 func mayList(text RepositoryText) func(kind string) bool {
-	var f struct {
-		Work map[string]any `yaml:"work"`
+	anyKind := func(string) bool { return true }
+	if text.Err != nil {
+		return anyKind
 	}
-	if text.Err != nil || yaml.Unmarshal(text.Text, &f) != nil || f.Work == nil {
-		return func(string) bool { return true }
-	}
+	// As the check of the file does, skip each empty document.
+	docs := yaml.NewDecoder(bytes.NewReader(text.Text))
+	for {
+		var doc map[string]any
+		if docs.Decode(&doc) != nil {
+			return anyKind
+		}
+		if doc == nil {
+			continue
+		}
+		value, present := doc["work"]
+		work, ok := value.(map[string]any)
+		if !present || value != nil && !ok {
+			return anyKind
+		}
 
-	return func(kind string) bool {
-		_, ok := f.Work[kind]
+		return func(kind string) bool {
+			_, listed := work[kind]
 
-		return ok
+			return listed
+		}
 	}
 }
 

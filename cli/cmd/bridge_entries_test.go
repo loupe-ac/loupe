@@ -623,6 +623,8 @@ func TestConfirmReadsTheFileInATreelessClone(t *testing.T) {
 	if record, _ := storedCopy(t, "loupe"); record.Text != repoBuild {
 		t.Fatalf("record = %+v", record)
 	}
+	// The confirmation fetched the trees that the offline check reads.
+	wantState(t, stateOf(t, path, "loupe"), repositoryConfirmed, "main", r.blob(t), "")
 }
 
 func TestConfirmOffersToRemoveTheCopyOfAFolderWithNoOrigin(t *testing.T) {

@@ -380,15 +380,11 @@ func (s *Set) rawEntryFor(slug, kind string) (WorkEntry, bool) {
 	return w, ok
 }
 
-// attachProjectExperiments checks the experiments block of one project and
-// gives each covered kind its experiment. The repository entry of the kind
-// takes the experiment, else the project entry. Otherwise the project gets a
-// copy of the shared entry that holds it. It runs after the project entries,
-// the repository entries and the shared experiments.
-//
-// dropped is nil unless the set dropped the repository file of the project, and
-// reports whether that file may list a kind. An experiment can need such an
-// entry. It then leaves that kind aside, so the rule file still loads.
+// attachProjectExperiments checks the experiments of one project and gives
+// each covered kind its own: on the repository entry, else the project entry,
+// else a copy of the shared one. It runs after all entries and the shared
+// experiments. dropped is nil unless the set dropped the repository file, and
+// says which kinds that file may list. The set leaves aside one it cannot cover.
 func (s *Set) attachProjectExperiments(slug string, f File, declared []string, root *yaml.Node, dropped func(kind string) bool) []error {
 	blocks := f.Projects[slug].Experiments
 	if len(blocks) == 0 {
