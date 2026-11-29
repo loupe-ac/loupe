@@ -1,8 +1,11 @@
 {# twig-cs-fixer-disable #}{% autoescape false %}
 import React from 'react';
 
-export function {{ entry.name }}({ label, text, copyLabel, className: extra, children, ...rest }) {
+export function {{ entry.name }}({ label, text, copyLabel, wrap = false, className: extra, children, ...rest }) {
     const classes = ['{{ entry.rootClass }}'];
+    if (wrap) {
+        classes.push('{{ entry.rootClass }}--wrap');
+    }
     if (extra) {
         classes.push(extra);
     }

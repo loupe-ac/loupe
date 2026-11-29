@@ -1,4 +1,5 @@
 {# twig-cs-fixer-disable #}{% autoescape false %}
       <{{ entry.name }} label="Terminal" text="claude mcp add --transport http loupe https://loupe.example/mcp" copyLabel="Copy" />
       <{{ entry.name }} label="Read only" text="No copy button here" />
+      <{{ entry.name }} label="Wrapped" text="run: [sh, -c, 'a long command line that wraps in place of a sideways scroll, so a reader sees every part of it before a yes']" wrap />
 {% endautoescape %}
