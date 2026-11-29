@@ -819,9 +819,9 @@ record holds no claim token.
 | 422 | `capability_missing` | the bridge does not report `work-requests` and `waits`, or the capability the request needs |
 | 429 | `rate_limited` | more than 60 claims in one minute from one token |
 
-A request with the capability `add-entry` or `confirm-entries` is the one
-exception to `account_unknown`. The bridge starts no agent for it, so its claim
-names no account, and the server takes that claim.
+A request with the capability `run-command`, `add-entry` or `confirm-entries`
+is the one exception to `account_unknown`. The bridge starts no agent for it, so
+its claim names no account, and the server takes that claim.
 
 A refused claim leaves the request open and spends no retry. The bridge tries
 again at the next offer. A bridge from before the account field sends no

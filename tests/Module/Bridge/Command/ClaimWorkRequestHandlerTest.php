@@ -399,6 +399,8 @@ final class ClaimWorkRequestHandlerTest extends KernelTestCase
     {
         yield 'add an entry' => [Bridge::CAPABILITY_ADD_ENTRY];
         yield 'confirm the repository entries' => [Bridge::CAPABILITY_CONFIRM_ENTRIES];
+        // A run on a card names the entry as its kind. The bridge lists no account for a command, and it also refuses a missing entry with no account.
+        yield 'run a command on an item with no card' => [Bridge::CAPABILITY_RUN_COMMAND];
     }
 
     /** The bridge starts no agent for these, so it names no account, whatever its app prompts account takes. */
@@ -410,7 +412,24 @@ final class ClaimWorkRequestHandlerTest extends KernelTestCase
         $bridge->workKinds = ['implement'];
         $bridge->accounts[] = ['name' => 'prompts', 'harness' => 'claude', 'state' => 'ready', 'reason' => null, 'kinds' => [], 'appPrompts' => true];
         $project = $this->em()->find(Project::class, Uuid::fromString($bridge->projects[0])) ?? throw new \LogicException('The scenario seeds a project.');
-        $request = $this->seedWorkRequest($this->em(), $project, kind: $capability, capability: $capability, subject: new WorkSubject(InboxItem::SUBJECT_TYPE, Uuid::v7()));
+        $kind = Bridge::CAPABILITY_RUN_COMMAND === $capability ? 'deploy' : $capability;
+        $request = $this->seedWorkRequest($this->em(), $project, kind: $kind, capability: $capability, subject: new WorkSubject(InboxItem::SUBJECT_TYPE, Uuid::v7()));
+
+        $result = $this->claim($owner, $bridge, $request, null);
+
+        self::assertNull($result->refusal);
+        self::assertSame(WorkRequestState::Claimed, $result->request?->state);
+    }
+
+    /** A command entry of the card can be gone, so the kind is in no list when the bridge claims the request to refuse it. */
+    public function test_a_command_run_on_a_card_needs_no_account(): void
+    {
+        [$owner, $bridge] = $this->scenario('claim-handler-card-command', WorkRequestState::Open);
+        $bridge->capabilities = [Bridge::CAPABILITY_WORK_REQUESTS, Bridge::CAPABILITY_WAITS, Bridge::CAPABILITY_RUN_COMMAND];
+        $bridge->workKinds = ['implement'];
+        $bridge->accounts[] = ['name' => 'prompts', 'harness' => 'claude', 'state' => 'ready', 'reason' => null, 'kinds' => [], 'appPrompts' => true];
+        $project = $this->em()->find(Project::class, Uuid::fromString($bridge->projects[0])) ?? throw new \LogicException('The scenario seeds a project.');
+        $request = $this->seedWorkRequest($this->em(), $project, kind: 'deploy', capability: Bridge::CAPABILITY_RUN_COMMAND, subject: WorkSubject::card(Uuid::v7()));
 
         $result = $this->claim($owner, $bridge, $request, null);
 
