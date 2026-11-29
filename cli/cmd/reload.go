@@ -287,6 +287,7 @@ func (r *router) swap(b built, seq uint64) reloadResult {
 	warnUnknownModes(r.log, set)
 	warnMovedHooks(r.log, set)
 	warnAgentsOff(r.log, set)
+	warnRepositoryEntries(r.log, set)
 	warnCommandEntriesCut(r.log, set)
 	warnAccountsOff(r.log, b.accounts)
 	if off := set.AccountsOff(); len(off) > 0 {
@@ -347,41 +348,39 @@ func (r *router) pruneLocked(set *rules.Set, gone []string) {
 
 // diffRules names the work kinds the new set adds, removes and changes. A
 // kind changes when any field of its entry differs after the defaults are
-// filled. It also names each project of both sets whose dir changed.
+// filled. An entry that a project runs in place of a shared one reads
+// <slug>/<kind>. It also names each project of both sets whose dir changed.
 func diffRules(old, set *rules.Set) reloadResult {
 	res := reloadResult{OK: true, Projects: set.Projects()}
-	// Each map is compared on its own: the shared one by kind, and each project
-	// by <slug>/<kind>.
-	diff := func(name string, prev, entry rules.WorkEntry, was, is bool) {
+	diff := func(name string, prev, entry rules.WorkEntry, was, is, moved bool) {
 		switch {
 		case !was && is:
 			res.Added = append(res.Added, name)
 		case was && !is:
 			res.Removed = append(res.Removed, name)
-		case was && !reflect.DeepEqual(prev, entry):
+		case was && (moved || !reflect.DeepEqual(prev, entry)):
 			res.Changed = append(res.Changed, name)
 		}
 	}
 	for _, kind := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(set.SharedWorkKinds(), old.SharedWorkKinds())))) {
 		prev, was := old.SharedWorkEntry(kind)
 		entry, is := set.SharedWorkEntry(kind)
-		diff(kind, prev, entry, was, is)
+		diff(kind, prev, entry, was, is, false)
 	}
 	for _, slug := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(set.Projects(), old.Projects())))) {
-		// A covered copy reads <slug>/<kind> too. The entry the project lists
-		// wins over the copy, so a switch between the two reads as a change.
-		projectEntry := func(rs *rules.Set, kind string) (rules.WorkEntry, bool) {
-			if w, ok := rs.ProjectWorkEntry(slug, kind); ok {
-				return w, true
-			}
-
-			return rs.CoveredWorkEntry(slug, kind)
-		}
-		kinds := slices.Concat(set.ProjectWorkKinds(slug), old.ProjectWorkKinds(slug), set.CoveredWorkKinds(slug), old.CoveredWorkKinds(slug))
+		kinds := slices.Concat(set.OwnKinds(slug), old.OwnKinds(slug))
 		for _, kind := range slices.Compact(slices.Sorted(slices.Values(kinds))) {
-			prev, was := projectEntry(old, kind)
-			entry, is := projectEntry(set, kind)
-			diff(slug+"/"+kind, prev, entry, was, is)
+			prev, wasLayer, was := old.OwnEntryFor(slug, kind)
+			entry, layer, is := set.OwnEntryFor(slug, kind)
+			if !is {
+				layer = wasLayer
+			}
+			name := slug + "/" + kind
+			if layer == rules.LayerRepository {
+				name += " (repository)"
+			}
+			// A switch of layer is a change, also between two equal entries.
+			diff(name, prev, entry, was, is, wasLayer != layer)
 		}
 	}
 	for _, slug := range set.Projects() {

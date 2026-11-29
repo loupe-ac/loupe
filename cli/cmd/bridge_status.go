@@ -84,7 +84,8 @@ func newBridgeStatusCmd() *cobra.Command {
 			"socket. It makes no network call. For each bridge it prints the rule file, the " +
 			"process id, the CLI version, the log file, whether the login is valid, the time of " +
 			"the last heartbeat the server accepted, the last warning or error of the log, and " +
-			"each worker that runs.\n\n" +
+			"each worker that runs. It also prints a line for each project whose repository entries " +
+			"wait for you.\n\n" +
 			"A bridge on an older CLI cannot report its status. The command says so, and " +
 			"`loupe update` fixes it.\n\n" +
 			"The command exits with status 1 when no bridge runs, or when a bridge shown waits " +
@@ -183,7 +184,10 @@ func printBridge(out io.Writer, b bridgeReport) {
 		fmt.Fprintln(out, "  Last error:  none")
 	}
 	for _, w := range s.Warnings {
-		fmt.Fprintf(out, "  Warning:     %s\n", w)
+		fmt.Fprintf(out, "  Warning:     %s\n", escapedLine(w))
+	}
+	for _, repo := range s.Repositories {
+		fmt.Fprintf(out, "  Repository:  %s\n", repositoryLine(repo.Project, s.RulesPath, repo.repositoryState))
 	}
 	if len(s.Workers) == 0 {
 		fmt.Fprintln(out, "  Workers:     none running")

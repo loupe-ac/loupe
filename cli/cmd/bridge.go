@@ -59,7 +59,7 @@ func newBridgeCmd() *cobra.Command {
 		Use:   "bridge",
 		Short: "Run Loupe work requests in local workers",
 	}
-	cmd.AddCommand(newBridgeRunCmd(), newBridgeReloadCmd(), newBridgeStopCmd(), newBridgeStatusCmd(), newBridgeCheckCmd(), newBridgePreflightCmd(), newBridgeHooksCmd(), newBridgeLogsCmd())
+	cmd.AddCommand(newBridgeRunCmd(), newBridgeReloadCmd(), newBridgeStopCmd(), newBridgeStatusCmd(), newBridgeCheckCmd(), newBridgeEntriesCmd(), newBridgePreflightCmd(), newBridgeHooksCmd(), newBridgeLogsCmd())
 
 	return cmd
 }
@@ -336,6 +336,7 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 	warnUnknownModes(r.log, set)
 	warnMovedHooks(r.log, set)
 	warnAgentsOff(r.log, set)
+	warnRepositoryEntries(r.log, set)
 	warnCommandEntriesCut(r.log, set)
 	warnAccountsOff(r.log, accounts)
 
@@ -387,6 +388,16 @@ func warnMovedHooks(log *slog.Logger, set *rules.Set) {
 		if e.Moved() {
 			log.Warn("hook_package_moved", "hook", e.ID(), "fix", "loupe bridge hooks install "+e.CanonicalID()+"@"+e.Ref)
 		}
+	}
+}
+
+// warnRepositoryEntries names each project whose repository entries the set
+// dropped, and why.
+func warnRepositoryEntries(log *slog.Logger, set *rules.Set) {
+	problems := set.RepositoryProblems()
+	for _, slug := range slices.Sorted(maps.Keys(problems)) {
+		log.Warn("repository_entries_invalid", "project", slug, "error", problems[slug],
+			"message", "The bridge runs no entry of the repository file of this project.")
 	}
 }
 
@@ -761,7 +772,7 @@ func logStaged(log *slog.Logger, from string) stagedHook {
 func announce(ctx context.Context, client heartbeatSender, bridgeID string, set *rules.Set, identities *identityReporter, log *slog.Logger) {
 	body := heartbeatBody(set)
 	body.GitIdentities = identities.start(ctx, set)
-	body.Capabilities = slices.Concat(bridgeCapabilities, body.Capabilities)
+	body.Capabilities = slices.Concat(rules.BridgeCapabilities, body.Capabilities)
 	if _, err := client.Heartbeat(ctx, bridgeID, body); err != nil {
 		log.Warn("start_heartbeat_failed", "error", err.Error())
 	}
@@ -867,6 +878,7 @@ func (r *router) status() statusResult {
 		Warnings:  r.rules().Warnings(),
 
 		CodexPlugins: r.codexHomeReports(),
+		Repositories: waitingRepositories(r.rules()),
 	}
 	if g := currentBridgeGate(); g != nil && g.expired() {
 		res.Login = loginExpired
@@ -895,6 +907,20 @@ func (r *router) status() statusResult {
 	slices.SortFunc(res.Workers, func(a, b statusWorker) int { return a.StartedAt.Compare(b.StartedAt) })
 
 	return res
+}
+
+// waitingRepositories lists, in slug order, each project whose repository
+// entries wait for a person.
+func waitingRepositories(set *rules.Set) []statusRepository {
+	states := repositoryStates(context.Background(), set, statusStateTimeout)
+	var out []statusRepository
+	for _, slug := range set.Projects() {
+		if s := states[slug]; s.needsOwner() {
+			out = append(out, statusRepository{Project: slug, repositoryState: s})
+		}
+	}
+
+	return out
 }
 
 // useInstalledBinary makes the credential helpers and the MCP server of each

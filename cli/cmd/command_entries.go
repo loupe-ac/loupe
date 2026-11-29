@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +14,9 @@ import (
 	"github.com/loupe-ac/loupe/cli/internal/api"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 )
+
+// maxTimeoutText is the longest timeout text the server takes.
+const maxTimeoutText = 20
 
 // worktreeTimeout bounds the git calls of one heartbeat, all projects together.
 const worktreeTimeout = 5 * time.Second
@@ -40,6 +44,11 @@ func commandEntryReports(set *rules.Set) []api.CommandEntryReport {
 		timeout := c.Entry.Timeout
 		if timeout == "" {
 			timeout = strings.TrimSuffix(rules.DefaultCommandTimeout.String(), "0s")
+		}
+		// A rule file can write a duration at a length that makes the server
+		// refuse the whole heartbeat.
+		if d, err := time.ParseDuration(timeout); err == nil && len(timeout) > maxTimeoutText {
+			timeout = d.String()
 		}
 		var except []string
 		for _, slug := range c.Except {
@@ -162,13 +171,24 @@ func withoutCredentials(remote string) string {
 	if len(remote) > maxRemoteURL {
 		return ""
 	}
-	if u, err := url.Parse(remote); err == nil && u.User != nil {
+	u, err := url.Parse(remote)
+	if err != nil {
+		return redactURLs(remote)
+	}
+	if u.User != nil {
 		u.User = nil
 
 		return u.String()
 	}
 
 	return remote
+}
+
+var urlUser = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s'"]*@`)
+
+// redactURLs drops the user and password of every URL in text.
+func redactURLs(text string) string {
+	return urlUser.ReplaceAllString(text, "$1")
 }
 
 // listWorktrees reads `git worktree list --porcelain` in dir. It reads git

@@ -311,8 +311,17 @@ type statusResult struct {
 	// Warnings lists what the rule file gets wrong without failing to load,
 	// such as a setup command that its project folder lacks.
 	Warnings []string `json:"warnings,omitempty"`
+	// Repositories lists each project whose repository entries wait for a
+	// person. An older bridge sends none.
+	Repositories []statusRepository `json:"repositories,omitempty"`
 	// Problems holds the refusal of a bridge that cannot answer the op.
 	Problems []string `json:"problems,omitempty"`
+}
+
+// statusRepository is the repository state of one project.
+type statusRepository struct {
+	Project string `json:"project"`
+	repositoryState
 }
 
 // statusError is the last record of the log at the level Warn or above.

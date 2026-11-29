@@ -25,6 +25,7 @@ import (
 	"github.com/loupe-ac/loupe/cli/internal/api"
 	"github.com/loupe-ac/loupe/cli/internal/directive"
 	"github.com/loupe-ac/loupe/cli/internal/event"
+	"github.com/loupe-ac/loupe/cli/internal/repoentries"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -388,6 +389,15 @@ type Set struct {
 	// project experiment covers, for a kind the project does not list itself.
 	// entryFor reads it after projectWork.
 	coveredWork map[string]map[string]WorkEntry
+	// repoWork maps a project slug to the entries its confirmed repository
+	// file lists. entryFor reads it first.
+	repoWork map[string]map[string]WorkEntry
+	// repoProblems maps a project slug to why the set dropped its repository
+	// entries.
+	repoProblems map[string]string
+	// setAside notes each coverage of a project experiment that the set leaves
+	// out because it dropped the repository file of the project.
+	setAside map[string][]string
 	// appPrompts runs the app prompt of a kind that work does not hold, with
 	// appRun.
 	appPrompts bool
@@ -423,8 +433,8 @@ var ErrMissing = errors.New("the file does not exist")
 // ErrEmpty marks a rule file that holds no YAML document.
 var ErrEmpty = errors.New("the file is empty")
 
-// Load reads and validates the rule file at path. The caller names the path in
-// the error.
+// Load reads and validates the rule file at path, with the confirmed
+// repository entries of the setup. The caller names the path in the error.
 func Load(path string, defaults Defaults) (*Set, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -434,23 +444,30 @@ func Load(path string, defaults Defaults) (*Set, error) {
 		return nil, fmt.Errorf("read rule file: %w", err)
 	}
 
-	return Parse(data, defaults)
+	return ParseStored(data, defaults)
 }
 
 func withExample(err error) error {
 	return fmt.Errorf("%w, and the bridge needs rules to know what to run. An example:\n\n%s", err, Example)
 }
 
-// Parse validates a rule file's contents. A field the format does not define is
-// an error, so a misspelt key fails at start instead of being ignored. The
-// caller checks defaults with Defaults.Check.
+// Parse validates a rule file's contents, with no repository entries. A field
+// the format does not define is an error, so a misspelt key fails at start
+// instead of being ignored. The caller checks defaults with Defaults.Check.
 func Parse(data []byte, defaults Defaults) (*Set, error) {
+	return ParseWith(data, defaults, nil)
+}
+
+// parseLayers is one pass of ParseWith. It returns the fault of each project of
+// repo that causes an error. With any fault, it returns no set and no error.
+// dropped holds the files that an earlier pass took out of repo.
+func parseLayers(data []byte, defaults Defaults, repo, dropped map[string]RepositoryText) (*Set, map[string]error, error) {
 	f, root, err := decodeFile(data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	s := &Set{dirs: map[string]string{}, work: map[string]WorkEntry{}, projectWork: map[string]map[string]WorkEntry{}, coveredWork: map[string]map[string]WorkEntry{}, autoUpdate: f.AutoUpdate != nil && *f.AutoUpdate, autoUpdateSet: f.AutoUpdate != nil, acceptEntries: f.AcceptEntries, noCollect: f.Collect != nil && !*f.Collect, openRouterPrices: f.OpenRouterPrices != nil && *f.OpenRouterPrices}
+	s := &Set{dirs: map[string]string{}, work: map[string]WorkEntry{}, projectWork: map[string]map[string]WorkEntry{}, coveredWork: map[string]map[string]WorkEntry{}, repoWork: map[string]map[string]WorkEntry{}, autoUpdate: f.AutoUpdate != nil && *f.AutoUpdate, autoUpdateSet: f.AutoUpdate != nil, acceptEntries: f.AcceptEntries, noCollect: f.Collect != nil && !*f.Collect, openRouterPrices: f.OpenRouterPrices != nil && *f.OpenRouterPrices}
 	s.appPrompts, s.defaults, s.fileDefaults = f.AppPrompts != nil && *f.AppPrompts, defaults, f.Defaults
 	if keyNode(root, "accounts") == nil {
 		s.agentsOff = agentsOffNoAccounts
@@ -488,10 +505,6 @@ func Parse(data []byte, defaults Defaults) (*Set, error) {
 		}
 		s.dirs[slug] = dir
 	}
-	listsWork := len(f.Work) > 0 || slices.ContainsFunc(slices.Collect(maps.Values(f.Projects)), func(p Project) bool { return len(p.Work) > 0 })
-	if !listsWork && !s.appPrompts {
-		errs = append(errs, errors.New("the rule file has no work, and no appPrompts: true"))
-	}
 	name, err := bridgeName(f.Name)
 	if err != nil {
 		errs = append(errs, err)
@@ -525,7 +538,24 @@ func Parse(data []byte, defaults Defaults) (*Set, error) {
 	for _, slug := range slices.Sorted(maps.Keys(f.Projects)) {
 		errs = append(errs, s.checkProjectWork(slug, f.Projects[slug], f.WorkerPools, pools, known, declared, root)...)
 	}
-	covered, experimentErrs := checkExperiments(func(kind string) (WorkEntry, bool) { w, ok := s.work[kind]; return w, ok }, f.Experiments, "")
+	faults := map[string]error{}
+	for _, slug := range slices.Sorted(maps.Keys(f.Projects)) {
+		text, ok := repo[slug]
+		if !ok {
+			continue
+		}
+		entries, err := s.checkRepository(slug, text, f.WorkerPools, pools, known, declared)
+		if err != nil {
+			faults[slug] = err
+		} else if len(entries) > 0 {
+			s.repoWork[slug] = entries
+		}
+	}
+	listsWork := len(f.Work) > 0 || len(s.repoWork) > 0 || slices.ContainsFunc(slices.Collect(maps.Values(f.Projects)), func(p Project) bool { return len(p.Work) > 0 })
+	if !listsWork && !s.appPrompts {
+		errs = append(errs, errors.New("the rule file has no work, and no appPrompts: true"))
+	}
+	covered, experimentErrs := checkExperiments(func(kind string) (WorkEntry, bool) { w, ok := s.work[kind]; return w, ok }, f.Experiments, "", nil)
 	errs = append(errs, experimentErrs...)
 	for _, kind := range slices.Sorted(maps.Keys(covered)) {
 		e := covered[kind]
@@ -534,7 +564,26 @@ func Parse(data []byte, defaults Defaults) (*Set, error) {
 		w.experiment = &e
 		s.work[kind] = w
 	}
-	errs = append(errs, s.attachProjectExperiments(f, declared, root)...)
+	for _, slug := range slices.Sorted(maps.Keys(f.Projects)) {
+		var lists func(string) bool
+		if text, ok := dropped[slug]; ok {
+			lists = mayList(text)
+		}
+		slugErrs := s.attachProjectExperiments(slug, f, declared, root, lists)
+		errs = append(errs, slugErrs...)
+		// A repository entry can be why an experiment of its project fails.
+		if _, layered := repo[slug]; layered && len(slugErrs) > 0 && faults[slug] == nil {
+			faults[slug] = fmt.Errorf("%s: %w", repoentries.FilePath, errors.Join(slugErrs...))
+		}
+	}
+	for slug, fault := range s.launchFaults(f.Launch) {
+		if faults[slug] == nil {
+			faults[slug] = fault
+		}
+	}
+	if len(faults) > 0 {
+		return nil, faults, nil
+	}
 	if s.appPrompts {
 		if err := checkPool("", f.WorkerPools, pools, known, s.maxWorkers); err != nil {
 			errs = append(errs, fmt.Errorf("appPrompts: %w", err))
@@ -550,13 +599,16 @@ func Parse(data []byte, defaults Defaults) (*Set, error) {
 	errs = append(errs, checkHooks(f.Hooks)...)
 	s.hooks = f.Hooks
 	if !listsWork && !s.appPrompts {
-		return nil, withExample(errors.Join(errs...))
+		return nil, nil, withExample(errors.Join(errs...))
 	}
 	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
+		return nil, nil, errors.Join(errs...)
+	}
+	if faults := s.reportFaults(); len(faults) > 0 {
+		return nil, faults, nil
 	}
 
-	return s, nil
+	return s, nil, nil
 }
 
 // checkAccounts validates each account, and returns them with their paths
@@ -746,19 +798,10 @@ func (s *Set) resolve(account, model, level string, interactive bool) RunSetting
 	name := cmp.Or(account, s.fileDefaults.Account)
 	a := s.accounts[name]
 	r := RunSettings{Account: name, Harness: a.Harness, ConfigDir: a.ConfigDir, Model: cmp.Or(model, a.Model, s.defaults.Model), Permissions: level}
-	modes, flagMode := levelModes(a.Harness), s.defaults.PermissionMode
 	if a.Harness == HarnessCodex {
-		// The bridge flags name Claude Code values, which Codex would refuse.
-		r.ConfigDir, r.Profile, r.Model, flagMode = a.CodexHome, a.Profile, cmp.Or(model, a.Model), ""
+		r.ConfigDir, r.Profile, r.Model = a.CodexHome, a.Profile, cmp.Or(model, a.Model)
 	}
-	r.PermissionMode = modes[level]
-	if !interactive {
-		r.PermissionMode = cmp.Or(r.PermissionMode, a.PermissionMode, modes[s.fileDefaults.Permissions], flagMode)
-	}
-	// Codex's own default sandbox has no network, so a worker could not reach the forge.
-	if a.Harness == HarnessCodex && !interactive && r.PermissionMode == "" {
-		r.PermissionMode = codexModes[PermissionsWorkspace]
-	}
+	r.PermissionMode = modeOf(a, level, s.fileDefaults.Permissions, s.defaults.PermissionMode, interactive)
 	for _, path := range []string{s.envFile, a.EnvFile} {
 		if path != "" {
 			r.EnvFiles = append(r.EnvFiles, path)
@@ -766,6 +809,22 @@ func (s *Set) resolve(account, model, level string, interactive bool) RunSetting
 	}
 
 	return r
+}
+
+// modeOf is the permission mode of an agent run on a. fallback is
+// defaults.permissions, and flag is the --permission-mode of the bridge.
+func modeOf(a Account, level, fallback, flag string, interactive bool) string {
+	modes := levelModes(a.Harness)
+	if interactive {
+		return modes[level]
+	}
+	if a.Harness == HarnessCodex {
+		// The flag names a Claude Code value, which Codex would refuse. Codex's
+		// own default sandbox has no network, so a worker could not reach the forge.
+		return cmp.Or(modes[level], a.PermissionMode, modes[fallback], codexModes[PermissionsWorkspace])
+	}
+
+	return cmp.Or(modes[level], a.PermissionMode, modes[fallback], flag)
 }
 
 // Account gives the settings of a worker run on the named account, with the

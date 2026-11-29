@@ -19,6 +19,7 @@ import (
 	"github.com/loupe-ac/loupe/cli/internal/initview"
 	"github.com/loupe-ac/loupe/cli/internal/profile"
 	"github.com/loupe-ac/loupe/cli/internal/projectfile"
+	"github.com/loupe-ac/loupe/cli/internal/repoentries"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 )
 
@@ -79,6 +80,10 @@ func checkInitBridge(path, slug string) initBridgeCheck {
 	}
 	report := buildProjectCheck(set, path, slug)
 
+	if problem := set.RepositoryProblems()[slug]; problem != "" {
+		out.actions = append(out.actions, escapedLine(fmt.Sprintf("Fix %s of %s or %s. The bridge runs no entry of the file, because %s. Merge a change of the file, then run `%s`.", repoentries.FilePath, report.Dir, path, problem, confirmCommand(slug, path))))
+	}
+
 	var appPrompt []string
 	for _, k := range report.Kinds {
 		switch k.Action {
@@ -99,7 +104,7 @@ func checkInitBridge(path, slug string) initBridgeCheck {
 		if !strings.HasPrefix(w, "project "+slug+": ") || strings.Contains(w, ": lists no work entry ") || strings.Contains(w, ", which does not exist in ") {
 			continue
 		}
-		out.actions = append(out.actions, fmt.Sprintf("Check %s: %s.", path, w))
+		out.actions = append(out.actions, escapedLine(fmt.Sprintf("Check %s: %s.", path, w)))
 	}
 
 	if len(appPrompt) > 0 {
@@ -126,6 +131,11 @@ func missingCommandAction(report projectCheck, k kindCheck, c commandCheck) stri
 		problem = fmt.Sprintf("%s does not exist in %s", program, report.Dir)
 	default:
 		problem = fmt.Sprintf("%s is not on your PATH. The project folder is %s", program, report.Dir)
+	}
+
+	if k.Source == string(rules.LayerRepository) {
+		return escapedLine(fmt.Sprintf("Fix the %s command of the work entry %s in %s of %s. The command is `%s`, and %s. After you merge the change, run `%s`.",
+			c.Field, k.Kind, repoentries.FilePath, report.Dir, strings.Join(c.Argv, " "), problem, confirmCommand(report.Project, report.Rules)))
 	}
 
 	return fmt.Sprintf("Fix the %s command of %s in %s. The command is `%s`, and %s.", c.Field, entry, report.Rules, strings.Join(c.Argv, " "), problem)
