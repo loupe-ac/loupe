@@ -121,6 +121,8 @@ func TestShortPathKeepsAFolderThatOnlySharesTheStart(t *testing.T) {
 		"/home/ann)x":              "/home/ann)x",
 		"at /home/ann: done":       "at ~: done",
 		"(at /home/ann).":          "(at ~).",
+		// A shell expands no ~ inside single quotes.
+		"--rules '/home/ann/x'": "--rules '/home/ann/x'",
 	}
 	for in, want := range cases {
 		if got := ShortPath(in); got != want {

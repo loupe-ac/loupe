@@ -174,7 +174,8 @@ func Table(out io.Writer, header []string, rows [][]string) string {
 }
 
 // ShortPath shows a path under the home folder as ~/… It leaves a path that
-// only holds the home path, such as /home/ann2 or /srv/home/ann.
+// only holds the home path, such as /home/ann2 or /srv/home/ann, and a path
+// that starts after a single quote.
 func ShortPath(s string) string {
 	home, err := os.UserHomeDir()
 	home = strings.TrimSuffix(home, "/")
@@ -191,7 +192,8 @@ func ShortPath(s string) string {
 		}
 		start, end := from+i, from+i+len(home)
 		from = end
-		if start > 0 && (isNameChar(s[start-1]) || s[start-1] == '/' || s[start-1] == '.') {
+		// A shell expands no ~ inside single quotes, and a command can quote a path.
+		if start > 0 && (isNameChar(s[start-1]) || strings.IndexByte("/.'", s[start-1]) >= 0) {
 			continue
 		}
 		if !endsName(s, end) {

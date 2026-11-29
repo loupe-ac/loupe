@@ -53,6 +53,8 @@ type initLeft struct {
 	discoveryStarted bool
 	// app says what the repository needs from the Loupe GitHub App.
 	app appCheck
+	// entries is what the step of the repository entries left.
+	entries initEntriesLeft
 	// bridge is the bridge check of the project.
 	bridge initBridgeCheck
 }
@@ -62,6 +64,9 @@ type initLeft struct {
 type initBridgeCheck struct {
 	// actions holds one line for each thing the owner has to fix.
 	actions []string
+	// invalidCopy says that one action names a confirmed copy that fails its
+	// check.
+	invalidCopy bool
 	// note says which work kinds run the app prompt, and is empty when none do.
 	note string
 }
@@ -81,6 +86,7 @@ func checkInitBridge(path, slug string) initBridgeCheck {
 	report := buildProjectCheck(set, path, slug)
 
 	if problem := set.RepositoryProblems()[slug]; problem != "" {
+		out.invalidCopy = true
 		out.actions = append(out.actions, escapedLine(fmt.Sprintf("Fix %s of %s or %s. The bridge runs no entry of the file, because %s. Merge a change of the file, then run `%s`.", repoentries.FilePath, report.Dir, path, problem, confirmCommand(slug, path))))
 	}
 
@@ -354,6 +360,10 @@ func initNext(out io.Writer, baseURL, dir string, site api.Site, left initLeft) 
 	}
 
 	// These go after the discovery line, so its "these" does not include them.
+	// The line of an invalid copy names the confirm command already.
+	if left.entries.action != "" && !(left.entries.unconfirmable && left.bridge.invalidCopy) {
+		todo = append(todo, left.entries.action)
+	}
 	todo = append(todo, left.bridge.actions...)
 
 	if left.app.missing() {

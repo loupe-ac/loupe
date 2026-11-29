@@ -70,10 +70,12 @@ func newBridgeEntriesConfirmCmd() *cobra.Command {
 	return cmd
 }
 
-// entriesConfirm is one run of `loupe bridge entries confirm`.
+// entriesConfirm is one run of the confirm flow, by `loupe bridge entries
+// confirm` or by `loupe init`.
 type entriesConfirm struct {
 	rulesPath, configDir string
 	dirs                 map[string]string
+	via                  repoentries.Via
 	yes, canAsk          bool
 	// in buffers stdin once, so no answer of a later question is lost.
 	in  *bufio.Reader
@@ -108,15 +110,27 @@ func confirmEntries(cmd *cobra.Command, rulesPath, project string, yes bool) err
 		return err
 	}
 	c := &entriesConfirm{
-		rulesPath: path, configDir: configDir, dirs: dirs, yes: yes, canAsk: isTerminal(cmd.InOrStdin()),
+		rulesPath: path, configDir: configDir, dirs: dirs, via: repoentries.ViaTerminal, yes: yes, canAsk: isTerminal(cmd.InOrStdin()),
 		in: lineReader(cmd.InOrStdin()), out: cmd.OutOrStdout(),
 	}
 
 	var failed []error
 	var changed []string
 	for _, slug := range targets {
-		wrote, err := c.project(cmd.Context(), slug, project != "")
-		if wrote {
+		result, detail, err := c.project(cmd.Context(), slug)
+		switch result {
+		case entriesNothing:
+			if project != "" {
+				fmt.Fprintln(c.out, escapedLine(slug+": nothing to confirm: "+detail))
+			}
+		case entriesUnchanged:
+			fmt.Fprintln(c.out, escapedLine(slug+": nothing changed. The confirmed copy is "+detail+"."))
+		case entriesStored:
+			fmt.Fprintf(c.out, "%s: confirmed.\n", slug)
+		case entriesRemoved:
+			fmt.Fprintf(c.out, "%s: removed the confirmed copy.\n", slug)
+		}
+		if result.wrote() {
 			changed = append(changed, slug)
 		}
 		if err != nil {
@@ -134,19 +148,29 @@ func confirmEntries(cmd *cobra.Command, rulesPath, project string, yes bool) err
 	return errors.Join(failed...)
 }
 
-// project confirms the entries of one project, and reports whether it changed
-// the store. named says that the person asked for this project, so a project
-// with nothing to confirm says why.
-func (c *entriesConfirm) project(ctx context.Context, slug string, named bool) (bool, error) {
+// confirmResult is how the confirm flow ended for one project. Each result from
+// entriesNoTerminal on comes with an error, and stores nothing.
+type confirmResult int
+
+const (
+	entriesNothing confirmResult = iota
+	entriesUnchanged
+	entriesStored
+	entriesRemoved
+	// entriesNoTerminal and entriesDeclined leave a change that got no yes.
+	entriesNoTerminal
+	entriesDeclined
+	entriesFetchFailed
+	entriesFailed
+)
+
+func (r confirmResult) wrote() bool { return r == entriesStored || r == entriesRemoved }
+
+// project confirms the entries of one project. detail says why there is nothing
+// to confirm, or names the file of an unchanged copy.
+func (c *entriesConfirm) project(ctx context.Context, slug string) (result confirmResult, detail string, err error) {
 	record, readErr := repoentries.Read(c.configDir, slug)
 	hasCopy := !errors.Is(readErr, fs.ErrNotExist)
-	nothing := func(why string) (bool, error) {
-		if named {
-			fmt.Fprintln(c.out, escapedLine(slug+": nothing to confirm: "+why))
-		}
-
-		return false, nil
-	}
 
 	read, found, err := readOriginFile(ctx, c.dirs[slug])
 	// A file that fails a check below still came with a good fetch.
@@ -159,11 +183,15 @@ func (c *entriesConfirm) project(ctx context.Context, slug string, named bool) (
 		}
 	}
 	if err != nil {
-		return false, err
+		if read.fetchedAt.IsZero() {
+			return entriesFetchFailed, "", err
+		}
+
+		return entriesFailed, "", err
 	}
 	if !found {
 		if !hasCopy {
-			return nothing(c.dirs[slug] + " has no git origin")
+			return entriesNothing, c.dirs[slug] + " has no git origin", nil
 		}
 		// With no origin there is no file, so the one change left is to remove
 		// the copy.
@@ -173,47 +201,43 @@ func (c *entriesConfirm) project(ctx context.Context, slug string, named bool) (
 		}
 	}
 	if read.blob == "" && !hasCopy {
-		return nothing("origin/" + read.branch + " holds no " + repoentries.FilePath)
+		return entriesNothing, "origin/" + read.branch + " holds no " + repoentries.FilePath, nil
 	}
 
 	if err := c.check(slug, read); err != nil {
-		return false, err
+		return entriesFailed, "", err
 	}
 	if hasCopy && readErr == nil && record.BlobID == read.blob && record.OriginURL == read.origin && record.Branch == read.branch {
-		fmt.Fprintln(c.out, escapedLine(fmt.Sprintf("%s: nothing changed. The confirmed copy is the %s of origin/%s.", slug, repoentries.FilePath, read.branch)))
-
-		return false, nil
+		return entriesUnchanged, fmt.Sprintf("the %s of origin/%s", repoentries.FilePath, read.branch), nil
 	}
 	if err := c.show(slug, read, record, hasCopy, readErr); err != nil {
-		return false, err
+		return entriesFailed, "", err
 	}
 	if !c.yes {
 		if !c.canAsk {
-			return false, fmt.Errorf("nobody can answer here, so nothing is confirmed: run `%s` in a terminal, or pass --yes", confirmCommand(slug, c.rulesPath))
+			return entriesNoTerminal, "", fmt.Errorf("nobody can answer here, so nothing is confirmed: run `%s` in a terminal, or pass --yes", confirmCommand(slug, c.rulesPath))
 		}
 		if !confirmNo(c.out, c.in, "Run these entries for "+slug+"?") {
-			return false, errors.New("nothing is confirmed")
+			return entriesDeclined, "", errors.New("nothing is confirmed")
 		}
 	}
 
 	if read.blob == "" {
 		if err := repoentries.Remove(c.configDir, slug); err != nil {
-			return false, err
+			return entriesFailed, "", err
 		}
-		fmt.Fprintf(c.out, "%s: removed the confirmed copy.\n", slug)
 
-		return true, nil
+		return entriesRemoved, "", nil
 	}
 	err = repoentries.Write(c.configDir, slug, repoentries.Record{
 		Text: string(read.text), BlobID: read.blob, OriginURL: read.origin, Branch: read.branch,
-		ConfirmedAt: time.Now().UTC(), Via: repoentries.ViaTerminal,
+		ConfirmedAt: time.Now().UTC(), Via: c.via,
 	})
 	if err != nil {
-		return false, err
+		return entriesFailed, "", err
 	}
-	fmt.Fprintf(c.out, "%s: confirmed.\n", slug)
 
-	return true, nil
+	return entriesStored, "", nil
 }
 
 // originFile is the repository file on the default branch of origin. blob and
