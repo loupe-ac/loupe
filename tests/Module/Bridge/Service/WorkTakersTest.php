@@ -954,6 +954,32 @@ final class WorkTakersTest extends KernelTestCase
         self::assertSame([], $reading->refusedTakers);
     }
 
+    /** @return iterable<string, array{string, string, ?string, bool}> */
+    public static function requestsTheBridgeAnswers(): iterable
+    {
+        yield 'a confirmation on an app prompts bridge' => ['confirm-entries', Bridge::CAPABILITY_CONFIRM_ENTRIES, 'abc123', true];
+        yield 'a removal with no prompt' => ['confirm-entries', Bridge::CAPABILITY_CONFIRM_ENTRIES, null, true];
+        yield 'a confirmation with no app prompts' => ['confirm-entries', Bridge::CAPABILITY_CONFIRM_ENTRIES, 'abc123', false];
+        yield 'an added entry' => ['add-entry', Bridge::CAPABILITY_ADD_ENTRY, 'teardown: {}', false];
+        yield 'a command run' => ['teardown', Bridge::CAPABILITY_RUN_COMMAND, null, true];
+    }
+
+    #[DataProvider('requestsTheBridgeAnswers')]
+    public function test_a_request_that_starts_no_agent_needs_only_the_capability(string $kind, string $capability, ?string $prompt, bool $appPrompts): void
+    {
+        [$project, $request, $owner] = $this->scenario('answered-by-bridge', capability: $capability, prompt: $prompt, subject: new WorkSubject(InboxItem::SUBJECT_TYPE, Uuid::v7()), kind: $kind);
+        $capabilities = [Bridge::CAPABILITY_WORK_REQUESTS, Bridge::CAPABILITY_WAITS, $capability, ...($appPrompts ? [Bridge::CAPABILITY_APP_PROMPTS] : [])];
+        $bridge = $this->bridge($owner, $project, seenSecondsAgo: 10, capabilities: $capabilities);
+        // The app prompts account fails the project and is at its limit, and no agent runs on it.
+        $this->failedAppPromptAccount($bridge, (string) $project->id);
+
+        $reading = $this->read($project, $request);
+
+        self::assertSame(WorkTakerState::Available, $reading->state);
+        self::assertSame([], $reading->failingAccounts);
+        self::assertNull($this->service()->noTakerReason($request));
+    }
+
     private function refuse(Bridge $bridge, WorkRequest $request, ?string $account): void
     {
         $this->em()->persist(new BridgeClaimRefusal(Uuid::v7(), $bridge, $request, $account));
@@ -961,14 +987,14 @@ final class WorkTakersTest extends KernelTestCase
     }
 
     /** @return array{Project, WorkRequest, User} */
-    private function scenario(string $name, string $createdAt = '2026-10-16 11:00:00', ?string $reopenedAt = null, ?string $capability = null, WorkRequestState $state = WorkRequestState::Open, ?string $prompt = null, ?WorkSubject $subject = null): array
+    private function scenario(string $name, string $createdAt = '2026-10-16 11:00:00', ?string $reopenedAt = null, ?string $capability = null, WorkRequestState $state = WorkRequestState::Open, ?string $prompt = null, ?WorkSubject $subject = null, string $kind = 'implement'): array
     {
         self::bootKernel();
         self::getContainer()->set('clock', new MockClock(self::NOW));
         $em = $this->em();
         $owner = $this->user($em, 'work-takers-'.$name.'@example.com');
         $project = $this->project($em, $owner, 'Takers '.$name);
-        $request = $this->seedWorkRequest($em, $project, capability: $capability, state: $state, createdAt: new \DateTimeImmutable($createdAt), subject: $subject, reopenedAt: null === $reopenedAt ? null : new \DateTimeImmutable($reopenedAt), prompt: $prompt);
+        $request = $this->seedWorkRequest($em, $project, kind: $kind, capability: $capability, state: $state, createdAt: new \DateTimeImmutable($createdAt), subject: $subject, reopenedAt: null === $reopenedAt ? null : new \DateTimeImmutable($reopenedAt), prompt: $prompt);
 
         return [$project, $request, $owner];
     }
