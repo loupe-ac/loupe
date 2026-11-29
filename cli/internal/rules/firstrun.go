@@ -157,7 +157,7 @@ func Merge(existing []byte, o FirstRunOptions) ([]byte, []string, error) {
 	}
 	// Writing a file the bridge cannot load would report a success that the
 	// next bridge start contradicts.
-	if _, err := Parse(out, Defaults{}); err != nil {
+	if _, err := ParseStored(out, Defaults{}); err != nil {
 		return nil, nil, fmt.Errorf("the merged rule file does not load, so it is not written: fix the file, then run loupe init again: %w", err)
 	}
 

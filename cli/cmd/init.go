@@ -1127,7 +1127,7 @@ func codexTargets(path string) []codexTarget {
 	if err != nil {
 		return fallback
 	}
-	set, err := rules.Parse(data, rules.Defaults{})
+	set, err := rules.ParseStored(data, rules.Defaults{})
 	if err != nil {
 		return fallback
 	}
@@ -1389,7 +1389,7 @@ func noteNoProductDesign(out io.Writer, path string, data []byte, opts rules.Fir
 	if opts.Terminal() != nil {
 		return
 	}
-	set, err := rules.Parse(data, rules.Defaults{})
+	set, err := rules.ParseStored(data, rules.Defaults{})
 	if err != nil || set.HasInteractive() {
 		return
 	}

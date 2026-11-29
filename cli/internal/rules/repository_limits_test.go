@@ -1,0 +1,231 @@
+package rules
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/loupe-ac/loupe/cli/internal/config"
+	"github.com/loupe-ac/loupe/cli/internal/repoentries"
+)
+
+// A bare interactive session takes its mode from the folder settings, so it
+// must not replace a worker that the rule file limits.
+func TestABareInteractiveNeverReplacesALimitedWorker(t *testing.T) {
+	const launch = "launch:\n  command: [term, '{script}']\n"
+	const talk = "work:\n  fix: {action: interactive, prompt: p}\n"
+	unlimited := func(rest string) string {
+		return launch + strings.Replace(machineFile(t, "", rest), "  permissions: workspace\n", "", 1)
+	}
+	codex := strings.Replace(unlimited(sharedFix), "  claude:\n    harness: claude-code\n", "  claude:\n    harness: codex\n", 1)
+	prompts := "appPrompts: true\nwork:\n  other: {prompt: x}\n"
+
+	for name, machine := range map[string]string{
+		"by defaults.permissions":       launch + machineFile(t, "", sharedFix),
+		"by its account mode":           unlimited(sharedFix + "    account: strong\n"),
+		"by the codex sandbox":          codex,
+		"by defaults, as an app prompt": launch + machineFile(t, "", prompts),
+	} {
+		t.Run(name, func(t *testing.T) {
+			droppedFor(t, parseRepo(t, machine, map[string]string{"loupe": talk}), "set permissions: read-only")
+			withLevel := "work:\n  fix: {action: interactive, prompt: p, permissions: read-only}\n"
+			noProblems(t, parseRepo(t, machine, map[string]string{"loupe": withLevel}))
+		})
+	}
+	for name, machine := range map[string]string{
+		"a worker with no limit":          unlimited(sharedFix),
+		"a kind that nothing else runs":   launch + machineFile(t, "", "work:\n  other: {prompt: x}\n"),
+		"an app prompt with no limit":     unlimited(prompts),
+		"a bare interactive of the rules": launch + machineFile(t, "", "work:\n  fix: {action: interactive, prompt: x}\n"),
+		"a command of the rules":          launch + machineFile(t, "", "work:\n  fix: {action: command, run: [make]}\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			noProblems(t, parseRepo(t, machine, map[string]string{"loupe": talk}))
+		})
+	}
+}
+
+func TestABareInteractiveInheritsTheLevelOfTheWorkerItReplaces(t *testing.T) {
+	machine := "launch:\n  command: [term, '{script}']\n" + machineFile(t, "", sharedFix+"    permissions: read-only\n")
+	s := parseRepo(t, machine, map[string]string{"loupe": "work:\n  fix: {action: interactive, prompt: p}\n"})
+	noProblems(t, s)
+
+	if m := s.MatchWork(requestFor(projectID, "fix")); m.PermissionMode != "plan" {
+		t.Fatalf("match = %+v", m)
+	}
+}
+
+func TestARepositoryTimeoutLongerThanTheHeartbeatTakesIsRefused(t *testing.T) {
+	text := func(timeout string) map[string]string {
+		return map[string]string{"loupe": "work:\n  ship: {action: command, run: [make], timeout: '" + timeout + "'}\n"}
+	}
+	noProblems(t, parseRepo(t, machineFile(t, "", sharedFix), text("1m0.00000000000000s")))
+	droppedFor(t, parseRepo(t, machineFile(t, "", sharedFix), text("1m0.000000000000000000s")), "timeout is longer than 20 characters")
+}
+
+func TestARepositoryTextThatNoCommandCanTakeIsRefused(t *testing.T) {
+	for name, entry := range map[string]string{
+		"a NUL byte":             `{action: command, run: ["make", "a\0b"]}`,
+		"bytes that are no text": `{action: command, run: [make, !!binary /w==]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			droppedFor(t, parseRepo(t, machineFile(t, "", sharedFix), map[string]string{"loupe": "work:\n  ship: " + entry + "\n"}), "UTF-8 text with no NUL")
+		})
+	}
+}
+
+// kinds lists n worker entries, named prefix and a number.
+func kinds(prefix string, n int, more string) string {
+	var b strings.Builder
+	b.WriteString("work:\n")
+	for i := range n {
+		fmt.Fprintf(&b, "  %s%d: {prompt: x%s}\n", prefix, i, more)
+	}
+
+	return b.String()
+}
+
+func droppedProjects(s *Set) []string {
+	var out []string
+	for slug := range s.RepositoryProblems() {
+		out = append(out, slug)
+	}
+	slices.Sort(out)
+
+	return out
+}
+
+func TestARepositoryPastTheWorkKindsOfAHeartbeatIsDropped(t *testing.T) {
+	// The list also holds fix and the teardown that the bridge adds.
+	machine := machineFile(t, "", sharedFix)
+	fits := parseRepo(t, machine, map[string]string{"loupe": kinds("a", 48, "")})
+	noProblems(t, fits)
+	if got := len(fits.WorkKindsOn()); got != 50 {
+		t.Fatalf("work kinds = %d", got)
+	}
+
+	over := parseRepo(t, machine, map[string]string{"loupe": kinds("a", 49, "")})
+	droppedFor(t, over, "work kinds")
+	if got := len(over.WorkKindsOn()); got != 2 {
+		t.Fatalf("work kinds = %d", got)
+	}
+
+	// Projects count in name order, so the later one goes.
+	for range 5 {
+		both := parseRepo(t, machine, map[string]string{"loupe": kinds("a", 30, ""), "plans": kinds("b", 30, "")})
+		if got := droppedProjects(both); !slices.Equal(got, []string{"plans"}) {
+			t.Fatalf("dropped = %v", got)
+		}
+		if got := len(both.RepositoryWorkKinds("loupe")); got != 30 {
+			t.Fatalf("loupe kinds = %d", got)
+		}
+	}
+}
+
+func TestARepositoryPastTheCapabilitiesOfAHeartbeatIsDropped(t *testing.T) {
+	subjects := func(n int) string {
+		var b strings.Builder
+		b.WriteString("work:\n")
+		for i := range n {
+			fmt.Fprintf(&b, "  k%d: {prompt: x, subject: s%d}\n", i, i)
+		}
+
+		return b.String()
+	}
+	for _, accept := range []bool{false, true} {
+		machine := machineFile(t, "", sharedFix)
+		// work-requests takes one place of those left to the rule file.
+		room := maxReportCapabilities - len(BridgeCapabilities) - 1
+		if accept {
+			machine = "acceptEntries: true\n" + machine
+			room--
+		}
+		noProblems(t, parseRepo(t, machine, map[string]string{"loupe": subjects(room)}))
+		droppedFor(t, parseRepo(t, machine, map[string]string{"loupe": subjects(room + 1)}), "capabilities")
+	}
+}
+
+// The kinds of an account are some of the work kinds, so the limit of the work
+// kinds also bounds each account row.
+func TestTheKindsOfAnAccountStayWithinTheWorkKinds(t *testing.T) {
+	machine := "launch:\n  command: [term, '{script}']\n" + machineFile(t, "", "work:\n  session: {action: interactive, prompt: x, account: other}\n")
+	s := parseRepo(t, machine, map[string]string{"loupe": kinds("a", 47, ", account: other")})
+	noProblems(t, s)
+
+	if got, all := s.AccountKinds("other"), s.WorkKindsOn(); len(got) != 49 || len(all) != 50 {
+		t.Fatalf("account kinds = %d, work kinds = %d", len(got), len(all))
+	}
+}
+
+func TestARuleFilePastAHeartbeatLimitOnItsOwnLoadsAsBefore(t *testing.T) {
+	s := parseRepo(t, machineFile(t, "", kinds("m", 60, "")), map[string]string{"loupe": "work:\n  m1: {prompt: y}\n"})
+	noProblems(t, s)
+
+	s = parseRepo(t, machineFile(t, "", kinds("m", 60, "")), map[string]string{"loupe": "work:\n  extra: {prompt: y}\n"})
+	droppedFor(t, s, "work kinds")
+}
+
+const acceptFile = "acceptEntries: true\naccounts:\n  claude:\n    harness: claude-code\ndefaults:\n  account: claude\n"
+
+func storeCopy(t *testing.T, slug, text string) {
+	t.Helper()
+	dir, err := config.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := repoentries.Record{Text: text, BlobID: "abc", ConfirmedAt: time.Now(), Via: repoentries.ViaTerminal}
+	if err := repoentries.Write(dir, slug, record); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repoentries.Remove(dir, slug) })
+}
+
+func refusalOf(t *testing.T, err error, reason, want string) {
+	t.Helper()
+	var refusal *EntryRefusal
+	if !errors.As(err, &refusal) || refusal.Reason != reason || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want %s with %q", err, reason, want)
+	}
+}
+
+func TestAnAddOfAKindThatTheRepositoryHoldsIsRefused(t *testing.T) {
+	storeCopy(t, "loupe", "work:\n  ship: {action: command, run: [make, repo]}\n")
+	path := writeRules(t, acceptFile+"projects:\n  loupe:\n    dir: "+t.TempDir()+"\nwork:\n  fix:\n    prompt: x\n")
+	before, _ := os.ReadFile(path)
+
+	_, err := AddWorkEntry(path, "loupe", "ship: {action: command, run: [make]}", Defaults{})
+	refusalOf(t, err, RefuseEntryExists, repoentries.FilePath)
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Fatalf("the file changed:\n%s", after)
+	}
+}
+
+func TestAnAddWorksWhenAnExperimentCoversARepositoryKind(t *testing.T) {
+	storeCopy(t, "loupe", "work:\n  triage: {prompt: y}\n")
+	path := writeRules(t, acceptFile+"projects:\n  loupe:\n    dir: "+t.TempDir()+"\n    experiments:\n      trial:\n        covers: [triage]\n        baseline: a\n        variants:\n          - {name: a, weight: 1, model: opus}\n")
+
+	if _, err := AddWorkEntry(path, "loupe", "ship: {action: command, run: [make]}", Defaults{}); err != nil {
+		t.Fatalf("AddWorkEntry: %v", err)
+	}
+}
+
+func TestAnAddThatBreaksAStoredCopyIsRefused(t *testing.T) {
+	// The copy of plans leaves room for one more shared kind.
+	storeCopy(t, "plans", kinds("a", 48, ""))
+	path := writeRules(t, acceptFile+"projects:\n  loupe:\n    dir: "+t.TempDir()+"\n  plans:\n    dir: "+t.TempDir()+"\n")
+	before, _ := os.ReadFile(path)
+	if _, err := AddWorkEntry(path, "loupe", "ship: {action: command, run: [make]}", Defaults{}); err != nil {
+		t.Fatalf("AddWorkEntry: %v", err)
+	}
+
+	_, err := AddWorkEntry(path, "loupe", "deploy: {action: command, run: [make]}", Defaults{})
+	refusalOf(t, err, RefuseEntryInvalid, "plans")
+	after, _ := os.ReadFile(path)
+	if strings.Contains(string(after), "deploy") || string(after) == string(before) {
+		t.Fatalf("file:\n%s", after)
+	}
+}

@@ -182,7 +182,7 @@ func EditHooks(path string, edit func([]HookEntry) ([]HookEntry, error)) error {
 	if err != nil {
 		return fmt.Errorf("read rule file: %w", err)
 	}
-	if _, err := Parse(data, Defaults{}); err != nil {
+	if _, err := ParseStored(data, Defaults{}); err != nil {
 		return err
 	}
 
@@ -235,7 +235,7 @@ func EditHooks(path string, edit func([]HookEntry) ([]HookEntry, error)) error {
 	if err := enc.Close(); err != nil {
 		return fmt.Errorf("encode rule file: %w", err)
 	}
-	if _, err := Parse(out.Bytes(), Defaults{}); err != nil {
+	if _, err := ParseStored(out.Bytes(), Defaults{}); err != nil {
 		return err
 	}
 

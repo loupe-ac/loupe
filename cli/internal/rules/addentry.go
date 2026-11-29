@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/loupe-ac/loupe/cli/internal/repoentries"
 	"github.com/loupe-ac/loupe/cli/internal/update"
 )
 
@@ -71,6 +74,15 @@ func AddWorkEntry(path, slug, entryYAML string, defaults Defaults) (undo func() 
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, refuseEntry(RefuseWriteFailed, "parse rule file: the first YAML document is not a mapping, so the bridge cannot edit it")
 	}
+	stored, err := ConfirmedEntries(data)
+	if err != nil {
+		return nil, refuseEntry(RefuseWriteFailed, "%w", err)
+	}
+	// A file that fails its checks now gives no set, and the new file must pass.
+	before, _ := ParseWith(data, defaults, stored)
+	if before != nil && slices.Contains(before.RepositoryWorkKinds(slug), name) {
+		return nil, refuseEntry(RefuseEntryExists, "the %s of project %q holds an entry %q, which would hide a shared one", repoentries.FilePath, slug, name)
+	}
 	// The own entry of a project hides a shared one of its name.
 	if _, hidden := f.Projects[slug].Work[name]; hidden {
 		if own := nodeAt(doc.Content[0], "projects", slug, "work", name); own != nil && sameNode(own, entry) {
@@ -102,9 +114,13 @@ func AddWorkEntry(path, slug, entryYAML string, defaults Defaults) (undo func() 
 	if err := enc.Close(); err != nil {
 		return nil, refuseEntry(RefuseWriteFailed, "encode rule file: %w", err)
 	}
-	set, err := Parse(out.Bytes(), defaults)
+	set, err := ParseWith(out.Bytes(), defaults, stored)
 	if err != nil {
 		return nil, refuseEntry(RefuseEntryInvalid, "the rule file with the new entry fails its checks: %w", err)
+	}
+	dropped := NewlyDropped(before, set)
+	for _, project := range slices.Sorted(maps.Keys(dropped)) {
+		return nil, refuseEntry(RefuseEntryInvalid, "with the entry %q, the bridge would drop the repository entries of project %q: %s", name, project, dropped[project])
 	}
 	if got, ok := set.work[name]; !ok || got.Action != ActionCommand {
 		return nil, refuseEntry(RefuseEntryInvalid, "the entry %q is not a command entry", name)
