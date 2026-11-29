@@ -2417,8 +2417,10 @@ Run the command after a change of the file reaches the default branch.
 
 A confirmed copy can stop passing, for example after you remove an account from
 `rules.yaml` or lower a level there. The bridge also drops a copy that would make
-it report more work kinds or capabilities than Loupe takes in a heartbeat. It
-counts the projects in name order.
+it report more work kinds, capabilities or command entries than Loupe takes in a
+heartbeat. Loupe takes 50 command entries, one for each shared command and one
+for each command of a project. The bridge counts the projects in name order, so
+the same files always drop the same copy.
 
 The bridge then runs no repository entry of that project, so each kind falls
 back to its entry in `rules.yaml`. The other projects keep their entries. The

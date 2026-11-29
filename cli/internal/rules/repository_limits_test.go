@@ -294,3 +294,45 @@ func TestADroppedOverrideOfACommandLeavesItsExperimentAside(t *testing.T) {
 
 	droppedFor(t, s, `permissions "full"`)
 }
+
+// commandKinds lists n command entries under work, each line indented by
+// indent.
+func commandKinds(indent, prefix string, n int) string {
+	var b strings.Builder
+	b.WriteString(indent + "work:\n")
+	for i := range n {
+		fmt.Fprintf(&b, "%s  %s%d: {action: command, run: [make]}\n", indent, prefix, i)
+	}
+
+	return b.String()
+}
+
+// The heartbeat keeps the first rows and cuts the rest, so a repository could
+// take a later project out of the list of Loupe.
+func TestARepositoryPastTheCommandEntriesOfAHeartbeatIsDropped(t *testing.T) {
+	both := parseRepo(t, machineFile(t, "", sharedFix), map[string]string{"loupe": commandKinds("", "c", 40), "plans": commandKinds("", "c", 40)})
+	if got := droppedProjects(both); !slices.Equal(got, []string{"plans"}) {
+		t.Fatalf("dropped = %v", got)
+	}
+	if got := both.RepositoryProblems()["plans"]; !strings.Contains(got, "80 command entries") {
+		t.Fatalf("reason = %q", got)
+	}
+	if got := len(both.CommandEntries()); got != 40 {
+		t.Fatalf("command entries = %d", got)
+	}
+
+	// The commands of plans come from rules.yaml here, and stay.
+	machine := repoAccounts + "projects:\n  loupe:\n    dir: " + t.TempDir() + "\n  plans:\n    dir: " + t.TempDir() + "\n" + commandKinds("    ", "c", 11) + sharedFix
+	noProblems(t, parseRepo(t, machine, map[string]string{"loupe": commandKinds("", "c", 39)}))
+	over := parseRepo(t, machine, map[string]string{"loupe": commandKinds("", "c", 40)})
+	droppedFor(t, over, "command entries")
+	if got := len(over.CommandEntries()); got != 11 {
+		t.Fatalf("command entries = %d", got)
+	}
+
+	// A rule file past the limit on its own drops no copy that adds no row.
+	alone := machineFile(t, "", sharedFix+strings.TrimPrefix(commandKinds("", "s", 49), "work:\n")+"  s49: {action: command, run: [make]}\n  s50: {action: command, run: [make]}\n")
+	if _, err := ParseWith([]byte(alone), Defaults{}, texts(map[string]string{"loupe": "work:\n  fix: {prompt: y}\n"})); err != nil {
+		t.Fatal(err)
+	}
+}
