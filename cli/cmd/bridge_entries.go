@@ -44,11 +44,13 @@ func newBridgeEntriesConfirmCmd() *cobra.Command {
 			"on it. It prints each entry and each change against the confirmed copy, and then asks " +
 			"`Run these entries for <slug>?`. After a yes it stores the bytes that it showed, and " +
 			"asks the running bridge to reload. A file that the branch no longer holds removes the " +
-			"confirmed copy.\n\n" +
+			"confirmed copy. For a project folder with no git origin, the command offers to " +
+			"remove that copy.\n\n" +
 			"With no --project, it asks about each project of the rule file that has a change, one " +
 			"at a time. With no terminal on stdin, it confirms nothing unless you pass --yes. It " +
 			"also confirms nothing when the fetch fails or the file fails its check.\n\n" +
-			"The command exits with status 1 when a project with a change is not confirmed.",
+			"The command exits with status 1 when a project with a change is not confirmed, or " +
+			"when the bridge drops a copy that it stored.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			err := confirmEntries(cmd, rulesPath, project, yes)
