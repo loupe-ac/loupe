@@ -208,7 +208,8 @@ func TestInitConfirmsNothingWhenItCannotRecordTheFetch(t *testing.T) {
 	}
 }
 
-// The name is short, because it is part of the path of the control socket.
+// The test name and the temp folder are short, because both are part of the
+// path of the control socket.
 func TestInitDrop(t *testing.T) {
 	const dropped = "The running bridge runs no entry of " + repoentries.FilePath
 	says := func(reason string) statusResult {
@@ -217,6 +218,7 @@ func TestInitDrop(t *testing.T) {
 		}}
 	}
 	t.Run("bridge", func(t *testing.T) {
+		t.Setenv("TMPDIR", "/tmp")
 		w := newEntriesWorld(t, goneBuild)
 		fakeBridge(t, w.path, statusOps(says("its flags \x1b[2J refuse it")))
 
@@ -227,6 +229,7 @@ func TestInitDrop(t *testing.T) {
 		wantOutput(t, whatRemains(t, w.run(t, "")), dropped)
 	})
 	t.Run("both", func(t *testing.T) {
+		t.Setenv("TMPDIR", "/tmp")
 		w := newEntriesWorld(t, goneBuild)
 		configDir, err := config.Dir()
 		if err != nil {
