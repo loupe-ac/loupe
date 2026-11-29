@@ -115,6 +115,21 @@ const (
 	plansID = "0192f3a1-4b2c-7d3e-8f10-000000000012"
 )
 
+func TestHeartbeatBodyListsTheCommandEntriesOfARepository(t *testing.T) {
+	text := "projects:\n  loupe:\n    dir: " + t.TempDir() + "\nwork:\n  build:\n    action: command\n    run: [make]\n"
+	set, err := rules.ParseWith([]byte(text), rules.Defaults{}, map[string]rules.RepositoryText{
+		"loupe": {Text: []byte("work:\n  build:\n    action: command\n    run: [make, repo]\n")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := heartbeatBody(resolved(t, set, map[string]string{"loupe": loupeID})).CommandEntries
+	if len(got) != 2 || got[0].ProjectID != "" || !slices.Equal(got[0].ExceptProjects, []string{loupeID}) ||
+		got[1].ProjectID != loupeID || !slices.Equal(got[1].Run, []string{"make", "repo"}) {
+		t.Fatalf("CommandEntries = %+v", got)
+	}
+}
+
 func TestHeartbeatBodyNamesTheProjectsOfEachCommandRow(t *testing.T) {
 	set := resolved(t, layeredSet(t, ""), map[string]string{"loupe": loupeID, "plans": plansID})
 

@@ -659,7 +659,8 @@ func (s *Set) WorkGaps(w api.WorkRequest) []string {
 type CommandEntry struct {
 	Name  string
 	Entry WorkEntry
-	// Slug is the project of a project entry, and "" for a shared one.
+	// Slug is the project of an entry of a project or of its repository, and
+	// "" for a shared one.
 	Slug string
 	// Except lists the projects that do not run a shared entry, in name order.
 	Except []string
@@ -676,18 +677,17 @@ func (s *Set) CommandEntries() []CommandEntry {
 			continue
 		}
 		c := CommandEntry{Name: kind, Entry: e}
-		// A project entry of the kind replaces the shared one. A covered copy
-		// never does here, because no experiment covers a command entry.
 		for _, slug := range s.Projects() {
-			if _, own := s.projectWork[slug][kind]; own {
+			if _, _, own := s.ownEntryFor(slug, kind); own {
 				c.Except = append(c.Except, slug)
 			}
 		}
 		out = append(out, c)
 	}
 	for _, slug := range s.Projects() {
-		for _, kind := range s.ProjectWorkKinds(slug) {
-			if e, _ := s.entryFor(slug, kind); e.Action == ActionCommand {
+		// A covered copy never holds a command, because no experiment covers one.
+		for _, kind := range s.ownKinds(slug) {
+			if e, _, _ := s.ownEntryFor(slug, kind); e.Action == ActionCommand {
 				out = append(out, CommandEntry{Name: kind, Entry: e, Slug: slug})
 			}
 		}

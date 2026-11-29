@@ -1,0 +1,221 @@
+package rules
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/loupe-ac/loupe/cli/internal/config"
+	"github.com/loupe-ac/loupe/cli/internal/event"
+	"github.com/loupe-ac/loupe/cli/internal/repoentries"
+)
+
+// RepositoryText is the confirmed repository file of one project, or why the
+// bridge could not read it.
+type RepositoryText struct {
+	Text []byte
+	Err  error
+}
+
+// repositoryFile is the repository file as written.
+type repositoryFile struct {
+	Work map[string]WorkEntry `yaml:"work"`
+}
+
+// ParseWith is Parse with the repository file of each project of repo, by slug.
+// A repository entry comes before each entry of the rule file for its project.
+// A project that the rule file does not map is ignored. When the file of a
+// project fails a check, the set drops the repository entries of that project
+// alone, and RepositoryProblems says why.
+func ParseWith(data []byte, defaults Defaults, repo map[string]RepositoryText) (*Set, error) {
+	repo = maps.Clone(repo)
+	problems := map[string]string{}
+	// Each pass with a fault drops at least one project, so the loop ends. A
+	// pass reports each fault at once, because two files can each be needed for
+	// the rule file to be valid, so adding them one at a time could not work.
+	for {
+		s, faults, err := parseLayers(data, defaults, repo)
+		if len(faults) == 0 {
+			if err != nil {
+				return nil, withDropped(err, problems)
+			}
+			s.repoProblems = problems
+
+			return s, nil
+		}
+		for slug, fault := range faults {
+			problems[slug] = fault.Error()
+			delete(repo, slug)
+		}
+	}
+}
+
+// withDropped adds each dropped repository file to the error of the rule file,
+// because a dropped file can be why the rule file is not valid.
+func withDropped(err error, problems map[string]string) error {
+	errs := []error{err}
+	for _, slug := range slices.Sorted(maps.Keys(problems)) {
+		errs = append(errs, fmt.Errorf("the bridge also dropped the repository entries of project %s: %s", slug, problems[slug]))
+	}
+
+	return errors.Join(errs...)
+}
+
+// confirmedEntries reads the confirmed copy of each project that the rule file
+// maps. It reads one file for each project, so a store it cannot read is the
+// problem of each project and never fails the load.
+func confirmedEntries(data []byte) (map[string]RepositoryText, error) {
+	f, _, err := decodeFile(data)
+	if err != nil {
+		// ParseWith reports the fault of the rule file.
+		return nil, nil
+	}
+	dir, err := config.Dir()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]RepositoryText{}
+	for slug := range f.Projects {
+		if !event.SlugPattern.MatchString(slug) {
+			continue
+		}
+		record, err := repoentries.Read(dir, slug)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			out[slug] = RepositoryText{Err: err}
+		default:
+			out[slug] = RepositoryText{Text: []byte(record.Text)}
+		}
+	}
+
+	return out, nil
+}
+
+// checkRepository checks the repository file of one project against the rule
+// file, and fills each entry as checkProjectWork does. It runs before any
+// experiment attaches, so it reads each machine entry as written.
+func (s *Set) checkRepository(slug string, text RepositoryText, declaredPools map[string]WorkerPool, pools map[string]int, known, declared []string) (map[string]WorkEntry, error) {
+	if text.Err != nil {
+		return nil, text.Err
+	}
+	var f repositoryFile
+	root, err := repoentries.Decode(text.Text, &f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", repoentries.FilePath, err)
+	}
+	out := map[string]WorkEntry{}
+	var errs []error
+	for _, kind := range slices.Sorted(maps.Keys(f.Work)) {
+		w := f.Work[kind]
+		label := fmt.Sprintf("repository work %q", kind)
+		if err := checkWork(kind, &w); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", label, err))
+		}
+		machine, ok := s.projectWork[slug][kind]
+		if !ok {
+			machine = s.work[kind]
+		}
+		inherit(&w, machine)
+		errs = append(errs, s.checkEntryAccounts([]any{"work", kind}, label+": ", &w, declared, root)...)
+		account := func(e WorkEntry) Account { return s.accounts[cmp.Or(e.Account, s.fileDefaults.Account)] }
+		if err := checkRepositoryLevel(w, machine, account(w), account(machine), s.fileDefaults.Permissions); err != nil {
+			at := cmp.Or(lineOf(root, "work", kind, "permissions"), lineOf(root, "work", kind))
+			errs = append(errs, fmt.Errorf("%s%s: %w", at, label, err))
+		}
+		if w.Action == "" {
+			if err := checkPool(w.WorkerPool, declaredPools, pools, known, s.maxWorkers); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", label, err))
+			}
+			// A nil map of fields always builds.
+			w.schema, _ = resultSchema(nil)
+		}
+		out[kind] = w
+	}
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("%s: %w", repoentries.FilePath, errors.Join(errs...))
+	}
+
+	return out, nil
+}
+
+// inherit fills each setting that a repository entry leaves out from the entry
+// of the rule file that it replaces, as far as its action takes the setting.
+func inherit(w *WorkEntry, machine WorkEntry) {
+	if w.Action != "" && w.Action != ActionInteractive {
+		return
+	}
+	w.Account = cmp.Or(w.Account, machine.Account)
+	w.Model = cmp.Or(w.Model, machine.Model)
+	w.Permissions = cmp.Or(w.Permissions, machine.Permissions)
+	if w.Action == "" {
+		w.WorkerPool = cmp.Or(w.WorkerPool, machine.WorkerPool)
+	}
+}
+
+// permissionRank orders the levels. A word that is no level has no rank.
+var permissionRank = map[string]int{PermissionsReadOnly: 1, PermissionsWorkspace: 2, PermissionsFull: 3}
+
+// checkRepositoryLevel refuses a level that is not provably as tight as what
+// the rule file gives. repo has its inherited settings. machine is the entry of
+// the rule file as written, or zero, and fallback is defaults.permissions. A
+// repository command entry names no level, so it passes.
+func checkRepositoryLevel(repo, machine WorkEntry, repoAccount, machineAccount Account, fallback string) error {
+	level := repo.Permissions
+	if repo.Action == ActionCommand || level == "" || level == PermissionsReadOnly {
+		return nil
+	}
+	most := machine.Permissions
+	// An interactive session never reads defaults. The mode of an account beats
+	// defaults, and no level bounds what that mode allows.
+	interactive := repo.Action == ActionInteractive || machine.Action == ActionInteractive
+	if most == "" && !interactive && repoAccount.PermissionMode == "" && machineAccount.PermissionMode == "" {
+		most = fallback
+	}
+	if most == "" {
+		return fmt.Errorf("permissions %q: rules.yaml names no level that bounds this kind, so a repository entry can set %s only", level, PermissionsReadOnly)
+	}
+	if permissionRank[level] == 0 || permissionRank[level] > permissionRank[most] {
+		return fmt.Errorf("permissions %q is looser than %q in rules.yaml, and a repository can only keep or lower the level", level, most)
+	}
+
+	return nil
+}
+
+// launchFaults names each project whose repository lists an interactive entry,
+// when the rule file has no command that opens a terminal.
+func (s *Set) launchFaults(c LaunchConfig) map[string]error {
+	out := map[string]error{}
+	if len(c.Command) > 0 {
+		return out
+	}
+	for slug, entries := range s.repoWork {
+		var kinds []string
+		for _, kind := range slices.Sorted(maps.Keys(entries)) {
+			if entries[kind].Action == ActionInteractive {
+				kinds = append(kinds, kind)
+			}
+		}
+		if len(kinds) > 0 {
+			out[slug] = fmt.Errorf("%s: launch.command is required for action: %s, which repository work %s sets, and rules.yaml has none", repoentries.FilePath, ActionInteractive, strings.Join(kinds, ", "))
+		}
+	}
+
+	return out
+}
+
+// RepositoryProblems maps each project whose repository entries the set dropped
+// to the reason.
+func (s *Set) RepositoryProblems() map[string]string {
+	return maps.Clone(s.repoProblems)
+}
+
+// RepositoryWorkKinds lists the kinds the repository of a project lists, in
+// name order.
+func (s *Set) RepositoryWorkKinds(slug string) []string {
+	return slices.Sorted(maps.Keys(s.repoWork[slug]))
+}
