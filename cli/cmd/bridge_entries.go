@@ -148,7 +148,7 @@ func (c *entriesConfirm) project(ctx context.Context, slug string, named bool) (
 		return false, nil
 	}
 
-	read, found, err := readOriginFile(ctx, c.configDir, slug, c.dirs[slug])
+	read, found, err := readOriginFile(ctx, c.dirs[slug])
 	// A file that fails a check below still came with a good fetch.
 	if !read.fetchedAt.IsZero() {
 		fetched := fetchRecord{Dir: c.dirs[slug], OriginURL: read.origin, Branch: read.branch, FetchedAt: read.fetchedAt}
@@ -232,10 +232,10 @@ type originFile struct {
 // that moves afterwards changes nothing. found is false for a folder with no
 // git or no origin. After the fetch, it records the branch as the default one
 // of origin, because the owner asked for it.
-func readOriginFile(ctx context.Context, configDir, slug, dir string) (read originFile, found bool, err error) {
+func readOriginFile(ctx context.Context, dir string) (read originFile, found bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	fetched, found, err := fetchOriginDefault(ctx, configDir, slug, dir)
+	fetched, found, err := fetchOriginDefault(ctx, dir, nil)
 	read.origin, read.branch = fetched.origin, fetched.branch
 	if err != nil || !found {
 		return read, found, err

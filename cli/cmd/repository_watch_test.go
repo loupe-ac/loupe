@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -109,18 +111,39 @@ func ownSession(t *testing.T) int {
 	return sid
 }
 
-// slowOrigin points the clone at an origin that does not answer for a while.
-// asked holds the pid of the child of git once git calls it, and gaveUp exists
-// once that child ends on its own.
-func slowOrigin(t *testing.T, r entriesRepo) (asked, gaveUp string) {
+// slowOrigin points the clone at an origin that never answers. asked holds the
+// pid of the child of git once git calls it. gone closes when that child ends,
+// which closes its end of a FIFO.
+func slowOrigin(t *testing.T, r entriesRepo) (asked string, gone <-chan struct{}) {
 	t.Helper()
 	dir := t.TempDir()
-	asked, gaveUp = filepath.Join(dir, "asked"), filepath.Join(dir, "gave-up")
-	t.Setenv("GIT_SSH_COMMAND", "echo $$ > '"+asked+".tmp'; mv '"+asked+".tmp' '"+asked+"'; sleep "+slowSeconds+"; touch '"+gaveUp+"' #")
+	asked = filepath.Join(dir, "asked")
+	alive := filepath.Join(dir, "alive")
+	if err := syscall.Mkfifo(alive, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() {
+		f, err := os.Open(alive)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		_, _ = io.Copy(io.Discard, f)
+		close(ended)
+	}()
+	t.Setenv("GIT_SSH_COMMAND", "exec 3>'"+alive+"'; echo $$ > '"+asked+".tmp'; mv '"+asked+".tmp' '"+asked+"'; exec sleep 600 #")
 	t.Setenv("GIT_SSH_VARIANT", "simple")
 	runGit(t, r.dir, "remote", "set-url", "origin", "ssh://host.invalid/repo")
+	// A test that fails, or the fetch of confirm, leaves the child behind.
+	t.Cleanup(func() {
+		data, err := os.ReadFile(asked)
+		if pid, perr := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && perr == nil {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
 
-	return asked, gaveUp
+	return asked, ended
 }
 
 func TestAFetchReportsAChangeThatWaits(t *testing.T) {
@@ -300,6 +323,26 @@ func TestTheStateIgnoresTheBranchOfAnotherFolderOrOrigin(t *testing.T) {
 			t.Errorf("%s: state = %+v", name, got)
 		}
 	}
+}
+
+// With no branch from origin, confirm reads the one of git, as a person set it.
+func TestConfirmTakesTheBranchOfGitWhenOriginNamesNone(t *testing.T) {
+	shortConfigHome(t)
+	r := newEntriesRepo(t, repoBuild)
+	handSet(t, r, "develop")
+	runGit(t, r.origin, "checkout", "--detach")
+	path := entriesRules(t, "loupe", r.dir)
+	seedRecord(t, r.dir, r.origin, "main", oldFetch)
+
+	confirmNow(t, path, "loupe")
+
+	if got := recordedDefaultBranch(context.Background(), r.dir); got != "develop" {
+		t.Fatalf("origin/HEAD = %q", got)
+	}
+	if got, ok := recordOf(t, r); !ok || got.Branch != "develop" {
+		t.Fatalf("record = %+v, %v", got, ok)
+	}
+	wantState(t, stateOf(t, path, "loupe"), repositoryConfirmed, "develop", r.blob(t), "")
 }
 
 func TestConfirmReplacesAStaleRecord(t *testing.T) {
@@ -571,7 +614,7 @@ func TestAFetchRunsBesideAnotherFetchOfTheSameRef(t *testing.T) {
 		done := make(chan error, 2)
 		for range 2 {
 			go func() {
-				_, _, err := fetchOriginDefault(context.Background(), t.TempDir(), "loupe", r.dir)
+				_, _, err := fetchOriginDefault(context.Background(), r.dir, nil)
 				done <- err
 			}()
 		}
@@ -636,28 +679,23 @@ func TestCloseEndsAFetchOfASlowOrigin(t *testing.T) {
 	shortConfigHome(t)
 	r := newEntriesRepo(t, repoBuild)
 	h, w, set := watchOf(t, r)
-	asked, gaveUp := slowOrigin(t, r)
+	asked, gone := slowOrigin(t, r)
 
+	// A fetchAll that waited for the origin would never return.
 	w.fetchAll(set)
 	// With no terminal, ssh cannot ask a question.
 	if sessionOfChild(t, asked) == ownSession(t) {
 		t.Fatal("an unattended fetch runs in the session of the bridge")
 	}
-	if exists(gaveUp) {
-		t.Fatal("fetchAll waited for the origin")
-	}
 	w.close()
 
-	if exists(gaveUp) {
-		t.Fatal("close waited for the origin")
+	select {
+	case <-gone:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the child of git outlived close")
 	}
 	if got := h.events(t, "repository_fetch_failed"); len(got) != 0 {
 		t.Fatalf("a fetch that the shutdown ended is reported: %v", got)
-	}
-	// A child that outlived the kill would end on its own by now.
-	time.Sleep(4 * time.Second)
-	if exists(gaveUp) {
-		t.Fatal("the child of git outlived close")
 	}
 }
 
@@ -665,15 +703,11 @@ func TestTheFetchOfConfirmKeepsTheTerminalSession(t *testing.T) {
 	shortConfigHome(t)
 	r := newEntriesRepo(t, repoBuild)
 	asked, _ := slowOrigin(t, r)
-	configDir, err := config.Dir()
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _, _ = readOriginFile(ctx, configDir, "loupe", r.dir)
+		_, _, _ = readOriginFile(ctx, r.dir)
 	}()
 	defer func() { cancel(); <-done }()
 

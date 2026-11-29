@@ -50,14 +50,19 @@ type originFetch struct {
 
 // fetchOriginDefault asks origin for its default branch and fetches it. It
 // never writes origin/HEAD, which a person can set and a new worktree reads.
-// found is false for a folder with no git or no origin. The caller bounds ctx.
-func fetchOriginDefault(ctx context.Context, configDir, slug, dir string) (out originFetch, found bool, err error) {
+// When origin names no branch, the branch that last gives for the origin comes
+// first, and a nil last gives none. found is false for a folder with no git or
+// no origin. The caller bounds ctx.
+func fetchOriginDefault(ctx context.Context, dir string, last func(origin string) string) (out originFetch, found bool, err error) {
 	out.origin, found, err = repositoryOrigin(ctx, dir)
 	if err != nil || !found {
 		return out, found, err
 	}
-	last, _ := readFetchRecord(configDir, slug, dir, out.origin)
-	if out.branch, out.reported, err = originDefaultBranch(ctx, dir, last.Branch); err != nil {
+	known := ""
+	if last != nil {
+		known = last(out.origin)
+	}
+	if out.branch, out.reported, err = originDefaultBranch(ctx, dir, known); err != nil {
 		return out, true, err
 	}
 	err = retryRefLock(func() error {
@@ -252,7 +257,11 @@ func (w *repositoryWatch) fetch(ctx context.Context, slug, dir string) {
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	got, found, err := fetchOriginDefault(fetchCtx, configDir, slug, dir)
+	got, found, err := fetchOriginDefault(fetchCtx, dir, func(origin string) string {
+		r, _ := readFetchRecord(configDir, slug, dir, origin)
+
+		return r.Branch
+	})
 	switch {
 	case ctx.Err() != nil:
 		// The watch closed, so the failure says nothing about origin.
