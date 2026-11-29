@@ -46,6 +46,11 @@ type repositoryState struct {
 	State         string `json:"state"`
 	// Reason says why the state is invalid or unreadable.
 	Reason string `json:"reason,omitempty"`
+	// LastFetchAt is the last good fetch of the project that left a record.
+	LastFetchAt *time.Time `json:"lastFetchAt,omitempty"`
+	// compared is the State that the comparison with the ref gave, which an
+	// invalid confirmed copy does not replace.
+	compared string
 }
 
 // needsOwner reports whether a person has something to do.
@@ -61,6 +66,9 @@ func readGit(ctx context.Context, dir string, env []string, args ...string) ([]b
 	cmd.Env = slices.Concat(os.Environ(), []string{"GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1"}, env)
 	// A child of git, such as ssh, can hold the pipes open after the kill.
 	cmd.WaitDelay = 500 * time.Millisecond
+	if ctx.Value(unattendedKey{}) != nil {
+		newSession(cmd)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -147,7 +155,8 @@ func repositoryFileOn(ctx context.Context, dir, branch string, env []string) (tr
 func repositoryStateOf(ctx context.Context, set *rules.Set, configDir, slug string) repositoryState {
 	record, err := repoentries.Read(configDir, slug)
 	hasCopy := !errors.Is(err, os.ErrNotExist)
-	out := compareWithRef(ctx, set.Dir(slug), record, hasCopy)
+	out := compareWithRef(ctx, configDir, slug, set.Dir(slug), record, hasCopy)
+	out.compared = out.State
 	if problem := set.RepositoryProblems()[slug]; problem != "" {
 		out.State, out.Reason = repositoryInvalid, problem
 	}
@@ -155,7 +164,7 @@ func repositoryStateOf(ctx context.Context, set *rules.Set, configDir, slug stri
 	return out
 }
 
-func compareWithRef(ctx context.Context, dir string, record repoentries.Record, hasCopy bool) repositoryState {
+func compareWithRef(ctx context.Context, configDir, slug, dir string, record repoentries.Record, hasCopy bool) repositoryState {
 	out := repositoryState{Path: repoentries.FilePath, Branch: record.Branch, ConfirmedBlob: record.BlobID, State: repositoryNone}
 	unreadable := func(reason string) repositoryState {
 		out.State, out.Reason = repositoryUnreadable, reason
@@ -163,6 +172,13 @@ func compareWithRef(ctx context.Context, dir string, record repoentries.Record, 
 		return out
 	}
 	origin, found, err := repositoryOrigin(ctx, dir)
+	var fetched fetchRecord
+	if origin != "" {
+		var ok bool
+		if fetched, ok = readFetchRecord(configDir, slug, dir, origin); ok {
+			out.LastFetchAt = &fetched.FetchedAt
+		}
+	}
 	switch {
 	case err != nil:
 		return unreadable(err.Error())
@@ -171,9 +187,7 @@ func compareWithRef(ctx context.Context, dir string, record repoentries.Record, 
 	case !found:
 		return unreadable("the folder " + dir + " has no git origin")
 	}
-	if branch := recordedDefaultBranch(ctx, dir); branch != "" {
-		out.Branch = branch
-	}
+	out.Branch = stateBranch(fetched.Branch, recordedDefaultBranch(ctx, dir), record.Branch)
 	if out.Branch == "" {
 		return unreadable("git records no default branch of origin; run `git remote set-head origin --auto` in " + dir)
 	}
@@ -243,6 +257,8 @@ func repositoryLine(slug, rulesPath string, s repositoryState) string {
 		line = fmt.Sprintf("%s: the bridge runs no entry of %s, because the confirmed copy fails its check: %s", slug, s.Path, s.Reason)
 	case repositoryUnreadable:
 		line = fmt.Sprintf("%s: cannot read %s: %s", slug, s.Path, s.Reason)
+	case repositoryNone:
+		line = fmt.Sprintf("%s: %s holds no %s", slug, s.Branch, s.Path)
 	default:
 		line = fmt.Sprintf("%s: %s on %s is %s", slug, s.Path, s.Branch, s.State)
 	}

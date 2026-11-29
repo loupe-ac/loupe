@@ -795,6 +795,22 @@ func TestARollbackWaitsForTheReportsToDrain(t *testing.T) {
 	}
 }
 
+func TestARollbackEndsTheRepositoryWatchBeforeTheExec(t *testing.T) {
+	injectVersion(t, "1.2.0")
+	h, b, calls, stuck := unhealthyResume(t)
+	stuck.Store(0)
+	w, ended, open := watchAtExec(t, h, b)
+
+	<-b.watchHealth(context.Background(), h.router, nil)
+
+	if len(*calls) != 1 || !*ended || *open {
+		t.Fatalf("exec calls = %d, the job ended = %v, the watch was open = %v", len(*calls), *ended, *open)
+	}
+	if !watchIsOpen(w) {
+		t.Fatal("the watch stayed closed after a failed exec")
+	}
+}
+
 // lateQueue is empty at its first read and then holds what stuck holds, as
 // a report a run queues between the drain and the freeze.
 type lateQueue struct {

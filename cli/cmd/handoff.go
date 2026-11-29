@@ -265,13 +265,24 @@ func (b *bridgeUpdate) handover(r *router, from string) stagedHook {
 		st.OldVersion, st.OldBinary, st.NewVersion = from, b.target, to
 		b.log.Info("update_handover", "from", from, "to", to, "file", b.file, "live", len(st.Live), "queued", len(st.Queue))
 
-		err := b.execWith(st, staged, func() { announceHandover(ctx, to) })
+		err := r.execHandover(b, st, staged, func() { announceHandover(ctx, to) })
 		os.Remove(b.file)
 		r.resume()
 		b.log.Error("update_rolled_back", "from", from, "to", to, "reason", "exec", "error", err.Error())
 
 		return stagedRejected
 	}
+}
+
+// execHandover is execWith for a bridge that runs. An exec runs no deferred
+// call, so the repository watch ends first. A failed exec opens it again.
+func (r *router) execHandover(b *bridgeUpdate, st handoverState, binary string, announce func(), extra ...string) error {
+	r.entries.close()
+	err := b.execWith(st, binary, announce, extra...)
+	r.entries.open(r.workerContext())
+	r.entries.fetchAll(r.rules())
+
+	return err
 }
 
 // execWith writes st with the descriptors of the lock and of the control

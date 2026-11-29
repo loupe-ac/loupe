@@ -161,6 +161,7 @@ func (r *router) reloadLocked(ctx context.Context, src reloadSource) reloadResul
 	if res.OK {
 		applyPassEnv(r.log, b.set)
 		go r.syncCodexPlugins(r.workerContext())
+		r.entries.fetchAll(b.set)
 	}
 
 	return res

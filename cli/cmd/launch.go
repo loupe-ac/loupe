@@ -259,7 +259,7 @@ func (r *router) runLaunch(l launch) {
 	var err error
 	itemDir := ""
 	if isItemSession(p) {
-		itemDir, err = r.itemSessions().prepare(context.Background(), p.spec.dir, p.project, p.work.Context.InboxItemNumber, p.spec.sessionID)
+		itemDir, err = r.itemSessions().prepare(r.entries.observe(context.Background(), p.project, p.spec.dir), p.spec.dir, p.project, p.work.Context.InboxItemNumber, p.spec.sessionID)
 		if err == nil {
 			p.spec.dir = itemDir
 		}

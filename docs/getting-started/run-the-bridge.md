@@ -28,19 +28,25 @@ loupe init
    and `loupe-lifecycle` when the workflow of the project uses it.
 5. It writes the rule file.
 6. It asks whether to turn on automatic updates.
-7. It starts the bridge in the background.
-8. It offers to install the Playwright browser, when the repository uses
+7. It shows the work entries that the repository commits in
+   `.loupe/bridge.yaml`, and asks whether the bridge can run them. The default is
+   no. With no terminal for its input or its output, it confirms nothing. With
+   nothing to confirm, it asks nothing. See
+   [The entries step](../reference/cli.md#the-entries-step). This step needs the
+   next release of the CLI after v2.10.2.
+8. It starts the bridge in the background.
+9. It offers to install the Playwright browser, when the repository uses
    Playwright.
-9. It offers to install the Loupe GitHub App when it is missing, opens the install
-   page and waits until the repository is in the project. Press Enter to stop
-   waiting. On Windows, press Ctrl-C.
-10. It starts an agent that looks for blockers with you. A blocker makes a worker
-   fail on its first run, or does damage. The agent writes nothing to
-   `.loupe/lifecycle.md`. This step runs only when the workflow of the project
-   needs a profile and the file is missing.
+10. It offers to install the Loupe GitHub App when it is missing, opens the install
+    page and waits until the repository is in the project. Press Enter to stop
+    waiting. On Windows, press Ctrl-C.
+11. It starts an agent that looks for blockers with you. A blocker makes a worker
+    fail on its first run, or does damage. The agent writes nothing to
+    `.loupe/lifecycle.md`. This step runs only when the workflow of the project
+    needs a profile and the file is missing.
     The agent puts the changes you confirm in one pull request from the branch
     `loupe/init`, and asks whether to merge it.
-11. It reports the state of each account, and prints what remains.
+12. It reports the state of each account, and prints what remains.
 
 The account report comes before the agent starts. It names each failure with its
 project, reason and fix. A failing account does not stop the agent, and
@@ -54,7 +60,8 @@ step goes away after a run starts, and it comes back when the latest run failed.
 Each step skips itself when it is done already. A second run changes nothing,
 so run `loupe init` again to repair the setup. On a rule file that exists, it
 adds only the keys that are missing, and keeps your comments. When the bridge
-runs already, `loupe init` reloads the rule file if it changed.
+runs already, `loupe init` reloads it if the rule file or a confirmed copy of
+`.loupe/bridge.yaml` changed.
 
 `loupe init --reset` writes the first-run rules again. It keeps the `projects`
 map and the `autoUpdate` key. [`cli/README.md`](../../cli/README.md#loupe-init)
@@ -128,6 +135,12 @@ loupe bridge stop
 
 The bridge ends its workers, sends their reports, and exits. The command fails
 when no bridge reads the rule file.
+
+At each start and applied reload, the bridge also fetches the default branch of
+each project. It logs when a change of `.loupe/bridge.yaml` waits for you, and
+never applies it. [How the bridge notices a
+change](../extending/cli-bridge.md#how-the-bridge-notices-a-change) has the
+details. This needs the next release of the CLI after v2.10.2.
 
 After you edit the rule file, run `loupe bridge reload`. The bridge applies the
 change with no restart.

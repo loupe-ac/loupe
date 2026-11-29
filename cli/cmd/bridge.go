@@ -317,6 +317,7 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 		onRules:      ident.update,
 		recheckSoon:  anyTemporary(accounts),
 	}
+	r.entries = newRepositoryWatch(bl.log, path, r.rules)
 	pushLogin := checkAgentAccount(cmd.Context(), cfg.AgentAccount, bl.log)
 	if control != nil {
 		r.credentials = newCredentialBroker(apiClient(cfg), cfg.AgentAccount, control.Addr().String())
@@ -549,6 +550,8 @@ func subscribe(cmd *cobra.Command, cfg config.Config, r *router) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	r.ctx = ctx
+	r.entries.open(ctx)
+	defer r.entries.close()
 	go r.priceLoop(ctx)
 	go r.itemSessions().run(ctx, projectDirs(r.rules()), itemSweepInterval)
 	startLoginGate(ctx, r.log, cfg)
@@ -620,6 +623,7 @@ func subscribe(cmd *cobra.Command, cfg config.Config, r *router) error {
 		r.source.checkAccounts = r.checkAccounts
 	}
 	go r.syncCodexPlugins(ctx)
+	r.entries.fetchAll(set)
 	go r.skillLoop(ctx)
 	r.restoreState(events.Head)
 	var updates *updater
@@ -878,8 +882,8 @@ func (r *router) status() statusResult {
 		Warnings:  r.rules().Warnings(),
 
 		CodexPlugins: r.codexHomeReports(),
-		Repositories: waitingRepositories(r.rules()),
 	}
+	res.Repositories, res.RepositoryFetches = repositorySummary(r.rules())
 	if g := currentBridgeGate(); g != nil && g.expired() {
 		res.Login = loginExpired
 	}
@@ -909,18 +913,21 @@ func (r *router) status() statusResult {
 	return res
 }
 
-// waitingRepositories lists, in slug order, each project whose repository
-// entries wait for a person.
-func waitingRepositories(set *rules.Set) []statusRepository {
+// repositorySummary lists, in slug order, each project whose repository
+// entries wait for a person, and the last good fetch of each project.
+func repositorySummary(set *rules.Set) (waiting []statusRepository, fetches []statusFetch) {
 	states := repositoryStates(context.Background(), set, statusStateTimeout)
-	var out []statusRepository
 	for _, slug := range set.Projects() {
-		if s := states[slug]; s.needsOwner() {
-			out = append(out, statusRepository{Project: slug, repositoryState: s})
+		s := states[slug]
+		if s.needsOwner() {
+			waiting = append(waiting, statusRepository{Project: slug, repositoryState: s})
+		}
+		if s.LastFetchAt != nil {
+			fetches = append(fetches, statusFetch{Project: slug, LastFetchAt: *s.LastFetchAt})
 		}
 	}
 
-	return out
+	return waiting, fetches
 }
 
 // useInstalledBinary makes the credential helpers and the MCP server of each

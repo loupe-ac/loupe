@@ -2409,8 +2409,54 @@ running bridge to reload. See
 A confirmation covers the text of the entries. It does not cover a script that a
 command runs, and such a script can change with no new confirmation.
 
-The step is manual. The bridge fetches nothing for it, and it asks you nothing.
-Run the command after a change of the file reaches the default branch.
+`loupe init` runs the same flow for the project of the repository, in its
+entries step. [`loupe init`](../reference/cli.md#loupe-init) describes that
+step. A running bridge never confirms a change and asks you nothing. Run one of
+the two commands after a change of the file reaches the default branch.
+
+When `loupe init` starts its blocker agent, the agent can propose a first
+`.loupe/bridge.yaml` for a repository that holds setup or teardown scripts. The
+file goes in the `loupe/init` pull request. After the merge, you still confirm
+it. This needs the `loupe-lifecycle` plugin 0.4.27 or later.
+
+### How the bridge notices a change
+
+The bridge fetches the default branch of origin for each project when it
+starts, and again at each reload that it applies. It also fetches again when
+the start of a new binary fails during an update. It does not wait for these
+fetches, so a slow origin delays no start, reload or claim. At most 8 run at
+once, and each one has 60 seconds. This needs the next release of the CLI after
+v2.10.2.
+
+- The bridge asks origin for its default branch and fetches that branch alone. When origin names none, it takes the branch of its last record, and then `origin/HEAD`.
+- This fetch never changes `origin/HEAD`. You can set that ref by hand, and a new card worktree reads it first.
+- Its git commands run in a session of their own, with `GIT_TERMINAL_PROMPT=0`. So `ssh` has no terminal to ask you on. A fetch that needs an answer fails.
+- A fetch that loses a ref lock to another fetch runs again, three times in all.
+
+The bridge then compares the file with the confirmed copy. It does the same
+after the fetch for a new card worktree or a new
+[inbox item worktree](#an-item-with-no-single-card). A run that reuses a
+worktree fetches nothing.
+
+| Log event | Level | Fields and meaning |
+|---|---|---|
+| `repository_entries_pending` | `INFO` | `project`, `branch`, `confirmed_blob`, `pending_blob`, `message`. A change of the file waits for you, also behind a confirmed copy that fails its check. The message gives the command that confirms it. It logs once for each change: again only when one of the two blobs changes, or after a time when nothing waited. A bridge that starts again logs it again |
+| `repository_fetch_failed` | `INFO` | `project`, `error`. The fetch at a start or at a reload failed. The level is `INFO`, so an offline start leaves the last warning or error of `loupe bridge status` as it was |
+| `repository_fetch_not_recorded` | `INFO` | `project`, `error`. The bridge could not write the record of a good fetch |
+
+A good fetch leaves a record in `repository-fetches/<slug>.json` in the config
+directory. It holds the project folder, the origin URL, the time and a default
+branch. The record counts only for that folder and that origin. The bridge,
+`loupe bridge entries confirm` and `loupe init` write it.
+
+Fetches can end out of order. The record then keeps the branch of the fetch
+that asked origin last, and the newest time of a fetch of that branch. A lock on
+`repository-fetches/<slug>.lock` orders the writes of all processes.
+
+The bridge stores only a branch name that origin gave. `confirm` and
+`loupe init` store the branch that they read, also after a no. After the fetch
+for a worktree, the bridge writes the time only when that fetch brought the
+branch that the state reads. It then keeps the branch of the record.
 
 ### A copy that fails its check
 
@@ -2454,8 +2500,22 @@ confirmed copy. `loupe bridge status` prints a line for each project in the stat
 | `unreadable` | There is an origin or a copy, and git cannot read the ref. The line gives the reason |
 
 Neither command fetches. Each one reads `origin/<default branch>` as git last
-fetched it. A change on origin therefore shows only after a fetch.
-`confirm` fetches on its own.
+fetched it. A change on origin therefore shows only after a fetch, by a
+[running bridge](#how-the-bridge-notices-a-change), by `confirm`, by
+`loupe init` or by you.
+
+The default branch is the first of these that exists:
+
+1. The branch in the record of the last good fetch.
+2. The branch that `origin/HEAD` names.
+3. The branch of the confirmed copy.
+
+Both commands show how old the state can be. `loupe bridge check` ends the line
+of a project with `(last good fetch at <time>)`, also when the project has no
+file. Its `--json` output holds the
+time as `repository.lastFetchAt`. `loupe bridge status` prints a
+`Last fetch:` line for each project that has a record, in every state. With no
+record, no time shows.
 
 `loupe bridge reload` names a repository entry `<slug>/<kind> (repository)`.
 
@@ -2475,8 +2535,11 @@ With `worktree`, the bridge makes a git worktree for a card before the first
 worker of the card. The folder is `<config dir>/loupe/worktrees/<project>/card-<number>`,
 next to the `runs` folder. It lies outside your repository, so the source
 checkout stays clean. The worktree starts detached at the default branch of the
-project. The bridge fetches `origin` first and ignores a failed fetch. Without
-an `origin` branch, it starts at the local branch.
+project. The bridge fetches `origin` first, and a failed fetch does not stop the
+worktree. The fetch names the refspec
+`+refs/heads/<branch>:refs/remotes/origin/<branch>`. So it updates the tracking
+ref also when no refspec of the clone covers the branch. Without an `origin`
+branch, the worktree starts at the local branch.
 
 Later workers of the same card reuse the folder, with the changes the earlier
 workers left. A resume still starts in the folder that its transcript records.

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -47,7 +48,8 @@ func newBridgeEntriesConfirmCmd() *cobra.Command {
 			"confirmed copy. For a project folder with no git origin, the command offers to " +
 			"remove that copy.\n\n" +
 			"With no --project, it asks about each project of the rule file that has a change, one " +
-			"at a time. With no terminal on stdin, it confirms nothing unless you pass --yes. It " +
+			"at a time. With no terminal on stdin, or with its output in a file or a pipe, it " +
+			"confirms nothing unless you pass --yes. It drops what you typed before the question. It " +
 			"also confirms nothing when the fetch fails or the file fails its check.\n\n" +
 			"The command exits with status 1 when a project with a change is not confirmed, or " +
 			"when the bridge drops a copy that it stored.",
@@ -69,11 +71,17 @@ func newBridgeEntriesConfirmCmd() *cobra.Command {
 	return cmd
 }
 
-// entriesConfirm is one run of `loupe bridge entries confirm`.
+// entriesConfirm is one run of the confirm flow, by `loupe bridge entries
+// confirm` or by `loupe init`.
 type entriesConfirm struct {
 	rulesPath, configDir string
 	dirs                 map[string]string
+	via                  repoentries.Via
 	yes, canAsk          bool
+	// keepOriginHead leaves origin/HEAD alone, which a person can set. The state
+	// then reads the branch of the fetch record, so that record must be written.
+	keepOriginHead bool
+	stdin          io.Reader
 	// in buffers stdin once, so no answer of a later question is lost.
 	in  *bufio.Reader
 	out io.Writer
@@ -107,15 +115,28 @@ func confirmEntries(cmd *cobra.Command, rulesPath, project string, yes bool) err
 		return err
 	}
 	c := &entriesConfirm{
-		rulesPath: path, configDir: configDir, dirs: dirs, yes: yes, canAsk: isTerminal(cmd.InOrStdin()),
-		in: lineReader(cmd.InOrStdin()), out: cmd.OutOrStdout(),
+		rulesPath: path, configDir: configDir, dirs: dirs, via: repoentries.ViaTerminal, yes: yes,
+		canAsk: isTerminal(cmd.InOrStdin()) && showsToPerson(cmd.OutOrStdout()),
+		stdin:  cmd.InOrStdin(), in: lineReader(cmd.InOrStdin()), out: cmd.OutOrStdout(),
 	}
 
 	var failed []error
 	var changed []string
 	for _, slug := range targets {
-		wrote, err := c.project(cmd.Context(), slug, project != "")
-		if wrote {
+		result, detail, err := c.project(cmd.Context(), slug)
+		switch result {
+		case entriesNothing:
+			if project != "" {
+				fmt.Fprintln(c.out, escapedLine(slug+": nothing to confirm: "+detail))
+			}
+		case entriesUnchanged:
+			fmt.Fprintln(c.out, escapedLine(slug+": nothing changed. The confirmed copy is "+detail+"."))
+		case entriesStored:
+			fmt.Fprintf(c.out, "%s: confirmed.\n", slug)
+		case entriesRemoved:
+			fmt.Fprintf(c.out, "%s: removed the confirmed copy.\n", slug)
+		}
+		if result.wrote() {
 			changed = append(changed, slug)
 		}
 		if err != nil {
@@ -133,27 +154,53 @@ func confirmEntries(cmd *cobra.Command, rulesPath, project string, yes bool) err
 	return errors.Join(failed...)
 }
 
-// project confirms the entries of one project, and reports whether it changed
-// the store. named says that the person asked for this project, so a project
-// with nothing to confirm says why.
-func (c *entriesConfirm) project(ctx context.Context, slug string, named bool) (bool, error) {
+// confirmResult is how the confirm flow ended for one project. Each result from
+// entriesNoTerminal on comes with an error, and stores nothing.
+type confirmResult int
+
+const (
+	entriesNothing confirmResult = iota
+	entriesUnchanged
+	entriesStored
+	entriesRemoved
+	// entriesNoTerminal and entriesDeclined leave a change that got no yes.
+	entriesNoTerminal
+	entriesDeclined
+	entriesFetchFailed
+	entriesFailed
+)
+
+func (r confirmResult) wrote() bool { return r == entriesStored || r == entriesRemoved }
+
+// project confirms the entries of one project. detail says why there is nothing
+// to confirm, or names the file of an unchanged copy.
+func (c *entriesConfirm) project(ctx context.Context, slug string) (result confirmResult, detail string, err error) {
 	record, readErr := repoentries.Read(c.configDir, slug)
 	hasCopy := !errors.Is(readErr, fs.ErrNotExist)
-	nothing := func(why string) (bool, error) {
-		if named {
-			fmt.Fprintln(c.out, escapedLine(slug+": nothing to confirm: "+why))
+
+	read, found, err := readOriginFile(ctx, c.dirs[slug], !c.keepOriginHead)
+	// A file that fails a check below still came with a good fetch.
+	if !read.fetchedAt.IsZero() {
+		fetched := fetchRecord{Dir: c.dirs[slug], OriginURL: read.origin, Branch: read.branch, FetchedAt: read.fetchedAt, AskedAt: read.askedAt}
+		if werr := writeLastFetch(c.configDir, slug, fetched); werr != nil {
+			if c.keepOriginHead {
+				return entriesFailed, "", fmt.Errorf("could not record the fetch of %s: %w", c.dirs[slug], werr)
+			}
+			// An old record would override the branch that confirm read.
+			removeFetchRecord(c.configDir, slug)
+			fmt.Fprintln(c.out, escapedLine(fmt.Sprintf("Warning: the time of the fetch of %s is not recorded: %v", slug, werr)))
+		}
+	}
+	if err != nil {
+		if read.fetchedAt.IsZero() {
+			return entriesFetchFailed, "", err
 		}
 
-		return false, nil
-	}
-
-	read, found, err := readOriginFile(ctx, c.dirs[slug])
-	if err != nil {
-		return false, err
+		return entriesFailed, "", err
 	}
 	if !found {
 		if !hasCopy {
-			return nothing(c.dirs[slug] + " has no git origin")
+			return entriesNothing, c.dirs[slug] + " has no git origin", nil
 		}
 		// With no origin there is no file, so the one change left is to remove
 		// the copy.
@@ -163,47 +210,47 @@ func (c *entriesConfirm) project(ctx context.Context, slug string, named bool) (
 		}
 	}
 	if read.blob == "" && !hasCopy {
-		return nothing("origin/" + read.branch + " holds no " + repoentries.FilePath)
+		return entriesNothing, "origin/" + read.branch + " holds no " + repoentries.FilePath, nil
 	}
 
 	if err := c.check(slug, read); err != nil {
-		return false, err
+		return entriesFailed, "", err
 	}
 	if hasCopy && readErr == nil && record.BlobID == read.blob && record.OriginURL == read.origin && record.Branch == read.branch {
-		fmt.Fprintln(c.out, escapedLine(fmt.Sprintf("%s: nothing changed. The confirmed copy is the %s of origin/%s.", slug, repoentries.FilePath, read.branch)))
-
-		return false, nil
+		return entriesUnchanged, fmt.Sprintf("the %s of origin/%s", repoentries.FilePath, read.branch), nil
 	}
 	if err := c.show(slug, read, record, hasCopy, readErr); err != nil {
-		return false, err
+		return entriesFailed, "", err
 	}
 	if !c.yes {
 		if !c.canAsk {
-			return false, fmt.Errorf("nobody can answer here, so nothing is confirmed: run `%s` in a terminal, or pass --yes", confirmCommand(slug, c.rulesPath))
+			return entriesNoTerminal, "", fmt.Errorf("nobody can answer here, so nothing is confirmed: run `%s` in a terminal, or pass --yes", confirmCommand(slug, c.rulesPath))
+		}
+		// An answer typed before this point answers a diff that nobody saw.
+		if err := discardTypedInput(c.stdin, c.in); err != nil {
+			return entriesFailed, "", fmt.Errorf("could not drop the input typed before the question: %w", err)
 		}
 		if !confirmNo(c.out, c.in, "Run these entries for "+slug+"?") {
-			return false, errors.New("nothing is confirmed")
+			return entriesDeclined, "", errors.New("nothing is confirmed")
 		}
 	}
 
 	if read.blob == "" {
 		if err := repoentries.Remove(c.configDir, slug); err != nil {
-			return false, err
+			return entriesFailed, "", err
 		}
-		fmt.Fprintf(c.out, "%s: removed the confirmed copy.\n", slug)
 
-		return true, nil
+		return entriesRemoved, "", nil
 	}
 	err = repoentries.Write(c.configDir, slug, repoentries.Record{
 		Text: string(read.text), BlobID: read.blob, OriginURL: read.origin, Branch: read.branch,
-		ConfirmedAt: time.Now().UTC(), Via: repoentries.ViaTerminal,
+		ConfirmedAt: time.Now().UTC(), Via: c.via,
 	})
 	if err != nil {
-		return false, err
+		return entriesFailed, "", err
 	}
-	fmt.Fprintf(c.out, "%s: confirmed.\n", slug)
 
-	return true, nil
+	return entriesStored, "", nil
 }
 
 // originFile is the repository file on the default branch of origin. blob and
@@ -213,30 +260,30 @@ type originFile struct {
 	origin, branch, blob string
 	text                 []byte
 	lost                 string
+	// fetchedAt is the time of a good fetch, and zero with none. askedAt is the
+	// time of its question to origin.
+	fetchedAt, askedAt time.Time
 }
 
 // readOriginFile fetches the default branch of origin and reads the repository
 // file on it. It resolves the blob once and reads the text by that id, so a ref
 // that moves afterwards changes nothing. found is false for a folder with no
-// git or no origin. After the fetch, it records the branch as the default one,
-// which the state check reads.
-func readOriginFile(ctx context.Context, dir string) (read originFile, found bool, err error) {
+// git or no origin. With setHead, it records the fetched branch as the default
+// one of origin, because the owner asked for it.
+func readOriginFile(ctx context.Context, dir string, setHead bool) (read originFile, found bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	read.origin, found, err = repositoryOrigin(ctx, dir)
+	fetched, found, err := fetchOriginDefault(ctx, dir, nil)
+	read.origin, read.branch, read.askedAt = fetched.origin, fetched.branch, fetched.asked
 	if err != nil || !found {
 		return read, found, err
 	}
-	if read.branch, err = originDefaultBranch(ctx, dir); err != nil {
-		return read, true, err
+	if setHead {
+		if _, err := readGit(ctx, dir, nil, "remote", "set-head", "origin", read.branch); err != nil {
+			return read, true, fmt.Errorf("could not record %s as the default branch of origin: %w", read.branch, err)
+		}
 	}
-	ref := "+refs/heads/" + read.branch + ":refs/remotes/origin/" + read.branch
-	if _, err := readGit(ctx, dir, nil, "fetch", "--no-tags", "--no-recurse-submodules", "origin", ref); err != nil {
-		return read, true, fmt.Errorf("could not fetch %s from origin: %w", read.branch, err)
-	}
-	if _, err := readGit(ctx, dir, nil, "remote", "set-head", "origin", read.branch); err != nil {
-		return read, true, fmt.Errorf("could not record %s as the default branch of origin: %w", read.branch, err)
-	}
+	read.fetchedAt = time.Now()
 	file, err := repositoryFileOn(ctx, dir, read.branch, nil)
 	if err != nil || file.id == "" {
 		return read, true, err
@@ -261,11 +308,11 @@ func readOriginFile(ctx context.Context, dir string) (read originFile, found boo
 }
 
 // originDefaultBranch asks origin for its default branch, because the one git
-// recorded can be old. When origin does not say, the recorded one stands in,
-// and the fetch that follows still has to reach origin.
-func originDefaultBranch(ctx context.Context, dir string) (string, error) {
+// recorded can be old. When origin does not say, last or else the one of git
+// stands in, reported is false, and the fetch that follows still has to reach
+// origin. last is the branch of the fetch record.
+func originDefaultBranch(ctx context.Context, dir, last string) (branch string, reported bool, err error) {
 	out, askErr := readGit(ctx, dir, nil, "ls-remote", "--symref", "origin", "HEAD")
-	branch := ""
 	for line := range strings.SplitSeq(string(out), "\n") {
 		if ref, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
 			if name, _, found := strings.Cut(ref, "\t"); found {
@@ -273,23 +320,24 @@ func originDefaultBranch(ctx context.Context, dir string) (string, error) {
 			}
 		}
 	}
+	reported = branch != ""
 	if branch == "" {
-		branch = recordedDefaultBranch(ctx, dir)
+		branch = cmp.Or(last, recordedDefaultBranch(ctx, dir))
 	}
 	if branch == "" {
 		if askErr != nil {
-			return "", fmt.Errorf("could not fetch the default branch of origin: %w", askErr)
+			return "", false, fmt.Errorf("could not fetch the default branch of origin: %w", askErr)
 		}
 
-		return "", errors.New("could not fetch: origin names no default branch")
+		return "", false, errors.New("could not fetch: origin names no default branch")
 	}
 	// The name comes from origin. A refspec must read it as a branch alone, and
 	// set-head must not read it as an option.
 	if _, err := readGit(ctx, dir, nil, "check-ref-format", "refs/heads/"+branch); err != nil || strings.HasPrefix(branch, "-") {
-		return "", fmt.Errorf("origin names the default branch %q, which is no branch name", branch)
+		return "", false, fmt.Errorf("origin names the default branch %q, which is no branch name", branch)
 	}
 
-	return branch, nil
+	return branch, reported, nil
 }
 
 // check loads the rule file with the new text of one project, as the bridge

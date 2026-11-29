@@ -121,6 +121,16 @@ func TestInitBridgeCheckNotesTheKindsThatRunTheAppPrompt(t *testing.T) {
 			t.Errorf("actions = %q, want the missing script and the experiment", got.actions)
 		}
 	})
+	t.Run("with a script name that holds an escape", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "bin", "setup\x1b[2J\nx"), "")
+
+		got := checkInitBridge(bridgeCheckFile(t, body, dir, t.TempDir()), "dev")
+
+		if !strings.Contains(got.note, `bin/setup\x1b[2J; x`) || strings.ContainsAny(got.note, "\x1b\n") {
+			t.Errorf("note = %q", got.note)
+		}
+	})
 	t.Run("with no setup script", func(t *testing.T) {
 		got := checkInitBridge(bridgeCheckFile(t, body, t.TempDir(), t.TempDir()), "dev")
 

@@ -150,6 +150,9 @@ type router struct {
 	// itemSessions, which makes it on first use.
 	items     *itemSessions
 	itemsOnce sync.Once
+	// entries fetches the repository files and reports a change that waits. A
+	// nil one, as in most tests, runs no git.
+	entries *repositoryWatch
 	// worktrees lists the worktrees of a project folder. A nil one runs git.
 	worktrees func(ctx context.Context, dir string) ([]worktree, error)
 
@@ -1132,7 +1135,7 @@ func (r *router) cardWorktree(p pending, card int) (string, bool) {
 	if ensure == nil {
 		ensure = ensureWorktree
 	}
-	dir, err := ensure(r.workerContext(), p.spec.dir, p.project, card)
+	dir, err := ensure(r.entries.observe(r.workerContext(), p.project, p.spec.dir), p.spec.dir, p.project, card)
 	if err == nil {
 		return dir, true
 	}
