@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/loupe-ac/loupe/cli/internal/config"
 	"github.com/loupe-ac/loupe/cli/internal/event"
 	"github.com/loupe-ac/loupe/cli/internal/repoentries"
@@ -35,14 +37,18 @@ type repositoryFile struct {
 func ParseWith(data []byte, defaults Defaults, repo map[string]RepositoryText) (*Set, error) {
 	repo = maps.Clone(repo)
 	problems := map[string]string{}
+	dropped := map[string]RepositoryText{}
 	// Each pass with a fault drops at least one project, so the loop ends. A
 	// pass reports each fault at once, because two files can each be needed for
 	// the rule file to be valid, so adding them one at a time could not work.
 	for {
-		s, faults, err := parseLayers(data, defaults, repo)
+		s, faults, err := parseLayers(data, defaults, repo, dropped)
 		if len(faults) == 0 {
 			if err != nil {
 				return nil, withDropped(err, problems)
+			}
+			for slug, notes := range s.setAside {
+				problems[slug] += "; " + strings.Join(notes, "; ")
 			}
 			s.repoProblems = problems
 
@@ -50,6 +56,7 @@ func ParseWith(data []byte, defaults Defaults, repo map[string]RepositoryText) (
 		}
 		for slug, fault := range faults {
 			problems[slug] = fault.Error()
+			dropped[slug] = repo[slug]
 			delete(repo, slug)
 		}
 	}
@@ -119,6 +126,23 @@ func ConfirmedEntries(data []byte) (map[string]RepositoryText, error) {
 	}
 
 	return out, nil
+}
+
+// mayList reports whether a repository file lists a kind. A file whose list
+// cannot be read may list any kind.
+func mayList(text RepositoryText) func(kind string) bool {
+	var f struct {
+		Work map[string]any `yaml:"work"`
+	}
+	if text.Err != nil || yaml.Unmarshal(text.Text, &f) != nil || f.Work == nil {
+		return func(string) bool { return true }
+	}
+
+	return func(kind string) bool {
+		_, ok := f.Work[kind]
+
+		return ok
+	}
 }
 
 // checkRepository checks the repository file of one project against the rule

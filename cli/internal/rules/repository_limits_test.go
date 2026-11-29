@@ -229,3 +229,68 @@ func TestAnAddThatBreaksAStoredCopyIsRefused(t *testing.T) {
 		t.Fatalf("file:\n%s", after)
 	}
 }
+
+// trialOn is a project experiment of loupe over the kinds of covers.
+func trialOn(covers string) string {
+	return "    experiments:\n      trial:\n        covers: [" + covers + "]\n        baseline: a\n        variants:\n          - {name: a, weight: 1, model: opus}\n"
+}
+
+// rules.yaml can cover a kind that the repository alone lists. A dropped copy
+// must not turn that into a fault of the whole file.
+func TestADroppedCopyLeavesAnExperimentOnItsKindsAside(t *testing.T) {
+	const looser = "work:\n  triage: {prompt: y}\n  fix: {prompt: y, permissions: full}\n"
+	machine := machineFile(t, trialOn("triage, fix"), sharedFix)
+
+	for name, tc := range map[string]struct {
+		text RepositoryText
+		want string
+	}{
+		"its own failure":                 {RepositoryText{Text: []byte(looser)}, `permissions "full"`},
+		"a text that does not decode":     {RepositoryText{Text: []byte("work: [\n")}, "line "},
+		"a copy that cannot be read":      {RepositoryText{Err: errors.New("denied")}, "denied"},
+		"a limit of the heartbeat":        {RepositoryText{Text: []byte(kinds("a", 60, "") + "  triage: {prompt: y}\n")}, "work kinds"},
+		"a kind that no experiment takes": {RepositoryText{Text: []byte("work:\n  triage: {action: command, run: [make]}\n")}, "worker entry for a card only"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, err := ParseWith([]byte(machine), Defaults{}, map[string]RepositoryText{"loupe": tc.text})
+			if err != nil {
+				t.Fatalf("ParseWith: %v", err)
+			}
+			droppedFor(t, s, tc.want)
+			if got := s.RepositoryProblems()["loupe"]; !strings.Contains(got, `experiment "trial" of rules.yaml does not cover triage`) {
+				t.Fatalf("reason = %q", got)
+			}
+			// The experiment still covers the kind that rules.yaml lists.
+			if got := s.CoveredWorkKinds("loupe"); !slices.Equal(got, []string{"fix"}) {
+				t.Fatalf("covered = %v", got)
+			}
+		})
+	}
+}
+
+func TestAnExperimentOnAKindThatNoDroppedCopyListedStillFailsTheLoad(t *testing.T) {
+	machine := machineFile(t, trialOn("triage"), sharedFix)
+
+	for name, repo := range map[string]map[string]string{
+		"no copy":                      nil,
+		"a good copy without the kind": {"loupe": "work:\n  other: {prompt: y}\n"},
+		"a dropped copy without it":    {"loupe": "work:\n  fix: {prompt: y, permissions: full}\n"},
+		"a dropped copy of another":    {"plans": "work:\n  triage: {prompt: y, permissions: full}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseWith([]byte(machine), Defaults{}, texts(repo))
+			if err == nil || !strings.Contains(err.Error(), `covers kind "triage", and work has no entry for it`) {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
+// The override of a command can be what the experiment needs.
+func TestADroppedOverrideOfACommandLeavesItsExperimentAside(t *testing.T) {
+	machine := machineFile(t, trialOn("ship"), sharedFix+"  ship: {action: command, run: [make]}\n")
+
+	s := parseRepo(t, machine, map[string]string{"loupe": "work:\n  ship: {prompt: y, permissions: full}\n"})
+
+	droppedFor(t, s, `permissions "full"`)
+}

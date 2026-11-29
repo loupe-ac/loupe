@@ -385,7 +385,11 @@ func (s *Set) rawEntryFor(slug, kind string) (WorkEntry, bool) {
 // takes the experiment, else the project entry. Otherwise the project gets a
 // copy of the shared entry that holds it. It runs after the project entries,
 // the repository entries and the shared experiments.
-func (s *Set) attachProjectExperiments(slug string, f File, declared []string, root *yaml.Node) []error {
+//
+// dropped is nil unless the set dropped the repository file of the project, and
+// reports whether that file may list a kind. An experiment can need such an
+// entry. It then leaves that kind aside, so the rule file still loads.
+func (s *Set) attachProjectExperiments(slug string, f File, declared []string, root *yaml.Node, dropped func(kind string) bool) []error {
 	blocks := f.Projects[slug].Experiments
 	if len(blocks) == 0 {
 		return nil
@@ -397,7 +401,21 @@ func (s *Set) attachProjectExperiments(slug string, f File, declared []string, r
 		}
 	}
 	label := fmt.Sprintf("project %q: ", slug)
-	covered, checkErrs := checkExperiments(func(kind string) (WorkEntry, bool) { return s.rawEntryFor(slug, kind) }, blocks, label)
+	var skip func(experiment, kind string) bool
+	if dropped != nil {
+		skip = func(experiment, kind string) bool {
+			if !dropped(kind) {
+				return false
+			}
+			if s.setAside == nil {
+				s.setAside = map[string][]string{}
+			}
+			s.setAside[slug] = append(s.setAside[slug], fmt.Sprintf("experiment %q of rules.yaml does not cover %s while the bridge drops these entries", experiment, kind))
+
+			return true
+		}
+	}
+	covered, checkErrs := checkExperiments(func(kind string) (WorkEntry, bool) { return s.rawEntryFor(slug, kind) }, blocks, label, skip)
 	errs = append(errs, checkErrs...)
 	for _, kind := range slices.Sorted(maps.Keys(covered)) {
 		e := covered[kind]

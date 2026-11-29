@@ -1800,7 +1800,7 @@ projects:
 - A project experiment covers the entry that the project runs for each kind in `covers`. That entry is the project's own entry, or the shared entry when the project lists none.
 - A variant keeps the `before`, `refresh` and prompt of that entry, and sets only its model, account and permissions.
 - A project experiment of a kind replaces a top-level experiment of the same kind for that project. `loupe bridge check` warns about the overlap.
-- A kind in `covers` needs an entry in the project or in `work`. A project experiment cannot cover `repair`, the old name of `recover`.
+- A kind in `covers` needs an entry in the project, in `work` or in the confirmed [repository file](#work-entries-of-a-repository) of the project. A project experiment cannot cover `repair`, the old name of `recover`. [A copy that fails its check](#a-copy-that-fails-its-check) says what happens while the bridge drops a copy.
 - Two experiments with the same name cannot sit in the top-level block and in a project, because the app would join them into one trial. Two projects can use the same name.
 - Cards are counted per project, so a trial on two projects shows as one trial on each project page.
 - `loupe bridge reload` names a shared entry that a project experiment covers as `<slug>/<kind>`.
@@ -2358,8 +2358,11 @@ entry takes `account`, `model` and `permissions` the same way. A command entry
 takes nothing. No entry takes `prompt`, `before`, `refresh`, `reset` or
 `subject`, so write each one that you need.
 
-An experiment of the project in `rules.yaml` can cover a repository entry. A
-top-level experiment covers the shared entry only.
+An experiment of the project in `rules.yaml` can cover a repository entry, also
+of a kind that only the repository lists. The file then loads only while a
+confirmed copy lists that kind, or while the bridge drops the copy of the
+project. With no copy at all, the kind has no entry and the file fails to load.
+A top-level experiment covers the shared entry only.
 
 ### Permission rules
 
@@ -2422,6 +2425,14 @@ back to its entry in `rules.yaml`. The other projects keep their entries. The
 bridge logs `repository_entries_invalid` with the project and the reason, at the
 start and at each applied reload. `loupe init` lists the copy as something to
 fix.
+
+A project experiment can cover a kind that the dropped copy listed. When
+`rules.yaml` alone gives that kind no worker entry for a card, the experiment
+leaves the kind out, and the rest of the file loads. The experiment still covers
+its other kinds. The reason in the log names each kind that it leaves out. When
+the bridge cannot read the list of the dropped copy, this applies to each such
+kind in the experiments of the project. A kind that the dropped copy did not list
+still needs an entry, or the whole file fails to load.
 
 [Accept entries from Loupe](#accept-entries-from-loupe) refuses a name that the
 repository entries of the project hold. It also refuses an entry that would make

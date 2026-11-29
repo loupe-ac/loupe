@@ -395,6 +395,9 @@ type Set struct {
 	// repoProblems maps a project slug to why the set dropped its repository
 	// entries.
 	repoProblems map[string]string
+	// setAside notes each coverage of a project experiment that the set leaves
+	// out because it dropped the repository file of the project.
+	setAside map[string][]string
 	// appPrompts runs the app prompt of a kind that work does not hold, with
 	// appRun.
 	appPrompts bool
@@ -457,7 +460,8 @@ func Parse(data []byte, defaults Defaults) (*Set, error) {
 
 // parseLayers is one pass of ParseWith. It returns the fault of each project of
 // repo that causes an error. With any fault, it returns no set and no error.
-func parseLayers(data []byte, defaults Defaults, repo map[string]RepositoryText) (*Set, map[string]error, error) {
+// dropped holds the files that an earlier pass took out of repo.
+func parseLayers(data []byte, defaults Defaults, repo, dropped map[string]RepositoryText) (*Set, map[string]error, error) {
 	f, root, err := decodeFile(data)
 	if err != nil {
 		return nil, nil, err
@@ -551,7 +555,7 @@ func parseLayers(data []byte, defaults Defaults, repo map[string]RepositoryText)
 	if !listsWork && !s.appPrompts {
 		errs = append(errs, errors.New("the rule file has no work, and no appPrompts: true"))
 	}
-	covered, experimentErrs := checkExperiments(func(kind string) (WorkEntry, bool) { w, ok := s.work[kind]; return w, ok }, f.Experiments, "")
+	covered, experimentErrs := checkExperiments(func(kind string) (WorkEntry, bool) { w, ok := s.work[kind]; return w, ok }, f.Experiments, "", nil)
 	errs = append(errs, experimentErrs...)
 	for _, kind := range slices.Sorted(maps.Keys(covered)) {
 		e := covered[kind]
@@ -561,7 +565,11 @@ func parseLayers(data []byte, defaults Defaults, repo map[string]RepositoryText)
 		s.work[kind] = w
 	}
 	for _, slug := range slices.Sorted(maps.Keys(f.Projects)) {
-		slugErrs := s.attachProjectExperiments(slug, f, declared, root)
+		var lists func(string) bool
+		if text, ok := dropped[slug]; ok {
+			lists = mayList(text)
+		}
+		slugErrs := s.attachProjectExperiments(slug, f, declared, root, lists)
 		errs = append(errs, slugErrs...)
 		// A repository entry can be why an experiment of its project fails.
 		if _, layered := repo[slug]; layered && len(slugErrs) > 0 && faults[slug] == nil {

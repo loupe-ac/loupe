@@ -349,8 +349,10 @@ const maxCovers = 32
 // checkExperiments checks an experiments block against the entries that
 // lookup finds, and returns the experiment each covered kind runs. A project
 // block passes a prefix that names the project. It checks the shape of a
-// block, and checkVariantAccounts checks the accounts its variants name.
-func checkExperiments(lookup func(kind string) (WorkEntry, bool), blocks map[string]ExperimentBlock, label string) (map[string]Experiment, []error) {
+// block, and checkVariantAccounts checks the accounts its variants name. For a
+// kind that it cannot cover, it asks skip, which may be nil, whether to leave
+// the kind aside with no error.
+func checkExperiments(lookup func(kind string) (WorkEntry, bool), blocks map[string]ExperimentBlock, label string, skip func(experiment, kind string) bool) (map[string]Experiment, []error) {
 	var errs []error
 	byKind := map[string]Experiment{}
 	owner := map[string]string{}
@@ -380,10 +382,12 @@ func checkExperiments(lookup func(kind string) (WorkEntry, bool), blocks map[str
 			}
 			owner[kind] = name
 			entry, ok := lookup(kind)
+			coverable := ok && entry.Action == "" && entry.Subject == api.SubjectCard
 			switch {
+			case !coverable && skip != nil && skip(name, kind):
 			case !ok:
 				errs = append(errs, fmt.Errorf("%scovers kind %q, and work has no entry for it", prefix, kind))
-			case entry.Action != "" || entry.Subject != api.SubjectCard:
+			case !coverable:
 				errs = append(errs, fmt.Errorf("%scovers kind %q, and an experiment covers a worker entry for a card only", prefix, kind))
 			default:
 				byKind[kind] = *e.clone()
