@@ -2422,7 +2422,8 @@ it. This needs the `loupe-lifecycle` plugin 0.4.27 or later.
 ### How the bridge notices a change
 
 The bridge fetches the default branch of origin for each project when it
-starts, and again at each reload that it applies. It does not wait for these
+starts, and again at each reload that it applies. It also fetches again when
+the start of a new binary fails during an update. It does not wait for these
 fetches, so a slow origin delays no start, reload or claim. At most 8 run at
 once, and each one has 60 seconds. This needs the next release of the CLI after
 v2.10.2.
