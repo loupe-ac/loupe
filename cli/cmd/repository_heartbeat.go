@@ -17,7 +17,8 @@ const (
 	// maxDiffBytes is the longest diff of one heartbeat row.
 	maxDiffBytes = 16 << 10
 	// maxDiffTotal bounds the diffs of one heartbeat together, as JSON writes
-	// them. Loupe refuses a whole heartbeat past its body limit of 1 MB.
+	// them. The nginx of Loupe refuses a body over 8 MB (PHP takes 16 MB), and
+	// a proxy in front can allow less. This does not bound the other lists.
 	maxDiffTotal = 512 << 10
 )
 

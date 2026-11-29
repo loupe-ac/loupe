@@ -851,7 +851,7 @@ type FailedProject struct {
 }
 
 // MaxHostSamples caps the samples the bridge keeps. HostSamplesPerHeartbeat
-// caps one heartbeat, so its body stays far under the 1 MB body limit.
+// caps one heartbeat, so its samples stay a small part of its body.
 const (
 	MaxHostSamples          = 720
 	HostSamplesPerHeartbeat = 60
