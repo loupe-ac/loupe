@@ -52,8 +52,8 @@ final readonly class WithdrawInboxItemHandler
         if (InboxItemState::Open !== $command->item->state) {
             throw new DomainErrors(['itemId' => InboxItemCloser::ITEM_NOT_OPEN]);
         }
-        // Loupe opened the item and closes it when the card stops waiting.
-        if ($command->item->isAutomatic()) {
+        // Loupe opened the item and closes it when the card stops waiting, or when the login of the account works.
+        if ($command->item->isAutomatic() || $command->item->accountLogin) {
             throw new DomainErrors(['itemId' => self::WAIT_NOT_WITHDRAWABLE]);
         }
         // Nothing opens the item again while the report waits. An agent can join it, so the session check does not stop this.

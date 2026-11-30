@@ -280,6 +280,10 @@ final readonly class ItemActions
             $confirmable = \array_key_exists(self::key($item), $confirmReasons);
             $confirmReason = $confirmReasons[self::key($item)] ?? null;
             $fitting = $this->fitting($item, $waits, $resumableRuns, $releasablePauses, isset($sendAgent[self::key($item)]), $sessionOffered && !$sessionLive, null !== $runCommand, $story, $holdable, $confirmable);
+            // A person fixes a login on the machine of the bridge, so no agent and no session answers the alert.
+            if ($item->accountLogin) {
+                $fitting = array_values(array_filter($fitting, static fn (InboxActionKind $kind): bool => InboxActionKind::Open === $kind || InboxActionKind::Dismiss === $kind));
+            }
             // A sent response is final, so a closed item offers nothing but a new session, suggested or not.
             if (InboxItemState::Open !== $item->state) {
                 $fitting = array_values(array_filter($fitting, static fn (InboxActionKind $kind): bool => InboxActionKind::StartSession === $kind && $sessionOnline));

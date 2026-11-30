@@ -14,6 +14,7 @@ use App\Module\Inbox\Install\InboxInstallFlags;
 use App\Module\Inbox\Repository\InboxBridgeOutageRepository;
 use App\Module\Inbox\Scheduler\ReconcileBridgeOutagesTask;
 use App\Module\Project\Entity\Project;
+use App\Tests\Module\Inbox\AccountLoginScenario;
 use App\Tests\Module\Inbox\InboxFixtures;
 use App\Tests\Support\ScheduledTasks;
 use Doctrine\ORM\EntityManagerInterface;
@@ -24,6 +25,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 final class ReconcileBridgeOutagesTaskTest extends KernelTestCase
 {
+    use AccountLoginScenario;
     use InboxFixtures;
 
     private EntityManagerInterface $em;
@@ -101,6 +103,32 @@ final class ReconcileBridgeOutagesTaskTest extends KernelTestCase
         self::assertCount(1, $outages);
         self::assertSame(InboxItemState::Cancelled, $outages[0]->item->state);
         self::assertNotNull($outages[0]->endedAt);
+    }
+
+    public function test_the_handler_visits_a_project_with_no_card_work_when_a_bridge_of_it_lost_a_login(): void
+    {
+        $this->loginBridge($this->em, $this->quiet);
+
+        self::assertSame(2, ($this->handler())(new ReconcileBridgeOutagesCommand()));
+
+        $episodes = $this->loginEpisodes();
+        self::assertCount(1, $episodes);
+        self::assertSame($this->quiet->id?->toRfc4122(), $episodes[0]->project->id?->toRfc4122());
+    }
+
+    public function test_while_the_inbox_is_off_a_project_with_an_open_login_alert_is_visited_and_the_alert_closes(): void
+    {
+        $this->loginBridge($this->em, $this->quiet);
+        ($this->handler())(new ReconcileBridgeOutagesCommand());
+        $this->switchFlag($this->em, InboxInstallFlags::FLAG_INBOX_ENABLED, false);
+
+        // The open outage of the other project is the second visit.
+        self::assertSame(2, ($this->handler())(new ReconcileBridgeOutagesCommand()));
+
+        $episodes = $this->loginEpisodes();
+        self::assertNotNull($episodes[0]->endedAt);
+        self::assertSame(InboxItemState::Cancelled, $episodes[0]->item->state);
+        self::assertSame(0, ($this->handler())(new ReconcileBridgeOutagesCommand()));
     }
 
     private function request(Card $card): void

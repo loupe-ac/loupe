@@ -6678,6 +6678,30 @@
                 <source>inbox.bridge_outage.body.refused.no_account</source>
                 <target>The server refused %bridge% because its claim named no account. Check the work entry in `rules.yaml`, then run `loupe bridge reload`.</target>
             </trans-unit>
+            <trans-unit id="inbox.account_login.title">
+                <source>inbox.account_login.title</source>
+                <target>{0}Log in to %account% on bridge %bridge%|{1}Log in to %account% on bridge %bridge%: 1 card waits|]1,Inf[Log in to %account% on bridge %bridge%: %count% cards wait</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login.body.intro">
+                <source>inbox.account_login.body.intro</source>
+                <target>The login of the account %account% on bridge %bridge% expired. Work that only this account can take waits for a new login.</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login.body.remedy">
+                <source>inbox.account_login.body.remedy</source>
+                <target>On the machine of bridge %bridge%, run `loupe bridge accounts` and follow its fix line. This alert closes when the login works.</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login.body.cards">
+                <source>inbox.account_login.body.cards</source>
+                <target>These cards wait for the account:</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login.body.card">
+                <source>inbox.account_login.body.card</source>
+                <target>Card %number%: %title%</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login.body.no_cards">
+                <source>inbox.account_login.body.no_cards</source>
+                <target>No card waits for this account yet.</target>
+            </trans-unit>
             <trans-unit id="inbox.account_limit.title">
                 <source>inbox.account_limit.title</source>
                 <target>{0}%account% on %bridge% is at its %window% limit · no cards wait · resets %resets%|{1}%account% on %bridge% is at its %window% limit · 1 card waits · resets %resets%|]1,Inf[%account% on %bridge% is at its %window% limit · %count% cards wait · resets %resets%</target>
@@ -6988,7 +7012,7 @@ workflow:
             <trans-unit id="inbox.thread.closing.card-deleted"><source>inbox.thread.closing.card-deleted</source><target>The card was deleted, so nobody needs this answer.</target></trans-unit>
             <trans-unit id="inbox.thread.closing.card-finished"><source>inbox.thread.closing.card-finished</source><target>The card finished, so nobody needs this answer.</target></trans-unit>
             <trans-unit id="inbox.thread.closing.cause-ended"><source>inbox.thread.closing.cause-ended</source><target>What this item waited for has ended.</target></trans-unit>
-            <trans-unit id="inbox.thread.closing.fact-ended"><source>inbox.thread.closing.fact-ended</source><target>What this notice reported no longer holds.</target></trans-unit>
+            <trans-unit id="inbox.thread.closing.fact-ended"><source>inbox.thread.closing.fact-ended</source><target>What this item reported no longer holds.</target></trans-unit>
             <trans-unit id="inbox.thread.closing.command-succeeded"><source>inbox.thread.closing.command-succeeded</source><target>The command succeeded, so the to-do is done.</target></trans-unit>
             <trans-unit id="inbox.thread.closing.rule-withdrew"><source>inbox.thread.closing.rule-withdrew</source><target>The workflow rule withdrew this item.</target></trans-unit>
             <trans-unit id="inbox.thread.closing.switched-off"><source>inbox.thread.closing.switched-off</source><target>The rule that asked is switched off, so it no longer asks.</target></trans-unit>

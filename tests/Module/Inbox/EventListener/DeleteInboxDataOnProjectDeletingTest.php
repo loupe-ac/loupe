@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Module\Inbox\EventListener;
 
 use App\Module\Account\Entity\User;
+use App\Module\Inbox\Entity\InboxAccountLogin;
 use App\Module\Inbox\Entity\InboxAction;
 use App\Module\Inbox\Entity\InboxActionKind;
 use App\Module\Inbox\Entity\InboxAskItem;
@@ -29,6 +30,7 @@ use App\Module\Project\Entity\Project;
 use App\Module\Project\Event\ProjectDeleting;
 use App\Module\Project\Service\ProjectDeleter;
 use App\Tests\Module\Inbox\InboxFixtures;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -101,6 +103,8 @@ final class DeleteInboxDataOnProjectDeletingTest extends KernelTestCase
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM projects WHERE id = :id', ['id' => $doomedId]));
         self::assertSame(array_fill_keys(self::TABLES, 0), $this->counts($doomedIds));
         self::assertSame(array_fill_keys(self::TABLES, 1), $this->counts($sparedIds));
+        // The episode of a login alert goes by the cascade of its foreign keys.
+        self::assertSame([(string) $spared->id], $this->connection->fetchFirstColumn('SELECT project_id FROM inbox_account_logins WHERE project_id IN (:ids)', ['ids' => [$doomedId, (string) $spared->id]], ['ids' => ArrayParameterType::STRING]));
     }
 
     /**
@@ -150,6 +154,9 @@ final class DeleteInboxDataOnProjectDeletingTest extends KernelTestCase
         $this->em->persist($questionItem);
         $mergeQuestion = new InboxMergeApprovalQuestion($project, Uuid::v7(), $questionItem, new \DateTimeImmutable('2026-11-07 11:00:00'));
         $this->em->persist($mergeQuestion);
+        $loginAlert = new InboxItem(project: $project, number: 8, kind: InboxItemKind::Wait, title: 'Log in to claude', blocking: true, origin: InboxAskOrigin::Loupe, accountLogin: true);
+        $this->em->persist($loginAlert);
+        $this->em->persist(new InboxAccountLogin($project, $loginAlert, Uuid::v7(), 'claude', new \DateTimeImmutable('2026-11-30 11:00:00')));
         $decision = new InboxDecision($project, $card, 'naming', 'beta', ['alpha'], InboxDecisionMadeBy::Logged);
         $this->em->persist($decision);
         $seen = new InboxDecisionSeen($project, $owner, $card);

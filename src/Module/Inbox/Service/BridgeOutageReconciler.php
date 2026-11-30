@@ -6,6 +6,7 @@ namespace App\Module\Inbox\Service;
 
 use App\Module\Board\Entity\Card;
 use App\Module\Board\Repository\CardRepository;
+use App\Module\Bridge\Entity\Bridge;
 use App\Module\Bridge\Entity\WorkRequest;
 use App\Module\Bridge\Repository\WorkRequestRepository;
 use App\Module\Bridge\Service\WorkTakers;
@@ -13,6 +14,7 @@ use App\Module\Bridge\ValueObject\FailingAccount;
 use App\Module\Bridge\ValueObject\RefusedTaker;
 use App\Module\Bridge\ValueObject\WorkTakerReading;
 use App\Module\Bridge\ValueObject\WorkTakerState;
+use App\Module\Inbox\Entity\InboxAccountLogin;
 use App\Module\Inbox\Entity\InboxAskOrigin;
 use App\Module\Inbox\Entity\InboxBridgeOutage;
 use App\Module\Inbox\Entity\InboxCloseCause;
@@ -23,6 +25,7 @@ use App\Module\Inbox\Entity\InboxItemKind;
 use App\Module\Inbox\Entity\InboxItemState;
 use App\Module\Inbox\Messenger\NotifyInboxOwner;
 use App\Module\Inbox\Messenger\NotifyInboxOwnerKind;
+use App\Module\Inbox\Repository\InboxAccountLoginRepository;
 use App\Module\Inbox\Repository\InboxBridgeOutageRepository;
 use App\Module\Inbox\Repository\InboxItemRepository;
 use App\Module\Project\Entity\Project;
@@ -38,8 +41,9 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * bridge online that could take it, and closes it when a bridge is back or the
  * waiting work ended. Running it twice changes nothing, so any trigger may ask again.
  *
- * The switches of the card waits do not gate this notice. After the outage case it
- * also runs the account limit case of AccountLimitReconciler.
+ * The switches of the card waits do not gate this notice. Before the outage case it
+ * runs the login case of AccountLoginReconciler, because the notice leaves out the
+ * work that a login alert holds. After it, it runs the account limit case of AccountLimitReconciler.
  */
 final readonly class BridgeOutageReconciler
 {
@@ -49,11 +53,13 @@ final readonly class BridgeOutageReconciler
         private WorkTakers $workTakers,
         private CardRepository $cards,
         private InboxBridgeOutageRepository $inboxBridgeOutages,
+        private InboxAccountLoginRepository $inboxAccountLogins,
         private InboxItemRepository $inboxItems,
         private InboxItemCloser $closer,
         private InboxSearchIndexer $searchIndexer,
         private InboxChangedPublisher $inboxChanged,
         private InboxAvailability $inbox,
+        private AccountLoginReconciler $accountLogins,
         private AccountLimitReconciler $accountLimits,
         private TranslatorInterface $translator,
         private ClockInterface $clock,
@@ -69,6 +75,8 @@ final readonly class BridgeOutageReconciler
 
     public function reconcile(Project $project): void
     {
+        $this->accountLogins->reconcile($project);
+
         $outcome = $this->em->wrapInTransaction(function () use ($project): ?bool {
             $this->em->lock($project, LockMode::PESSIMISTIC_WRITE);
 
@@ -86,9 +94,12 @@ final readonly class BridgeOutageReconciler
             }
 
             $readings = $enabled ? $this->readings($project) : [];
-            $withoutTaker = $this->withoutTaker($readings);
+            $held = $this->heldByLoginAlert($project, $readings);
+            $withoutTaker = array_diff_key($this->withoutTaker($readings), $held);
+            // The cards that only a login alert reports now, so the notice no longer names them.
+            $moved = array_diff_key(self::subjectIds($held), self::subjectIds($withoutTaker));
             if (null !== $outage && [] === $withoutTaker) {
-                $this->close($outage, $enabled, $now);
+                $this->close($outage, $enabled, array_keys($moved), $now);
                 $this->em->flush();
 
                 return true;
@@ -123,7 +134,7 @@ final readonly class BridgeOutageReconciler
                 return true;
             }
 
-            if ($outage->item->isDismissed() || !$this->extend($outage->item, $cards, $now, $online, $expired, $failing, $refused, $unexplained)) {
+            if ($outage->item->isDismissed() || !$this->extend($outage->item, $cards, $moved, $now, $online, $expired, $failing, $refused, $unexplained)) {
                 return null;
             }
             $this->em->flush();
@@ -156,6 +167,35 @@ final readonly class BridgeOutageReconciler
         }
 
         return $rows;
+    }
+
+    /**
+     * The requests that name an account with an expired login which has an open login alert, dismissed or not. The
+     * alert reports them, so the notice does not.
+     *
+     * @param array<string, array{request: WorkRequest, reading: WorkTakerReading}> $readings
+     *
+     * @return array<string, array{request: WorkRequest, reading: WorkTakerReading}>
+     */
+    private function heldByLoginAlert(Project $project, array $readings): array
+    {
+        $alerts = $this->inboxAccountLogins->findOpenForProject($project);
+
+        return array_filter($readings, static fn (array $row): bool => array_any(
+            $row['reading']->failingAccounts,
+            static fn (FailingAccount $account): bool => Bridge::ACCOUNT_CAUSE_LOGIN === $account->cause
+                && isset($alerts[InboxAccountLogin::keyOf($account->bridgeId, $account->account)]),
+        ));
+    }
+
+    /**
+     * @param array<string, array{request: WorkRequest, reading: WorkTakerReading}> $rows
+     *
+     * @return array<string, true> by the RFC 4122 id of the subject
+     */
+    private static function subjectIds(array $rows): array
+    {
+        return array_fill_keys(array_map(static fn (array $row): string => $row['request']->subjectId->toRfc4122(), array_values($rows)), true);
     }
 
     /**
@@ -278,30 +318,37 @@ final readonly class BridgeOutageReconciler
     }
 
     /**
-     * Links the cards the item does not hold yet and writes its body again
-     * when a card joined or the text changed.
+     * Links the cards the item does not hold yet, unlinks the cards that a login alert took over, and writes
+     * its body again when a card joined or left, or the text changed.
      *
      * @param array<string, Card>  $cards
+     * @param array<string, true>  $moved   by card id
      * @param list<string>         $expired
      * @param list<FailingAccount> $failing
      * @param list<RefusedTaker>   $refused
      */
-    private function extend(InboxItem $item, array $cards, \DateTimeImmutable $now, bool $online, array $expired, array $failing, array $refused, bool $unexplained): bool
+    private function extend(InboxItem $item, array $cards, array $moved, \DateTimeImmutable $now, bool $online, array $expired, array $failing, array $refused, bool $unexplained): bool
     {
         $linked = [];
-        foreach ($item->cards as $link) {
-            $linked[($link->card->id ?? throw new \LogicException('A stored card has an id.'))->toRfc4122()] = true;
+        $relinked = false;
+        foreach ($item->cards->toArray() as $link) {
+            $cardId = ($link->card->id ?? throw new \LogicException('A stored card has an id.'))->toRfc4122();
+            if (isset($moved[$cardId])) {
+                $item->cards->removeElement($link);
+                $relinked = true;
+                continue;
+            }
+            $linked[$cardId] = true;
         }
 
-        $added = false;
         foreach ($cards as $cardId => $card) {
             if (!isset($linked[$cardId])) {
                 $item->cards->add(new InboxItemCard($item, $card, $now));
-                $added = true;
+                $relinked = true;
             }
         }
         $body = $this->body($item, $online, $expired, $failing, $refused, $unexplained);
-        if (!$added && $body === $item->body) {
+        if (!$relinked && $body === $item->body) {
             return false;
         }
 
@@ -361,13 +408,15 @@ final readonly class BridgeOutageReconciler
     }
 
     /**
-     * A bridge is back when a card of the notice still has live work. The notice is obsolete
-     * when none has, because the waiting work ended with no bridge back.
+     * A bridge is back when a card of the notice still has live work that no login alert holds. The notice is obsolete
+     * when none has, because the waiting work ended, or a login alert reports it, with no bridge back.
+     *
+     * @param list<string> $moved the ids of the cards that only a login alert reports now
      */
-    private function close(InboxBridgeOutage $outage, bool $enabled, \DateTimeImmutable $now): void
+    private function close(InboxBridgeOutage $outage, bool $enabled, array $moved, \DateTimeImmutable $now): void
     {
         $item = $outage->item;
-        $cardIds = array_values(array_map(static fn (InboxItemCard $link): string => ($link->card->id ?? throw new \LogicException('A stored card has an id.'))->toRfc4122(), $item->cards->toArray()));
+        $cardIds = array_values(array_diff(array_map(static fn (InboxItemCard $link): string => ($link->card->id ?? throw new \LogicException('A stored card has an id.'))->toRfc4122(), $item->cards->toArray()), $moved));
         $recovered = $enabled && [] !== $this->workRequests->findLiveRowsForCards($cardIds);
 
         $this->closer->close($item, $recovered ? InboxItemState::Resolved : InboxItemState::Cancelled, InboxCloser::Loupe, InboxCloseCause::FactEnded, null, $now);
