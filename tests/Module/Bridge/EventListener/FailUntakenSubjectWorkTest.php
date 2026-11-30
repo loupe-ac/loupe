@@ -78,6 +78,43 @@ final class FailUntakenSubjectWorkTest extends KernelTestCase
         self::assertSame([$request], $this->subjects->expired);
     }
 
+    public function test_a_flagged_discovery_request_waits_while_its_only_account_has_an_expired_login(): void
+    {
+        $project = $this->scenario('untaken-login');
+        $bridge = $this->bridge($project, workKinds: []);
+        $this->failingAccount($bridge, ['analysis:analysis'], cause: 'login');
+
+        $request = $this->open($project);
+        $this->dispatch(new BridgeAvailabilityChanged([(string) $project->id]));
+
+        self::assertSame(WorkRequestState::Open, $this->stored($request)->state);
+        self::assertSame([], $this->subjects->expired);
+    }
+
+    public function test_a_prompted_subject_request_waits_while_the_app_prompts_account_has_an_expired_login(): void
+    {
+        $project = $this->scenario('untaken-login-prompt');
+        $bridge = $this->bridge($project, workKinds: []);
+        $this->failingAccount($bridge, [], cause: 'login', appPrompts: true);
+        $request = $this->seedWorkRequest($this->em(), $project, kind: 'analysis', capability: 'subject-analysis', subject: $this->analysis(), prompt: 'Analyse.', failWhenNoTaker: true);
+
+        $this->dispatch(new BridgeAvailabilityChanged([(string) $project->id]));
+
+        self::assertSame(WorkRequestState::Open, $this->stored($request)->state);
+        self::assertSame([], $this->subjects->expired);
+    }
+
+    public function test_a_flagged_request_expires_while_its_only_account_fails_for_another_cause(): void
+    {
+        $project = $this->scenario('untaken-other-cause');
+        $bridge = $this->bridge($project, workKinds: []);
+        $this->failingAccount($bridge, ['analysis:analysis'], cause: null);
+
+        $request = $this->open($project);
+
+        self::assertSame([WorkRequestState::Expired, WorkRequest::REASON_NO_CAPABLE_TAKER], [$request->state, $request->reason]);
+    }
+
     public function test_a_flagged_request_with_a_capable_bridge_stays_open(): void
     {
         $project = $this->scenario('untaken-capable');
@@ -305,6 +342,17 @@ final class FailUntakenSubjectWorkTest extends KernelTestCase
         $this->em()->flush();
 
         return $bridge;
+    }
+
+    /** @param list<string> $kinds */
+    private function failingAccount(Bridge $bridge, array $kinds, ?string $cause, bool $appPrompts = false): void
+    {
+        $row = ['name' => 'one', 'harness' => 'claude', 'state' => 'failing', 'reason' => 'login expired', 'kinds' => $kinds, 'appPrompts' => $appPrompts];
+        if ('login' === $cause) {
+            $row['cause'] = $cause;
+        }
+        $bridge->accounts = [$row];
+        $this->em()->flush();
     }
 
     private function openEvent(WorkRequest $request): WorkRequestChanged

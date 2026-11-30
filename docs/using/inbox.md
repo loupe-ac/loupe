@@ -23,7 +23,9 @@ from 1 inside the project, so you can say "item 12" to an agent.
 - A **review** asks you to approve a document or pull request, or request changes.
 - A **to-do** asks you to do something, such as publishing release notes.
 - A **waiting** item tells you that a card waits for you. Loupe opens it, not
-  an agent. See [Automatic items](#automatic-items).
+  an agent. See [Automatic items](#automatic-items). The
+  [login alert of a bridge account](#login-alerts-of-bridge-accounts) is a
+  waiting item too.
 - A **notice** tells you about a fact of the project that needs a change.
   Loupe opens it and takes no answer. See [Notices](#notices).
 
@@ -388,6 +390,9 @@ When a newer discovery run replaces the report, or you archive the report, Loupe
 With the inbox off, Loupe opens no request. Switching the inbox on later opens none for a report that already waits.
 
 ## Automatic items
+
+A [login alert](#login-alerts-of-bridge-accounts) is not an automatic item, and
+this section does not apply to it.
 
 Loupe opens an item by itself when a card waits for a person. The workflow
 template decides when. It lists the markers that open an item in its `inbox:`
@@ -799,6 +804,11 @@ bridge for a waiting request. The notice then adds general advice. Map this kind
 of work in the bridge rule file, or set `appPrompts: true`. Run `loupe update`
 if the bridge is old.
 
+The notice leaves out the work that a
+[login alert](#login-alerts-of-bridge-accounts) reports, also after you dismiss
+that alert. A card that moves to a login alert leaves the open notice. When no
+other work waits, Loupe closes the notice as **cancelled**.
+
 When more work starts to wait, Loupe adds its card to the open notice. The text
 of an open notice changes when the cause changes, such as when you fix an
 account or its reason changes. A project has one such notice at a time. The
@@ -916,6 +926,37 @@ or when the bridge no longer follows the project. A dismissed notice stays
 closed for its version. A bridge that cannot read the state keeps the notice as
 it is. After you turn the inbox on, a change that already waits gets its notice
 within five minutes.
+
+### Login alerts of bridge accounts
+
+The login of an agent account on a bridge can expire. Loupe then opens a login
+alert, titled such as "Log in to claude-worker on bridge macbook: 3 cards
+wait". It is a blocking waiting item, so it sends the same
+[push notification](notifications.md) as a blocking ask. Loupe opens it as soon
+as the bridge reports the expired login, also when no card waits.
+
+Each project that the bridge follows gets its own alert for the account. An
+account of the same name on another bridge gets its own alert too.
+
+The alert names the bridge and the account. To fix the login, run
+`loupe bridge accounts` on the machine of that bridge, and follow its fix line.
+
+The alert links and lists the cards whose work only waits for this account. A
+card that another account or bridge can take is not on the list. With no such
+card, the alert says "No card waits for this account yet". The list changes as
+work starts and stops waiting. A bridge that goes quiet keeps its alert open.
+Its cards then leave the list, and the notice **No bridge can take work**
+reports them.
+
+The alert offers **Open the card** when it lists a card, and **Dismiss**. It
+takes no other response, and an agent cannot withdraw it. A finished or deleted
+card does not close it. After you dismiss it, Loupe opens no new alert for the
+account until the login works and then expires again.
+
+Loupe closes the alert as **resolved** when the bridge reports that the account
+works. It closes it as **cancelled** when the account fails for another cause,
+or the bridge no longer reports it. It also does this when the bridge no longer
+follows the project, or when you switch the inbox off.
 
 ### Items from the API
 
@@ -1051,7 +1092,8 @@ refuses it.
 
 ### Start an interactive session
 
-Select **Start an interactive session** on any item, open or closed, to work
+Select **Start an interactive session** on any item but a
+[login alert](#login-alerts-of-bridge-accounts), open or closed, to work
 with an agent in a terminal on your machine. The action sits in the menu of the
 reply card. It is the main button only when the agent recommended it, or when
 the item has no response of its own, such as a notice. The action needs an online bridge

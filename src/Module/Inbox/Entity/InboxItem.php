@@ -189,6 +189,10 @@ class InboxItem implements ProjectScopedSubject
         /** The configuration $searchVector is built with, and the one a query is parsed in for this row. */
         #[ORM\Column(name: 'search_language', length: 20, enumType: SearchLanguage::class, options: ['default' => SearchLanguage::DEFAULT->value])]
         public readonly SearchLanguage $searchLanguage = SearchLanguage::DEFAULT,
+
+        /** A wait about the expired login of a bridge account. It watches no card, and links the cards that wait, which can be none. */
+        #[ORM\Column(name: 'account_login', options: ['default' => false])]
+        public readonly bool $accountLogin = false,
     ) {
         $this->cards = new ArrayCollection();
         $this->documents = new ArrayCollection();
@@ -202,10 +206,10 @@ class InboxItem implements ProjectScopedSubject
         return InboxItemKind::Question === $this->kind || $this->freeText;
     }
 
-    /** Loupe opened it for a waiting card, as opposed to an agent's ask, a notice, or the review of a discovery report, which takes a verdict. */
+    /** Loupe opened it for a waiting card, as opposed to an agent's ask, a notice, a login alert, or the review of a discovery report, which takes a verdict. */
     public function isAutomatic(): bool
     {
-        return null === $this->discoveryRunId && InboxAskOrigin::Loupe === $this->origin && \in_array($this->kind, [InboxItemKind::Wait, InboxItemKind::Review], true);
+        return !$this->accountLogin && null === $this->discoveryRunId && InboxAskOrigin::Loupe === $this->origin && \in_array($this->kind, [InboxItemKind::Wait, InboxItemKind::Review], true);
     }
 
     /** The owner dismissed it. A notice of Loupe stays dismissed until its fact ends, and opens again only when the fact returns. */

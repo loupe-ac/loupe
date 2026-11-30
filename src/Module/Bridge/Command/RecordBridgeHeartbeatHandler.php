@@ -7,6 +7,7 @@ namespace App\Module\Bridge\Command;
 use App\Module\Bridge\Entity\Bridge;
 use App\Module\Bridge\Entity\WorkRequest;
 use App\Module\Bridge\Event\BridgeAccountReadingsStored;
+use App\Module\Bridge\Event\BridgeAccountsChanged;
 use App\Module\Bridge\Event\BridgeAvailabilityChanged;
 use App\Module\Bridge\Event\BridgeNameChanged;
 use App\Module\Bridge\Event\BridgeReported;
@@ -52,6 +53,7 @@ use Ubermuda\AuditBundle\AuditSubject;
  * Creates or replaces the owner's row for one bridge. Another account's row
  * under the same bridge id is a different row and stays as it is.
  *
+ * @phpstan-import-type AccountRow from Bridge
  * @phpstan-import-type RepositoryRow from Bridge
  * @phpstan-import-type RepositoryEntryRow from Bridge
  */
@@ -105,7 +107,7 @@ final readonly class RecordBridgeHeartbeatHandler
 
         // Two first heartbeats of one bridge would otherwise both miss the read
         // and one would trip the primary key.
-        [$bridge, $created, $commands, $pauseChanged, $workRequests, $lostClaims, $blocked, $renamedIn, $poolsChanged, $followedBefore, $wasQuiet, $availabilityChanged, $usageChanged, $readingsStored, $entryProjects] = $this->em->wrapInTransaction(function () use ($command, $ownerId, $projects, $repositoryEntries, $samples): array {
+        [$bridge, $created, $commands, $pauseChanged, $workRequests, $lostClaims, $blocked, $renamedIn, $poolsChanged, $followedBefore, $wasQuiet, $availabilityChanged, $usageChanged, $readingsStored, $entryProjects, $announceAccounts] = $this->em->wrapInTransaction(function () use ($command, $ownerId, $projects, $repositoryEntries, $samples): array {
             $this->bridges->lockForWrite($ownerId, $command->bridgeId);
             // Before any row lock, so a no-taker expiry reads the bridges before this heartbeat or after its commit.
             $this->bridges->lockAvailabilityForWrite($ownerId);
@@ -118,6 +120,7 @@ final readonly class RecordBridgeHeartbeatHandler
             $pausedBefore = true === $bridge?->pausedReported;
             $capabilitiesBefore = $bridge?->capabilities;
             $kindsBefore = $bridge->workKinds ?? [];
+            $accountsBefore = $bridge->accounts ?? [];
             $versionChanged = null !== $bridge && $bridge->cliVersion !== $command->cliVersion;
             $repositoriesBefore = $bridge->repositories ?? [];
             $entriesBefore = $bridge->repositoryEntries ?? [];
@@ -260,6 +263,7 @@ final readonly class RecordBridgeHeartbeatHandler
                 $usageChanged,
                 $readingsStored,
                 self::projectsWithOtherEntries($followed, $projects, $entriesBefore, $bridge->repositoryEntries ?? []),
+                self::accountsNeedAnnouncing($accountsBefore, $bridge->accounts ?? [], $followed, $projects),
             ];
         });
 
@@ -319,6 +323,10 @@ final readonly class RecordBridgeHeartbeatHandler
                 ['bridgeId' => (string) $bridge->id, 'projects' => \count($bridge->projects)],
                 new AuditSubject('bridge', (string) $bridge->id),
             );
+        }
+
+        if ($announceAccounts) {
+            $this->events->dispatch(new BridgeAccountsChanged(array_values(array_unique([...$followedBefore, ...$projects]))));
         }
 
         // Last, so a listener that fails stops no other event. A sweep reconciles what a failure leaves.
@@ -434,6 +442,35 @@ final readonly class RecordBridgeHeartbeatHandler
         }
 
         return null === $reading->transcriptAt ? null : min($reading->transcriptAt, $now);
+    }
+
+    /**
+     * Whether a row changed its state or its cause, or whether a bridge with an expired login, before or now, follows
+     * another set of projects.
+     *
+     * @param list<AccountRow> $before
+     * @param list<AccountRow> $after
+     * @param list<string>     $followedBefore
+     * @param list<string>     $followed
+     */
+    private static function accountsNeedAnnouncing(array $before, array $after, array $followedBefore, array $followed): bool
+    {
+        if (self::accountStates($before) !== self::accountStates($after)) {
+            return true;
+        }
+
+        return self::sorted($followedBefore) !== self::sorted($followed)
+            && array_any([...$before, ...$after], static fn (array $row): bool => 'failing' === $row['state'] && Bridge::ACCOUNT_CAUSE_LOGIN === ($row['cause'] ?? null));
+    }
+
+    /**
+     * @param list<AccountRow> $rows
+     *
+     * @return list<string> the name, the state and the cause of each row, in no order of the report
+     */
+    private static function accountStates(array $rows): array
+    {
+        return self::sorted(array_map(static fn (array $row): string => json_encode([$row['name'], $row['state'], $row['cause'] ?? null], \JSON_THROW_ON_ERROR), $rows));
     }
 
     /**

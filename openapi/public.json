@@ -9185,6 +9185,7 @@
                                     "dropped",
                                     "usage-limit",
                                     "network",
+                                    "login-expired",
                                     "succeeded",
                                     "failed",
                                     "not-started",

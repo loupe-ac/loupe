@@ -23,6 +23,8 @@ final readonly class WithdrawWorkRequestCommand
         public bool $outsideWorkHoldOnly = false,
         /** Withdraws only while no bridge can take the request, read under the lock. That reading gives the reason. */
         public bool $onlyWhileUntaken = false,
+        /** Leaves a request that only waits for the login of an account, read under the lock. */
+        public bool $outsideLoginWaitOnly = false,
     ) {
     }
 }

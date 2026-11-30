@@ -259,6 +259,87 @@ final class BridgeTest extends TestCase
         self::assertFalse($bridge->accountRuns('claude', 'implement'));
     }
 
+    public function test_the_login_failures_name_the_failing_login_rows_that_list_the_work_kind(): void
+    {
+        $bridge = $this->bridge('0199a3c4-0000-7000-8000-0123456789ab');
+        $bridge->accounts = [
+            self::accountRow('expired', ['implement'], 'failing', 'login'),
+            self::accountRow('ready', ['implement']),
+            self::accountRow('broken', ['implement'], 'failing'),
+            self::accountRow('stale', ['implement'], 'ready', 'login'),
+            self::accountRow('other', ['review'], 'failing', 'login'),
+        ];
+
+        self::assertSame(['expired'], array_column($bridge->loginFailures('implement', false), 'name'));
+    }
+
+    /** @return iterable<string, array{string, bool, list<string>}> */
+    public static function loginFailuresOfTheAppPrompts(): iterable
+    {
+        yield 'an unmapped kind that runs from the prompt' => ['discovery', true, ['prompts']];
+        yield 'an unmapped kind with no prompt' => ['discovery', false, []];
+        yield 'a mapped kind that no account lists' => ['teardown', true, []];
+        yield 'a kind that a ready account lists' => ['implement', true, []];
+    }
+
+    /** @param list<string> $names */
+    #[DataProvider('loginFailuresOfTheAppPrompts')]
+    public function test_the_app_prompts_account_counts_only_for_an_unmapped_kind_that_runs_from_a_prompt(string $workKind, bool $runsAsAppPrompt, array $names): void
+    {
+        $bridge = $this->bridge('0199a3c4-0000-7000-8000-0123456789ab');
+        $bridge->workKinds = ['teardown'];
+        $bridge->accounts = [
+            self::accountRow('work', ['implement']),
+            [...self::accountRow('prompts', [], 'failing', 'login'), 'appPrompts' => true],
+        ];
+
+        self::assertSame($names, array_column($bridge->loginFailures($workKind, $runsAsAppPrompt), 'name'));
+    }
+
+    /** @return iterable<string, array{?string, ?string, list<string>}> */
+    public static function requestsForTheAppPromptsAccount(): iterable
+    {
+        yield 'a prompt and no capability' => [null, 'Analyse.', ['prompts']];
+        yield 'a prompt and a subject capability' => ['subject-analysis', 'Analyse.', ['prompts']];
+        yield 'a prompt and another capability' => [Bridge::CAPABILITY_INTERACTIVE, 'Analyse.', []];
+        yield 'no prompt' => ['subject-analysis', null, []];
+        yield 'a blank prompt' => ['subject-analysis', "  \n", []];
+    }
+
+    /** @param list<string> $names */
+    #[DataProvider('requestsForTheAppPromptsAccount')]
+    public function test_the_app_prompts_account_holds_a_request_only_when_its_prompt_can_stand_in(?string $capability, ?string $prompt, array $names): void
+    {
+        $bridge = $this->bridge('0199a3c4-0000-7000-8000-0123456789ab');
+        $bridge->accounts = [[...self::accountRow('prompts', [], 'failing', 'login'), 'appPrompts' => true]];
+
+        self::assertSame($names, array_column($bridge->loginFailuresFor($this->request($capability, $prompt)), 'name'));
+    }
+
+    public function test_an_account_that_lists_the_kind_holds_a_request_whatever_its_capability_and_prompt(): void
+    {
+        $bridge = $this->bridge('0199a3c4-0000-7000-8000-0123456789ab');
+        $bridge->accounts = [self::accountRow('work', ['analysis:analysis'], 'failing', 'login')];
+
+        self::assertSame(['work'], array_column($bridge->loginFailuresFor($this->request('subject-analysis')), 'name'));
+    }
+
+    /**
+     * @param list<string>      $kinds
+     * @param 'ready'|'failing' $state
+     *
+     * @return array{name: string, harness: string, state: 'ready'|'failing', reason: ?string, kinds: list<string>, cause?: 'login'}
+     */
+    private static function accountRow(string $name, array $kinds, string $state = 'ready', ?string $cause = null): array
+    {
+        $row = ['name' => $name, 'harness' => 'claude', 'state' => $state, 'reason' => null, 'kinds' => $kinds];
+        if ('login' === $cause) {
+            $row['cause'] = $cause;
+        }
+
+        return $row;
+    }
+
     /** @param array<string, list<string>> $kinds */
     private function bridgeWithSession(array $kinds): Bridge
     {

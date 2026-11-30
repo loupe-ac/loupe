@@ -6678,6 +6678,30 @@
                 <source>inbox.bridge_outage.body.refused.no_account</source>
                 <target>The server refused %bridge% because its claim named no account. Check the work entry in `rules.yaml`, then run `loupe bridge reload`.</target>
             </trans-unit>
+            <trans-unit id="inbox.account_login.title">
+                <source>inbox.account_login.title</source>
+                <target>{0}Log in to %account% on bridge %bridge%|{1}Log in to %account% on bridge %bridge%: 1 card waits|]1,Inf[Log in to %account% on bridge %bridge%: %count% cards wait</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login.body.intro">
+                <source>inbox.account_login.body.intro</source>
+                <target>The login of the account %account% on bridge %bridge% expired. Work that only this account can take waits for a new login.</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login.body.remedy">
+                <source>inbox.account_login.body.remedy</source>
+                <target>On the machine of bridge %bridge%, run `loupe bridge accounts` and follow its fix line. This alert closes when the login works.</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login.body.cards">
+                <source>inbox.account_login.body.cards</source>
+                <target>These cards wait for the account:</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login.body.card">
+                <source>inbox.account_login.body.card</source>
+                <target>Card %number%: %title%</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login.body.no_cards">
+                <source>inbox.account_login.body.no_cards</source>
+                <target>No card waits for this account yet.</target>
+            </trans-unit>
             <trans-unit id="inbox.account_limit.title">
                 <source>inbox.account_limit.title</source>
                 <target>{0}%account% on %bridge% is at its %window% limit · no cards wait · resets %resets%|{1}%account% on %bridge% is at its %window% limit · 1 card waits · resets %resets%|]1,Inf[%account% on %bridge% is at its %window% limit · %count% cards wait · resets %resets%</target>
@@ -6988,7 +7012,7 @@ workflow:
             <trans-unit id="inbox.thread.closing.card-deleted"><source>inbox.thread.closing.card-deleted</source><target>The card was deleted, so nobody needs this answer.</target></trans-unit>
             <trans-unit id="inbox.thread.closing.card-finished"><source>inbox.thread.closing.card-finished</source><target>The card finished, so nobody needs this answer.</target></trans-unit>
             <trans-unit id="inbox.thread.closing.cause-ended"><source>inbox.thread.closing.cause-ended</source><target>What this item waited for has ended.</target></trans-unit>
-            <trans-unit id="inbox.thread.closing.fact-ended"><source>inbox.thread.closing.fact-ended</source><target>What this notice reported no longer holds.</target></trans-unit>
+            <trans-unit id="inbox.thread.closing.fact-ended"><source>inbox.thread.closing.fact-ended</source><target>What this item reported no longer holds.</target></trans-unit>
             <trans-unit id="inbox.thread.closing.command-succeeded"><source>inbox.thread.closing.command-succeeded</source><target>The command succeeded, so the to-do is done.</target></trans-unit>
             <trans-unit id="inbox.thread.closing.rule-withdrew"><source>inbox.thread.closing.rule-withdrew</source><target>The workflow rule withdrew this item.</target></trans-unit>
             <trans-unit id="inbox.thread.closing.switched-off"><source>inbox.thread.closing.switched-off</source><target>The rule that asked is switched off, so it no longer asks.</target></trans-unit>
@@ -8413,6 +8437,10 @@ workflow:
             <trans-unit id="bridge.worker_runs.state.usage_limit">
                 <source>bridge.worker_runs.state.usage_limit</source>
                 <target>Stopped at a usage limit</target>
+            </trans-unit>
+            <trans-unit id="bridge.worker_runs.state.login_expired">
+                <source>bridge.worker_runs.state.login_expired</source>
+                <target>Stopped at an expired login</target>
             </trans-unit>
             <trans-unit id="bridge.worker_runs.state.network">
                 <source>bridge.worker_runs.state.network</source>
@@ -11005,8 +11033,8 @@ workflow:
             <trans-unit id="readiness.row.repository.reported"><source>readiness.row.repository.reported</source><target>The report waits for your review</target></trans-unit>
             <trans-unit id="readiness.row.repository.done"><source>readiness.row.repository.done</source><target>Reviewed</target></trans-unit>
             <trans-unit id="readiness.discovery.error.no_bridge"><source>readiness.discovery.error.no_bridge</source><target>No bridge serves this project now. Start a bridge that serves this project, then run discovery again.</target></trans-unit>
-            <trans-unit id="readiness.discovery.error.no_capable_bridge"><source>readiness.discovery.error.no_capable_bridge</source><target>A bridge is online, but none can run discovery. Map the discovery kind with subject: discovery in the bridge rule file, or set appPrompts to true, then run discovery again.</target></trans-unit>
-            <trans-unit id="readiness.discovery.error.no_capable_bridge_app_prompts"><source>readiness.discovery.error.no_capable_bridge_app_prompts</source><target>A bridge is online, but none can run discovery. Run `loupe init` again, then run discovery again.</target></trans-unit>
+            <trans-unit id="readiness.discovery.error.no_capable_bridge"><source>readiness.discovery.error.no_capable_bridge</source><target>A bridge is online, but none can run discovery. Map the discovery kind with subject: discovery in the bridge rule file, or set appPrompts to true, then run discovery again. If the login of an account expired, log in again on the machine of the bridge.</target></trans-unit>
+            <trans-unit id="readiness.discovery.error.no_capable_bridge_app_prompts"><source>readiness.discovery.error.no_capable_bridge_app_prompts</source><target>A bridge is online, but none can run discovery. Run `loupe init` again, then run discovery again. If the login of an account expired, log in again on the machine of the bridge.</target></trans-unit>
             <trans-unit id="readiness.discovery.error.bridge_paused"><source>readiness.discovery.error.bridge_paused</source><target>Every bridge that can run discovery is paused. Resume new work on a bridge on the Agents page, then run discovery again.</target></trans-unit>
             <trans-unit id="readiness.discovery.error.no_workflow"><source>readiness.discovery.error.no_workflow</source><target>This project has no workflow. Choose a workflow for this project, then run discovery again.</target></trans-unit>
             <trans-unit id="readiness.discovery.error.automation_off"><source>readiness.discovery.error.automation_off</source><target>Board automation is off for this project. Switch on "Run the workflow of the board" on the Automation tab of the project settings, then run discovery again.</target></trans-unit>
@@ -11261,7 +11289,7 @@ workflow:
             <trans-unit id="marker.no_bridge_online"><source>marker.no_bridge_online</source><target>No bridge is online to take this work.</target></trans-unit>
             <trans-unit id="marker.no_bridge_online.remedy"><source>marker.no_bridge_online.remedy</source><target>Start a bridge, or run `loupe login`.</target></trans-unit>
             <trans-unit id="marker.no_capable_bridge"><source>marker.no_capable_bridge</source><target>A bridge is online, but none can run this work.</target></trans-unit>
-            <trans-unit id="marker.no_capable_bridge.remedy"><source>marker.no_capable_bridge.remedy</source><target>Map this kind of work in the bridge rule file, or set `appPrompts: true`. Run `loupe update` if the bridge is old, because a bridge without the `waits` capability takes no work. If every account that runs it fails the check for this project, open Agents and fix that account, then run `loupe bridge reload`.</target></trans-unit>
+            <trans-unit id="marker.no_capable_bridge.remedy"><source>marker.no_capable_bridge.remedy</source><target>Map this kind of work in the bridge rule file, or set `appPrompts: true`. Run `loupe update` if the bridge is old, because a bridge without the `waits` capability takes no work. If every account that runs it fails the check for this project, open Agents and fix that account, then run `loupe bridge reload`. If the login of an account expired, log in again on the machine of the bridge. The inbox then shows a login alert.</target></trans-unit>
             <trans-unit id="marker.bridge_paused"><source>marker.bridge_paused</source><target>Work waits: the bridge is paused.</target></trans-unit>
             <trans-unit id="marker.bridge_paused.remedy"><source>marker.bridge_paused.remedy</source><target>Resume the bridge on the Agents page.</target></trans-unit>
             <trans-unit id="marker.usage_limit"><source>marker.usage_limit</source><target>Work waits for the usage of an account to reset.</target></trans-unit>

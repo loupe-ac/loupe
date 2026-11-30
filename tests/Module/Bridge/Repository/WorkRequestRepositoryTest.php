@@ -407,6 +407,22 @@ final class WorkRequestRepositoryTest extends KernelTestCase
         self::assertNull($quiet->targetBridgeId);
     }
 
+    public function test_a_request_handed_back_for_a_login_is_offered_again_at_once(): void
+    {
+        self::bootKernel();
+        $em = $this->em();
+        $project = $this->project($em, $this->user($em, 'offer-login@example.com'), 'Offer Login');
+        $bridgeId = Uuid::v4();
+        $request = $this->claimed($project, $bridgeId, Uuid::v4());
+        $em->flush();
+
+        self::assertTrue($request->handBackForLogin('work', Uuid::v4(), true, new \DateTimeImmutable('2026-10-01 12:01:00')));
+        $em->flush();
+
+        $offers = $this->repository()->findOpenOffers($bridgeId, [(string) $project->id], [], 10, [], new \DateTimeImmutable('2026-10-01 12:01:00'));
+        self::assertSame([(string) $request->id], array_map(static fn (WorkRequest $offer): string => (string) $offer->id, $offers));
+    }
+
     private function sessionRun(Project $project, WorkRequest $request, Uuid $bridgeId, Uuid $session, \DateTimeImmutable $receivedAt = new \DateTimeImmutable('2026-10-01 11:51:00')): void
     {
         $this->em()->persist(new WorkerRun(

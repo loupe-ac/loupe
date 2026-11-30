@@ -15629,6 +15629,15 @@
                         "type": "boolean",
                         "nullable": true,
                         "default": null
+                    },
+                    "cause": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "enum": [
+                            "login",
+                            ""
+                        ]
                     }
                 },
                 "type": "object"
@@ -16015,7 +16024,7 @@
                         "default": null
                     },
                     "accounts": {
-                        "title": "The account rows as the bridge row stores them. A reason is kept for a\nfailing account alone. Null when the bridge sent no report.",
+                        "title": "The account rows as the bridge row stores them. A reason and a cause are\nkept for a failing account alone. Null when the bridge sent no report.",
                         "type": "array",
                         "items": {
                             "$ref": "#/components/schemas/BridgeAccountInput"
@@ -16579,6 +16588,7 @@
                             "dropped",
                             "usage-limit",
                             "network",
+                            "login-expired",
                             "succeeded",
                             "failed",
                             "not-started",
@@ -17029,7 +17039,8 @@
                         "default": null,
                         "enum": [
                             "usage-limit",
-                            "network"
+                            "network",
+                            "login-expired"
                         ]
                     },
                     "account": {
