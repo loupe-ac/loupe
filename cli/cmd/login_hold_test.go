@@ -424,6 +424,36 @@ func TestARunThatHoldsItsAccountDropsTheQueuedOffers(t *testing.T) {
 	}
 }
 
+// A person's resume that waits for the slot must not start on a held account.
+func TestARunThatHoldsItsAccountDropsTheQueuedResumes(t *testing.T) {
+	h := newHarnessWith(t, withMaxWorkers(workRules, 1), rules.Defaults{})
+	f := h.withWork()
+	h.startAccounts(claudeResult())
+	h.transcripts(true)
+	h.router.readCard = (&cardReads{column: "next"}).read
+	h.worker.result = workerResult{exitCode: 1, output: loginMessage}
+	h.worker.started, h.worker.block = make(chan workerSpec, 2), make(chan struct{})
+	first := workRequest(1, 87, "implement", api.WorkRequestOpen)
+	f.mu.Lock()
+	f.requests[first.WorkRequestID] = first
+	f.mu.Unlock()
+
+	h.router.onData([]byte(workPayload(first)))
+	<-h.worker.started
+	c := resumeOf(endedRunKey)
+	c.WorkKind, c.Account = "implement", "claude"
+	if state, reason := h.router.resumeRun(c); state != api.CommandDone {
+		t.Fatalf("resume = %s %q", state, reason)
+	}
+	eventually(t, "the resume queues", func() bool { return h.queueLen() == 1 })
+	close(h.worker.block)
+	h.router.wg.Wait()
+
+	if got := len(h.worker.recorded()); got != 1 || h.queueLen() != 0 {
+		t.Fatalf("%d workers ran, %d stay queued", got, h.queueLen())
+	}
+}
+
 // A held account waits for a person, so a probe that ran out of time neither
 // reads as a timeout in Loupe nor shortens the wait for the next recheck.
 func TestAHeldAccountNeverReadsAsATimeout(t *testing.T) {

@@ -1719,7 +1719,7 @@ func (r *router) end(p pending, e endedRun) {
 	held := post && st.back != nil && st.back.Cause == api.CauseLoginExpired && r.holdLoginLocked(st.back.Account)
 	var dead []pending
 	if held {
-		dead = r.dropDeadWorkLocked()
+		dead = append(r.dropDeadWorkLocked(), r.dropDeadResumesLocked()...)
 	}
 	dropped := r.dispatchLocked()
 	heartbeat := r.heartbeat

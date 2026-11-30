@@ -619,6 +619,31 @@ func (r *router) dropQueuedWorkLocked(id string) bool {
 	return len(r.queue) != n
 }
 
+// dropDeadResumesLocked removes the queued resumes that the current set no
+// longer runs, such as one on an account that went off. The caller holds mu.
+func (r *router) dropDeadResumesLocked() []pending {
+	set := r.rules()
+	var dropped []pending
+	r.queue = slices.DeleteFunc(r.queue, func(p pending) bool {
+		if p.isWork() || !p.followsWork() {
+			return false
+		}
+		if _, ok := matchPending(set, p); ok {
+			return false
+		}
+		p.dropReason = api.DropRuleDead
+		dropped = append(dropped, p)
+
+		return true
+	})
+	if len(dropped) > 0 {
+		r.noteBusyLocked()
+		r.notePoolsLocked()
+	}
+
+	return dropped
+}
+
 // dropDeadWorkLocked removes the queued offers that the current set no longer
 // runs, as a slug change or a gone project leaves them. The caller holds mu.
 func (r *router) dropDeadWorkLocked() []pending {
