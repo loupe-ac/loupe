@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Module\Inbox\Command;
 
 use App\Exception\DomainErrors;
+use App\Module\Board\Workflow\BoardStageDocumentSelector;
 use App\Module\Board\Command\CreateCardCommand;
 use App\Module\Board\Command\CreateCardHandler;
 use App\Module\Board\Command\PauseCardCommand;
@@ -830,6 +831,7 @@ final class RunInboxActionHandlerTest extends KernelTestCase
             $this->service(WorkRequestContexts::class),
             $this->retryNotes(),
             $this->service(KindPrompts::class),
+            new BoardStageDocumentSelector(),
         );
         $card = new CardSnapshot($this->card->id ?? throw new \LogicException('Stored.'), $this->project->id ?? throw new \LogicException('Stored.'), $this->card->number, 'feature', new ColumnRef(Uuid::v7(), false, false), null, null, null);
 

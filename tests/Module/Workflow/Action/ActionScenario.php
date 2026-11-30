@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Module\Workflow\Action;
 
+use App\Module\Board\Workflow\BoardStageDocumentSelector;
 use App\Module\Board\Entity\Card;
 use App\Module\Board\Entity\CardEventKind;
 use App\Module\Board\Entity\CardPullRequest;
@@ -108,6 +109,7 @@ trait ActionScenario
             new WorkRequestContexts($this->service(CardPullRequests::class), $this->service(CardPullRequestRepository::class), $this->service(EpicBranches::class)),
             $this->service(RetryNotes::class),
             $this->service(KindPrompts::class),
+            new BoardStageDocumentSelector(),
         );
     }
 

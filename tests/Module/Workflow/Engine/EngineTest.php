@@ -37,6 +37,7 @@ use App\Module\Board\Service\CardEventActor;
 use App\Module\Board\Service\CardPullRequests;
 use App\Module\Board\Service\StaleApprovalNoticeBody;
 use App\Module\Board\Workflow\BoardCardPauses;
+use App\Module\Board\Workflow\BoardStageDocumentSelector;
 use App\Module\Board\Workflow\CardTypeFacts;
 use App\Module\Board\Workflow\ForgeWrite;
 use App\Module\Board\Workflow\MoveCard;
@@ -120,6 +121,7 @@ use App\Module\Workflow\Repository\WorkflowQueuedEvaluationRepository;
 use App\Module\Workflow\Repository\WorkflowRuleStateRepository;
 use App\Module\Workflow\Repository\WorkflowSlotLinkRepository;
 use App\Module\Workflow\Service\EvaluationTrigger;
+use App\Module\Workflow\Service\CardFactsReader;
 use App\Module\Workflow\Service\FactFingerprint;
 use App\Module\Workflow\Service\FactProviders;
 use App\Module\Workflow\Service\FactsBuilder;
@@ -5312,6 +5314,7 @@ final class EngineTest extends KernelTestCase
             new WorkRequestContexts($this->service(CardPullRequests::class), $this->service(CardPullRequestRepository::class), $this->service(EpicBranches::class)),
             $this->service(RetryNotes::class),
             $this->service(KindPrompts::class),
+            new BoardStageDocumentSelector(),
         );
         $forgePullRequests = $this->service(ForgePullRequestRepository::class);
 
@@ -5340,14 +5343,14 @@ final class EngineTest extends KernelTestCase
             $this->service(CardDirectory::class),
             $this->service(ProjectRepository::class),
             new ProjectTemplateCopy($this->service(WorkflowBindingRepository::class), new TemplateParser($this->service(Conditions::class), $this->parsingActions(), $this->service(TemplatePrompts::class), $this->service(TemplateMetricParser::class)), $this->appRules ?? $this->service(AppRules::class), $this->service(SweepRowMemo::class)),
-            new FactsBuilder(
+            new CardFactsReader(new FactsBuilder(
                 $this->service(WorkflowSlotLinkRepository::class),
                 $this->service(CardDirectory::class),
                 $this->service(ProjectRepository::class),
                 $this->providers(),
                 $this->em()->getConnection(),
                 $this->service(PassMemo::class),
-            ),
+            ), $this->logger),
             new FactFingerprint(),
             $this->service(WorkflowRuleStateRepository::class),
             new BridgeWorkLedger(
