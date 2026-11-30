@@ -262,6 +262,22 @@ final class WorkerRunApiTest extends WebTestCase
         self::assertSame($projectIds[$ids[1]], $second['items'][0]['projectIds']);
     }
 
+    public function test_the_project_bridge_list_marks_a_check_that_only_timed_out(): void
+    {
+        $this->bridge->accounts = [
+            ['name' => 'slow', 'harness' => 'codex', 'state' => 'failing', 'reason' => 'login check timed out', 'temporary' => true],
+            ['name' => 'plugins', 'harness' => 'codex', 'state' => 'ready', 'reason' => null, 'failedProjects' => [['projectId' => (string) $this->project->id, 'reason' => 'codex plugins could not be read', 'temporary' => true]]],
+        ];
+        $this->em->flush();
+
+        $this->send(Request::METHOD_GET, '/api/v1/projects/'.$this->project->id.'/bridges');
+
+        self::assertResponseStatusCodeSame(200);
+        $accounts = $this->json()['items'][0]['accounts'];
+        self::assertSame(['slow' => true, 'plugins' => false], array_column($accounts, 'temporary', 'name'));
+        self::assertSame(['slow' => false, 'plugins' => true], array_column($accounts, 'projectFailureTemporary', 'name'));
+    }
+
     public function test_the_project_bridge_list_carries_the_command_entries_that_run_for_the_project(): void
     {
         $row = static fn (string $name, string $run): array => ['name' => $name, 'description' => null, 'params' => [], 'run' => [$run], 'timeout' => '5m'];

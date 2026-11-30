@@ -471,6 +471,24 @@ final class WorkerRunReadToolsTest extends KernelTestCase
         self::assertStringStartsWith('"12" is not a valid run ID.', $this->getRefusal('12'));
     }
 
+    public function test_the_bridge_list_marks_a_check_that_only_timed_out(): void
+    {
+        [$project] = $this->projects('bridge-list-timeout');
+        $em = $this->em();
+        $bridge = $this->seedBridge($em, $project->owner, projects: [(string) $project->id]);
+        $bridge->accounts = [
+            ['name' => 'slow', 'harness' => 'codex', 'state' => 'failing', 'reason' => 'login check timed out', 'temporary' => true],
+            ['name' => 'plugins', 'harness' => 'codex', 'state' => 'ready', 'reason' => null, 'failedProjects' => [['projectId' => (string) $project->id, 'reason' => 'codex plugins could not be read', 'temporary' => true]]],
+        ];
+        $em->flush();
+        $this->actAsMcpTokenBoundTo($project);
+
+        $accounts = $this->bridgeTool()()['bridges'][0]['accounts'] ?? [];
+
+        self::assertSame(['slow' => true, 'plugins' => false], array_column($accounts, 'temporary', 'name'));
+        self::assertSame(['slow' => false, 'plugins' => true], array_column($accounts, 'projectFailureTemporary', 'name'));
+    }
+
     public function test_the_bridge_list_reads_the_bridges_that_follow_the_project(): void
     {
         [$project, $other] = $this->projects('bridge-list');
@@ -532,7 +550,7 @@ final class WorkerRunReadToolsTest extends KernelTestCase
         self::assertStringNotContainsString('their-secret-diff', json_encode($bridges, \JSON_THROW_ON_ERROR));
         self::assertSame([['name' => 'default', 'size' => 2, 'inUse' => 1, 'queued' => 0]], $row['workerPools']);
         self::assertSame('2026-09-30T11:00:00+00:00', $row['workerPoolsReportedAt']);
-        self::assertSame([['name' => 'work', 'harness' => 'claude-code', 'state' => 'failing', 'reason' => 'not logged in', 'used' => true, 'projectFailure' => null, 'otherFailedProjects' => 0]], $row['accounts']);
+        self::assertSame([['name' => 'work', 'harness' => 'claude-code', 'state' => 'failing', 'reason' => 'not logged in', 'used' => true, 'temporary' => false, 'projectFailure' => null, 'projectFailureTemporary' => false, 'otherFailedProjects' => 0]], $row['accounts']);
         self::assertSame('2026-09-30T10:59:00+00:00', $row['accountsReportedAt']);
         self::assertSame($skills, $row['skills']);
         self::assertNull($bridges[$quiet->id->toRfc4122()]['skills']);
