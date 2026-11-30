@@ -823,6 +823,8 @@ type AccountReport struct {
 	Harness string `json:"harness"`
 	State   string `json:"state"`
 	Reason  string `json:"reason,omitempty"`
+	// Cause is CauseLogin for a failing account that a new login mends.
+	Cause string `json:"cause,omitempty"`
 	// Used is false for an account no rule runs on.
 	Used bool `json:"used"`
 	// FailedProjects lists the projects the account failed its check for. An

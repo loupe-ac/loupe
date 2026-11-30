@@ -53,6 +53,9 @@ type handoverState struct {
 	// WorkClaims are the work requests the bridge holds, so the next image
 	// renews their leases. An older image writes none.
 	WorkClaims []handoverClaim `json:"workClaims,omitempty"`
+	// LoginHolds are the accounts that a run turned off for their login. An
+	// older image writes none.
+	LoginHolds []string `json:"loginHolds,omitempty"`
 }
 
 // handoverClaim is one claim of a work request, with the run it belongs to.
@@ -364,6 +367,7 @@ func (r *router) freeze() handoverState {
 		LastEventID:  r.lastEventID,
 		RecentIDs:    slices.Clone(r.recent),
 		Seq:          r.seq,
+		LoginHolds:   slices.Sorted(maps.Keys(r.loginHolds)),
 	}
 	if r.sessions != nil {
 		st.Sessions = make(map[string]handoverSession, len(r.sessions))
@@ -466,6 +470,11 @@ func (r *router) adopt(st handoverState) {
 		r.claims[c.ID] = &heldClaim{token: c.Token, runID: c.RunID, req: c.Request, running: c.Running}
 	}
 	r.noteClaimsLocked()
+	// The start check of this image can pass on a held login, so the holds
+	// come back before the queue matches.
+	for _, account := range st.LoginHolds {
+		r.holdLoginLocked(account)
+	}
 	for _, q := range st.Queue {
 		p := pending{
 			key: q.Key, rule: q.Rule, event: q.Event, runID: q.RunID, seq: q.Seq, dropReason: q.DropReason, fresh: q.Fresh,

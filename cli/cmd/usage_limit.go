@@ -237,8 +237,11 @@ func networkHandBack(res workerResult) *api.HandBack {
 
 // handBackState is the run state of a run that hands its request back.
 func handBackState(back *api.HandBack) string {
-	if back.Cause == api.CauseNetwork {
+	switch back.Cause {
+	case api.CauseNetwork:
 		return api.RunNetwork
+	case api.CauseLoginExpired:
+		return api.RunLoginExpired
 	}
 
 	return api.RunUsageLimit

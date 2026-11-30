@@ -27,6 +27,8 @@ import (
 	"github.com/loupe-ac/loupe/cli/internal/config"
 	"github.com/loupe-ac/loupe/cli/internal/directive"
 	"github.com/loupe-ac/loupe/cli/internal/event"
+	harn "github.com/loupe-ac/loupe/cli/internal/harness"
+	"github.com/loupe-ac/loupe/cli/internal/harness/claude"
 	"github.com/loupe-ac/loupe/cli/internal/outbound"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 	"github.com/loupe-ac/loupe/cli/internal/transcript"
@@ -197,6 +199,13 @@ type router struct {
 	recheckSoon  bool
 	recheck      func(ctx context.Context, set *rules.Set, only []string) []accountResult
 	recheckAfter func(time.Duration) <-chan time.Time
+
+	// loginHolds numbers each account that a run turned off for its login, and
+	// holdSeq is the last number. mu guards both. probeLogin stands in for the
+	// probe run in a test.
+	loginHolds map[string]uint64
+	holdSeq    uint64
+	probeLogin func(ctx context.Context, set *rules.Set, account string) *harn.Problem
 
 	mu sync.Mutex
 	// reloading is on while a reload builds its set. reloadKills holds each
@@ -1699,10 +1708,23 @@ func (r *router) end(p pending, e endedRun) {
 	r.emitLocked(p, r.outcome(p, e))
 	delete(r.running, p.key)
 	r.freeLocked(p)
+	// The account goes off before the dispatch, so the free slot starts no
+	// queued request on it.
+	held := post && st.back != nil && st.back.Cause == api.CauseLoginExpired && r.holdLoginLocked(st.back.Account)
+	var dead []pending
+	if held {
+		dead = r.dropDeadWorkLocked()
+	}
 	dropped := r.dispatchLocked()
+	set, heartbeat := r.rules(), r.heartbeat
 	r.mu.Unlock()
 
+	r.logDropped(dead)
 	r.logDropped(dropped)
+	if held {
+		r.log.Warn("account_failed", "account", st.back.Account, "harness", p.spec.harnessName, "unused", false, "reason", claude.ReasonLoginExpired, "detail", "a run stopped because a person must log in again")
+		r.publishAccounts(set, heartbeat)
+	}
 	if post {
 		r.settleWork(p, st)
 	}

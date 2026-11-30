@@ -8,6 +8,7 @@ import (
 	"time"
 
 	harn "github.com/loupe-ac/loupe/cli/internal/harness"
+	"github.com/loupe-ac/loupe/cli/internal/rules"
 )
 
 // accountRecheckInterval is the time between two checks of the failing accounts.
@@ -59,7 +60,9 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	if check == nil {
 		check = r.checkNamedAccounts
 	}
+	holds := r.loginHoldSnapshot()
 	results := check(ctx, set, slices.Compact(failing))
+	results = r.proveHolds(ctx, set, results, holds)
 
 	r.mu.Lock()
 	// An ended context fails a login check as a logged-out account does.
@@ -68,9 +71,18 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 
 		return false
 	}
-	off, projects := set.AccountsOff(), set.ProjectsOff()
+	off, projects, causes := set.AccountsOff(), set.ProjectsOff(), set.AccountCauses()
 	nextOff, nextProjects := healOnly(off, projects, results)
-	if maps.Equal(off, nextOff) && maps.EqualFunc(projects, nextProjects, maps.Equal) {
+	next := nextCauses(causes, nextOff, results)
+	// A hold that came during the check stands, whatever the check read.
+	for name, seq := range r.loginHolds {
+		if holds[name] != seq {
+			nextOff[name], next[name] = off[name], causes[name]
+		} else if nextOff[name] == "" {
+			delete(r.loginHolds, name)
+		}
+	}
+	if maps.Equal(off, nextOff) && maps.Equal(causes, next) && maps.EqualFunc(projects, nextProjects, maps.Equal) {
 		r.mu.Unlock()
 
 		return false
@@ -78,11 +90,19 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	// The projects go first, so an account that heals shows no failing project
 	// as ready in between.
 	set.SetProjectProblems(nextProjects)
+	set.SetAccountCauses(next)
 	set.SetAccountProblems(nextOff)
 	heartbeat := r.heartbeat
 	r.mu.Unlock()
 
 	logRecheck(r.log, results, off, projects, nextOff, nextProjects)
+	r.publishAccounts(set, heartbeat)
+
+	return true
+}
+
+// publishAccounts sends a heartbeat with the accounts of set at once.
+func (r *router) publishAccounts(set *rules.Set, heartbeat *heartbeater) {
 	// A reload can swap the set during a send, and the old body must not stay.
 	for heartbeat != nil {
 		current := r.rules()
@@ -90,9 +110,8 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 		if r.rules() == current {
 			break
 		}
+		set = current
 	}
-
-	return true
 }
 
 // logRecheck logs each part that healed, and each part whose reason changed.

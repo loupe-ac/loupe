@@ -969,8 +969,8 @@ func (r *router) workResultLocked(p pending, res workerResult, shut bool) (settl
 
 // workOutcome maps how a run ended to the result of its work request. A done
 // result carries the reason of the structured result too, because a workflow
-// rule can match on it. A run that a usage limit or a network outage stopped
-// gives the request back.
+// rule can match on it. A run that a usage limit, an expired login or a network
+// outage stopped gives the request back.
 func workOutcome(res workerResult) settlement {
 	refused := func(fallback string) settlement {
 		if res.hasResult {
@@ -979,7 +979,7 @@ func workOutcome(res workerResult) settlement {
 
 		return settlement{state: api.WorkRequestRefused, reason: fallback}
 	}
-	if back := cmp.Or(limitHandBack(res), networkHandBack(res)); back != nil {
+	if back := cmp.Or(limitHandBack(res), loginHandBack(res), networkHandBack(res)); back != nil {
 		return settlement{state: api.WorkRequestOpen, back: back}
 	}
 	switch {
@@ -1028,6 +1028,12 @@ func (r *router) settleWork(p pending, st settlement) {
 				stored, err = r.workAPI.SettleWorkRequest(ctx, r.bridgeID, id, token, st.state, st.reason)
 			}
 			var refusal *api.WorkRequestRefusal
+			// An older Loupe knows no login hand-back, so the request ends as
+			// a failed run does. The account stays off.
+			if st.back != nil && st.back.Cause == api.CauseLoginExpired && errors.As(err, &refusal) && refusal.Code == "invalid_cause" {
+				stored, err = r.workAPI.SettleWorkRequest(ctx, r.bridgeID, id, token, api.WorkRequestRefused, workFailed)
+				refusal = nil
+			}
 			switch {
 			case err == nil:
 				r.log.Info("work_request_settled", append(attrs, "stored", stored)...)
