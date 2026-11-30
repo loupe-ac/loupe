@@ -27557,7 +27557,7 @@
                         "nullable": true
                     },
                     "accounts": {
-                        "description": "Each account the bridge checked, with `name`, `harness`, `state`, `reason`, `used`, `projectFailure` and `otherFailedProjects`. `projectFailure` is the reason the account fails for this project, and `otherFailedProjects` counts the other projects it fails for, without naming them. Null when the bridge reported none.",
+                        "description": "Each account the bridge checked, with `name`, `harness`, `state`, `reason`, `used`, `temporary`, `projectFailure`, `projectFailureTemporary` and `otherFailedProjects`. `projectFailure` is the reason the account fails for this project, and `otherFailedProjects` counts the other projects it fails for, without naming them. `temporary` is true when the failed check of the whole account only timed out, and `projectFailureTemporary` says the same of `projectFailure`. The bridge runs such a check again by itself. Null when the bridge reported none.",
                         "type": "array",
                         "items": {
                             "type": "object",

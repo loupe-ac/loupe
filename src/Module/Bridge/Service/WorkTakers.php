@@ -326,7 +326,7 @@ final readonly class WorkTakers
             if (self::isSetUpFor($bridge, $request)) {
                 foreach ($bridge->projectFailures($projectId, $workKind) as $failure) {
                     if (!isset($expired[$failure['account']])) {
-                        $accounts[] = new FailingAccount($bridge->id, $bridge->label, $failure['account'], $failure['reason']);
+                        $accounts[] = new FailingAccount($bridge->id, $bridge->label, $failure['account'], $failure['reason'], temporary: $failure['temporary']);
                     }
                 }
             }

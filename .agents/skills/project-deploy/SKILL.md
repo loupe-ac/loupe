@@ -40,7 +40,7 @@ Production runs one container per process type, web and messenger worker, from t
 
 The worker's command belongs to the tool that orchestrates the containers. On App Platform that is `worker_command` in `terraform/main.tf`. On a single host it is the `worker` service in `docker/compose/prod.yaml`. Both run `supervisord -c /etc/worker-supervisord.conf`, which is the one exception to the rule above.
 
-The worker container runs two consumers, `messenger:consume scheduler_default card_eval jobs` and `messenger:consume card_sweep`, each with `--time-limit=3600 --memory-limit=128M`. The second consumer keeps the low-priority workflow sweep from starving behind event-driven jobs. The schedule transport comes first in the first consumer, because a deep jobs backlog must not delay ticks.
+The worker container runs three consumers, as `docker/prod/worker-supervisord.conf` lists them. The first reads `scheduler_default interactive card_eval jobs`. The second reads `card_sweep`, and the third reads `insights`. The separate consumers keep the workflow sweep and Insights from starving behind event-driven jobs. The schedule transport comes first, because a deep jobs backlog must not delay ticks. The image runs as `www-data`, and nginx listens on port 8080.
 
 `docker/compose/prod.yaml` is the reference single-host topology: web, worker, Postgres and a Mercure hub. It is a distributed artefact, so it must keep working alongside `terraform/`. The gitignored `docker/compose/prod.env` drives it, and `docker/compose/prod.env.example` is its template. Run it with `--env-file`, because Compose otherwise interpolates the development `.env`. `compose.yaml` stays dev-only and shares nothing with it.
 

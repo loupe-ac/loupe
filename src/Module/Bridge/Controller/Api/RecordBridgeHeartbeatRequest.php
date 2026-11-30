@@ -340,8 +340,8 @@ final class RecordBridgeHeartbeatRequest
     }
 
     /**
-     * The account rows as the bridge row stores them. A reason and a cause are
-     * kept for a failing account alone. Null when the bridge sent no report.
+     * The account rows as the bridge row stores them. A reason, a cause and a temporary
+     * mark are kept for a failing account alone. Null when the bridge sent no report.
      *
      * @return list<AccountRow>|null
      */
@@ -370,7 +370,7 @@ final class RecordBridgeHeartbeatRequest
             }
             if (null !== $account->failedProjects && [] !== $account->failedProjects) {
                 $row['failedProjects'] = array_map(
-                    static fn (BridgeFailedProjectInput $project): array => ['projectId' => strtolower($project->projectId ?? ''), 'reason' => trim($project->reason ?? '')],
+                    static fn (BridgeFailedProjectInput $project): array => ['projectId' => strtolower($project->projectId ?? ''), 'reason' => trim($project->reason ?? '')] + (true === $project->temporary ? ['temporary' => true] : []),
                     array_values($account->failedProjects),
                 );
             }
@@ -379,6 +379,9 @@ final class RecordBridgeHeartbeatRequest
             }
             if ($failing && Bridge::ACCOUNT_CAUSE_LOGIN === $account->cause) {
                 $row['cause'] = Bridge::ACCOUNT_CAUSE_LOGIN;
+            }
+            if ($failing && true === $account->temporary) {
+                $row['temporary'] = true;
             }
 
             return $row;

@@ -509,7 +509,7 @@ func TestWorkKindsOn(t *testing.T) {
 	command := "  test:\n    action: command\n    run: [make]\n"
 	for name, tc := range map[string]struct {
 		body     string
-		problems map[string]string
+		problems map[string]Failure
 		want     []string
 	}{
 		"kinds in name order":                         {two, nil, []string{"fix", "teardown", "tech-design"}},
@@ -517,8 +517,8 @@ func TestWorkKindsOn(t *testing.T) {
 		"a teardown entry replaces the built-in kind": {two + "  teardown:\n    action: command\n    run: [make]\n", nil, []string{"fix", "teardown", "tech-design"}},
 		"app prompts only":                            {claudeAccount + claudeDefaults + "projects:\n  loupe:\n    dir: {dir}\nappPrompts: true\n", nil, []string{"teardown"}},
 		"agents off keeps command entries":            {"projects:\n  loupe:\n    dir: {dir}\nwork:\n  fix:\n    prompt: x\n" + command, nil, []string{"teardown", "test"}},
-		"failed account keeps command entries":        {two + command, map[string]string{"claude": "not logged in"}, []string{"teardown", "test"}},
-		"other failed account keeps every kind":       {two + command, map[string]string{"other": "not logged in"}, []string{"fix", "teardown", "tech-design", "test"}},
+		"failed account keeps command entries":        {two + command, map[string]Failure{"claude": {Reason: "not logged in"}}, []string{"teardown", "test"}},
+		"other failed account keeps every kind":       {two + command, map[string]Failure{"other": {Reason: "not logged in"}}, []string{"fix", "teardown", "tech-design", "test"}},
 		"other subjects name their subject":           {two + "  implement:\n    subject: analysis\n    prompt: x\n", nil, []string{"fix", "analysis:implement", "teardown", "tech-design"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1208,12 +1208,12 @@ func TestAFailedProjectTurnsOffThatProjectOnly(t *testing.T) {
 	s := checked(t, workFile)
 	kinds, capabilities := s.WorkKindsOn(), s.Capabilities()
 
-	s.SetProjectProblems(map[string]map[string]string{"claude": {"other": "claude is not on PATH"}})
+	s.SetProjectProblems(map[string]map[string]Failure{"claude": {"other": {Reason: "claude is not on PATH"}}})
 	if m := s.MatchWork(workRequest("implement")); m.Skip != Run {
 		t.Fatalf("a failure of another project stopped the work: %+v", m)
 	}
 
-	s.SetProjectProblems(map[string]map[string]string{"claude": {"loupe": "claude is not on PATH"}})
+	s.SetProjectProblems(map[string]map[string]Failure{"claude": {"loupe": {Reason: "claude is not on PATH"}}})
 	if m := s.MatchWork(workRequest("implement")); m.Skip != NoRule || m.Project != "loupe" {
 		t.Fatalf("match = %+v, want NoRule for loupe", m)
 	}
@@ -1246,7 +1246,7 @@ func TestAFailedProjectTurnsOffTheAppPromptOfThatProject(t *testing.T) {
 		t.Fatalf("match = %+v, want Run", m)
 	}
 
-	s.SetProjectProblems(map[string]map[string]string{"claude": {"loupe": "claude is not on PATH"}})
+	s.SetProjectProblems(map[string]map[string]Failure{"claude": {"loupe": {Reason: "claude is not on PATH"}}})
 	if m := s.MatchWork(w); m.Skip != NoRule {
 		t.Fatalf("match = %+v, want NoRule", m)
 	}

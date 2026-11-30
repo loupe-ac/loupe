@@ -18,6 +18,8 @@ final readonly class FailingAccount
         public string $reason,
         /** `login` for an account whose login expired, and null for a failed check of the project. */
         public ?string $cause = null,
+        /** True when the check only ran out of time, so the bridge can pass it on a later check. */
+        public bool $temporary = false,
     ) {
     }
 }

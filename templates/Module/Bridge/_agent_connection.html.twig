@@ -138,7 +138,9 @@
                 {% endif %}
                 <p class="lp-agent-card__account-hint">{{ ((account.used ?? true) ? 'bridge.agents.accounts.failing_hint' : 'bridge.agents.accounts.unused_hint')|trans }}</p>
                 {% endif %}
-                {% if projectFailure is not null %}
+                {% if projectFailure is not null and connection.projectFailureTemporary(account.name) %}
+                <p class="lp-agent-card__account-hint" data-agent-account-project-timed-out>{{ 'bridge.agents.accounts.project_timed_out'|trans({'%reason%': projectFailure}) }}</p>
+                {% elseif projectFailure is not null %}
                 <p class="lp-agent-card__account-hint" data-agent-account-project-failure>{{ 'bridge.agents.accounts.project_failed'|trans({'%reason%': projectFailure}) }}</p>
                 {% endif %}
                 {% set otherFailures = connection.otherFailedProjects(account.name) %}

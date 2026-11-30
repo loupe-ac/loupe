@@ -34,6 +34,7 @@ final class BridgeAccountInput
      * @param list<BridgeFailedProjectInput>|null  $failedProjects the projects the account failed its check for, null from a bridge that predates them
      * @param bool|null                            $appPrompts     whether the app prompts of the bridge run on the account, null from a bridge that predates it
      * @param string|null                          $cause          why the account fails, `login` for an expired login; empty or null for any other cause
+     * @param bool|null                            $temporary      true when the failed check only ran out of time, so a later one can pass
      */
     public function __construct(
         #[Assert\NotBlank]
@@ -75,6 +76,7 @@ final class BridgeAccountInput
 
         #[Assert\Choice(choices: [Bridge::ACCOUNT_CAUSE_LOGIN, ''])]
         public ?string $cause = null,
+        public ?bool $temporary = null,
     ) {
     }
 }

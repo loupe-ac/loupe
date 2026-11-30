@@ -261,8 +261,14 @@ func (r *router) swap(b built, seq uint64) reloadResult {
 	r.pruneLocked(set, gone)
 	r.projects = set.Projects()
 	r.keepFlagsLocked(b.events)
+	r.recheckSoon = anyTemporary(b.accounts)
 	shutDropped := r.dispatchLocked()
 	r.mu.Unlock()
+	// A pending kick already makes the loop read the newest answer.
+	select {
+	case r.recheckKick <- struct{}{}:
+	default:
+	}
 
 	r.logDropped(dropped, "reason", "reload")
 	r.logDropped(shutDropped)
@@ -292,9 +298,10 @@ func (r *router) swap(b built, seq uint64) reloadResult {
 	warnCommandEntriesCut(r.log, set)
 	warnAccountsOff(r.log, b.accounts)
 	if off := set.AccountsOff(); len(off) > 0 {
-		res.AccountsOff = off
+		res.AccountsOff = make(map[string]string, len(off))
 		used := set.UsedAccounts()
-		for name := range off {
+		for name, failure := range off {
+			res.AccountsOff[name] = failure.Reason
 			if !slices.Contains(used, name) {
 				res.AccountsUnused = append(res.AccountsUnused, name)
 			}

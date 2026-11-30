@@ -201,7 +201,7 @@ func reportAccounts(ctx context.Context, out io.Writer, path string, site api.Si
 		if !slices.Contains(a.usedIn, slug) {
 			continue
 		}
-		if reasons := nonEmpty(a.reason(), a.projectReasons()[slug]); len(reasons) > 0 {
+		if reasons := nonEmpty(a.reason(), a.projectFailures()[slug].Reason); len(reasons) > 0 {
 			failing = append(failing, initview.ShortPath(a.name+": "+strings.Join(reasons, "; ")))
 		}
 	}

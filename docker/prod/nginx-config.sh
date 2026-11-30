@@ -13,8 +13,10 @@
 #   BLOG_ROOT        the folder that holds the stamped blog in blog/
 set -euo pipefail
 
-snippets=${NGINX_SNIPPET_DIR:-/etc/nginx/snippets}
-http_dir=${NGINX_HTTP_DIR:-/etc/nginx/http.d}
+# Two folders: a site*.conf glob over both kinds of file would also load
+# site-docs.conf outside a server block.
+snippets=${NGINX_SNIPPET_DIR:-/etc/nginx/runtime/snippets}
+http_dir=${NGINX_HTTP_DIR:-/etc/nginx/runtime/http.d}
 docs_root=${DOCS_ROOT:-/var/www/docs}
 blog_root=${BLOG_ROOT:-/var/www/blog}
 resolv_conf=${RESOLV_CONF:-/etc/resolv.conf}
@@ -168,7 +170,6 @@ if [ "$split" = true ]; then
 # The public site. Every path but the docs, the assets and the blog goes to PHP
 # with no file lookup, so the site guard of the app answers it.
 server {
-    listen 80;
     listen 8080;
     server_name $site_host;
     include /etc/nginx/snippets/common.conf;
@@ -176,7 +177,7 @@ server {
     location = /landing/explainer.html {
     }
 
-    include /etc/nginx/snippets/site-*.conf;
+    include /etc/nginx/runtime/snippets/site-*.conf;
 
     location / {
         rewrite ^ /index.php last;

@@ -265,8 +265,7 @@ final readonly class BridgeOutageReconciler
     }
 
     /**
-     * Each failed account once for each of its reasons as the notice shows them, whatever the number of requests it
-     * holds back.
+     * Each failed account once for each of its notice lines, whatever the number of requests it holds back.
      *
      * @param array<string, array{request: WorkRequest, reading: WorkTakerReading}> $rows
      *
@@ -278,7 +277,7 @@ final readonly class BridgeOutageReconciler
         foreach ($rows as $row) {
             foreach ($row['reading']->failingAccounts as $account) {
                 // The escaped form is equal exactly when the shown lines are equal.
-                $failing[$account->label."\0".$account->account."\0".MarkdownLiteral::line($account->reason)] = $account;
+                $failing[$account->label."\0".$account->account."\0".MarkdownLiteral::line($account->reason)."\0".(int) $account->temporary] = $account;
             }
         }
         ksort($failing);
@@ -393,7 +392,9 @@ final readonly class BridgeOutageReconciler
 
     private function failingLine(FailingAccount $failing): string
     {
-        return '* '.$this->translator->trans('inbox.bridge_outage.body.failing_account', ['%account%' => $failing->account, '%bridge%' => MarkdownLiteral::line($failing->label), '%reason%' => MarkdownLiteral::line($failing->reason)], null, $this->locale);
+        $key = $failing->temporary ? 'inbox.bridge_outage.body.failing_account_temporary' : 'inbox.bridge_outage.body.failing_account';
+
+        return '* '.$this->translator->trans($key, ['%account%' => $failing->account, '%bridge%' => MarkdownLiteral::line($failing->label), '%reason%' => MarkdownLiteral::line($failing->reason)], null, $this->locale);
     }
 
     private function refusedLine(RefusedTaker $taker): string

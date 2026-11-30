@@ -101,7 +101,9 @@ final readonly class BridgeApiPayload
 
         return $account + [
             'used' => true,
+            'temporary' => false,
             'projectFailure' => $connection->projectFailure($name),
+            'projectFailureTemporary' => $connection->projectFailureTemporary($name),
             'otherFailedProjects' => $connection->otherFailedProjects($name),
         ];
     }

@@ -3,7 +3,7 @@
 # in the repo and is what dev serves; only the image carries the compressed file,
 # written to the same URL so embeds already on customer pages keep working.
 # The node tag floats with each Node patch and each Alpine bump, so the digest
-# keeps the widget file and the docs pages the same for the same commit. Both
+# keeps the widget file and the docs pages the same for the same commit. All
 # node stages use one digest. To move it:
 #   docker buildx imagetools inspect node:22-alpine --format '{{.Manifest.Digest}}'
 FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS widget
@@ -15,7 +15,7 @@ RUN npm run build:widget
 
 # The Mermaid ES module build for the review page, installed from the npm
 # package that package-lock.json pins and written to the path the app imports.
-FROM node:22-alpine AS mermaid
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS mermaid
 RUN apk add --no-cache bash
 WORKDIR /build
 COPY package.json package-lock.json ./
@@ -53,15 +53,8 @@ WORKDIR /var/www/html
 # upstream GitHub tag, pinned by checksum, rather than from an unverified PECL download.
 # OPcache is already built into php:8.5-fpm-alpine — it just needs tuning (opcache.ini).
 #
-# su-exec is how a worker container drops to www-data *after* the entrypoint has
-# run as root (it needs to write .env.local.php, which the project directory
-# only lets root create, because the runtime stage closes the folder). It
-# matters when web and worker share an export volume: the
-# local Flysystem adapter writes archives 0600, so an archive written by a root
-# worker is unreadable to the web container's www-data php-fpm workers. su-exec
-# replaces itself with the command rather than forking, so the consumer keeps
-# PID 1 and still receives SIGTERM for a graceful shutdown — busybox `su` does
-# not. See docker/compose/prod.yaml.
+# su-exec is for the demo image, which starts as root and drops to postgres and
+# www-data.
 # rsvg-convert draws the share preview images from SVG. It finds fonts through
 # fontconfig. font-dejavu is the fallback for a glyph the brand fonts lack, so only
 # its regular and bold faces stay.
@@ -249,7 +242,9 @@ COPY --from=build /var/www/html /var/www/html
 # The PHP base creates the folder as www-data with mode 1777. The owner of a
 # folder can rename any entry in it, so a request with code execution could swap
 # vendor/ or src/ for its own copy. Root owns the folder, and var/ stays www-data.
-RUN chown root:root /var/www/html && chmod 755 /var/www/html
+# `composer dump-env prod` runs as www-data, so its output file must exist.
+RUN chown root:root /var/www/html && chmod 755 /var/www/html \
+ && install -o www-data -g www-data -m 644 /dev/null /var/www/html/.env.local.php
 
 # The built docs stay outside the web root. At start the entrypoint copies them
 # to /var/www/docs with the site bar and footer of the running instance, and
@@ -273,7 +268,15 @@ ARG APP_SOURCE_URL=https://github.com/loupe-ac/loupe
 LABEL org.opencontainers.image.source=$APP_SOURCE_URL
 LABEL org.opencontainers.image.licenses=AGPL-3.0-or-later
 
-EXPOSE 80 8080
+# nginx runs as www-data. nginx-config.sh writes in runtime/ alone, so the
+# static nginx files stay root-owned.
+RUN mkdir -p /run/nginx \
+ && chown -R www-data:www-data /var/lib/nginx /run/nginx /var/log/nginx \
+ && install -d -o www-data -g www-data /etc/nginx/runtime/snippets /etc/nginx/runtime/http.d
+
+EXPOSE 8080
+
+USER www-data
 
 ENTRYPOINT ["docker/prod/entrypoint.sh"]
 CMD ["/usr/bin/supervisord","-c","/etc/supervisord.conf"]

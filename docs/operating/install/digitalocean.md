@@ -157,6 +157,25 @@ just shell-prod       # shell into the prod image locally, for build debugging
 With `enable_predeploy_migrations = true`, migrations run as a `PRE_DEPLOY` job
 before the new containers roll.
 
+## Upgrading to the port 8080 image
+
+The image now listens on port 8080 alone, and Terraform sets `http_port = 8080`.
+A deployment fails its health check when the image does not answer on the port of
+the app spec. A `terraform apply` reuses the image that App Platform already
+runs, so the running image must answer on both ports before you apply.
+[Pull request 1737](https://github.com/loupe-ac/loupe/pull/1737) is the first
+version that does. Upgrade in this order:
+
+1. If your instance runs a version from before that pull request, check out
+   commit `ddf353959` and run `just deploy`.
+2. Check out the new version. Run `just tf-plan -out=deploy.tfplan`, check that
+   the `http_port` of the web service changes to 8080, then run
+   `just tf-apply deploy.tfplan`. Delete `terraform/deploy.tfplan`, because it
+   holds your secrets.
+3. Run `just deploy`.
+
+Do not run `just deploy` before step 2.
+
 ## Infrastructure it creates
 
 | Resource | What it is |
@@ -186,4 +205,8 @@ something: the old image would run against a schema missing what it reads.
 [Running migrations](../migrations.md#a-release-may-only-expand-the-schema)
 carries the rule releases are written to follow, and the two options when you
 need to go back past a release that broke it.
+
+An image from before
+[pull request 1737](https://github.com/loupe-ac/loupe/pull/1737) does not listen
+on port 8080, so it fails the health check of the current app spec.
 

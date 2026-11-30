@@ -212,10 +212,10 @@ final class BridgeTest extends TestCase
         $bridge = $this->bridgeWithSession(['claude' => [WorkRequest::SESSION_KIND], 'other' => ['implement']]);
 
         self::assertSame(
-            [['account' => 'claude', 'reason' => 'The login expired.']],
+            [['account' => 'claude', 'reason' => 'The login expired.', 'temporary' => false]],
             $bridge->projectFailures('p1', Bridge::workKindOf(InboxItem::SUBJECT_TYPE, WorkRequest::SESSION_KIND)),
         );
-        self::assertSame([['account' => 'other', 'reason' => 'The login expired.']], $bridge->projectFailures('p1', 'implement'));
+        self::assertSame([['account' => 'other', 'reason' => 'The login expired.', 'temporary' => false]], $bridge->projectFailures('p1', 'implement'));
         self::assertSame([], $bridge->projectFailures('p2', 'implement'));
     }
 
@@ -226,8 +226,19 @@ final class BridgeTest extends TestCase
             ['projectId' => 'p1', 'reason' => 'The login expired.'],
         ]);
 
-        self::assertSame([['account' => 'prompts', 'reason' => 'The login expired.']], $bridge->projectFailures('p1', 'discovery'));
+        self::assertSame([['account' => 'prompts', 'reason' => 'The login expired.', 'temporary' => false]], $bridge->projectFailures('p1', 'discovery'));
         self::assertSame([], $bridge->projectFailures('p1', 'implement'));
+    }
+
+    public function test_the_project_failures_keep_the_temporary_mark_of_that_project(): void
+    {
+        $bridge = $this->bridgeWithAppPrompts(failedProjects: [
+            ['projectId' => 'p2', 'reason' => 'claude is not on PATH'],
+            ['projectId' => 'p1', 'reason' => 'login check timed out', 'temporary' => true],
+        ]);
+
+        self::assertSame([['account' => 'prompts', 'reason' => 'login check timed out', 'temporary' => true]], $bridge->projectFailures('p1', 'discovery'));
+        self::assertSame([['account' => 'prompts', 'reason' => 'claude is not on PATH', 'temporary' => false]], $bridge->projectFailures('p2', 'discovery'));
     }
 
     public function test_an_account_that_lists_the_card_session_runs_the_session_of_an_inbox_item(): void
@@ -354,7 +365,7 @@ final class BridgeTest extends TestCase
         return $bridge;
     }
 
-    /** @param list<array{projectId: string, reason: string}> $failedProjects */
+    /** @param list<array{projectId: string, reason: string, temporary?: bool}> $failedProjects */
     private function bridgeWithAppPrompts(bool $appPrompts = true, array $failedProjects = []): Bridge
     {
         $bridge = $this->bridge('0199a3c4-0000-7000-8000-0123456789ab');

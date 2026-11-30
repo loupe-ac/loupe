@@ -5,7 +5,7 @@ description: "One container holding the app, worker and Postgres. For evaluating
 
 
 ```bash
-docker run --rm -p 127.0.0.1:8080:80 ghcr.io/loupe-ac/loupe:demo
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/loupe-ac/loupe:demo
 ```
 
 Then open <http://localhost:8080> and log in with `admin@example.com` and the
@@ -35,7 +35,7 @@ administrator is the only way in. The database goes with the container unless
 you keep it:
 
 ```bash
-docker run --rm -p 127.0.0.1:8080:80 \
+docker run --rm -p 127.0.0.1:8080:8080 \
   -v loupe-demo:/var/lib/postgresql/data ghcr.io/loupe-ac/loupe:demo
 ```
 
@@ -43,7 +43,7 @@ Serving it on another port needs `DEFAULT_URI` to agree, or the links it
 generates point at the wrong one:
 
 ```bash
-docker run --rm -p 127.0.0.1:9000:80 \
+docker run --rm -p 127.0.0.1:9000:8080 \
   -e DEFAULT_URI=http://localhost:9000 ghcr.io/loupe-ac/loupe:demo
 ```
 

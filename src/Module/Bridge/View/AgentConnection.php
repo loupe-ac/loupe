@@ -12,6 +12,7 @@ use App\Module\Bridge\ValueObject\RefusedRequest;
 use App\Module\Bridge\ValueObject\WindowLimit;
 use App\Module\Bridge\ValueObject\WindowLimitState;
 
+/** @phpstan-import-type FailedProjectRow from Bridge */
 final readonly class AgentConnection
 {
     /** The windows every account draws a bar for, with or without a reading. */
@@ -37,13 +38,13 @@ final readonly class AgentConnection
     /** The reason the account failed its check for the project of the page, or null. */
     public function projectFailure(string $account): ?string
     {
-        foreach ($this->failedProjects($account) as $failed) {
-            if ($failed['projectId'] === $this->projectId) {
-                return $failed['reason'];
-            }
-        }
+        return $this->projectFailureRow($account)['reason'] ?? null;
+    }
 
-        return null;
+    /** Whether the check behind projectFailure() only ran out of time. */
+    public function projectFailureTemporary(string $account): bool
+    {
+        return $this->projectFailureRow($account)['temporary'] ?? false;
     }
 
     /** How many other projects the account failed its check for. The page names none of them. */
@@ -52,7 +53,13 @@ final readonly class AgentConnection
         return \count(array_filter($this->failedProjects($account), fn (array $failed): bool => $failed['projectId'] !== $this->projectId));
     }
 
-    /** @return list<array{projectId: string, reason: string}> */
+    /** @return FailedProjectRow|null */
+    private function projectFailureRow(string $account): ?array
+    {
+        return array_find($this->failedProjects($account), fn (array $failed): bool => $failed['projectId'] === $this->projectId);
+    }
+
+    /** @return list<FailedProjectRow> */
     private function failedProjects(string $account): array
     {
         $row = array_find($this->bridge->accounts ?? [], static fn (array $candidate): bool => $candidate['name'] === $account);

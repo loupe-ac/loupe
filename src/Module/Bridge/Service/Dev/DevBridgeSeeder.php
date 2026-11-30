@@ -32,13 +32,17 @@ final readonly class DevBridgeSeeder implements DevSeederInterface
     public const string KEY = 'bridges';
     public const string MAIN_BRIDGE = '01a19300-0000-7000-8000-00000000de01';
     public const string HISTORY_BRIDGE = '01a19300-0000-7000-8000-00000000de00';
+    public const string FAULT_ACCOUNT = 'codex-main';
+    public const string FAULT_REASON = 'codex is not on PATH';
+    public const string TIMED_OUT_ACCOUNT = 'codex-docs';
+    public const string TIMED_OUT_REASON = 'codex plugins could not be read';
 
     private const string CLI_VERSION = '1.4.0';
 
     /** @var list<AccountRow> */
     private const array MAIN_ACCOUNTS = [
         ['name' => 'claude-main', 'harness' => 'claude-code', 'state' => 'ready', 'reason' => null, 'used' => true, 'kinds' => ['implement', 'review'], 'stopAt' => 95],
-        ['name' => 'codex-main', 'harness' => 'codex', 'state' => 'ready', 'reason' => null, 'used' => true, 'kinds' => ['review'], 'stopAt' => 90],
+        ['name' => self::FAULT_ACCOUNT, 'harness' => 'codex', 'state' => 'ready', 'reason' => null, 'used' => true, 'kinds' => ['review'], 'stopAt' => 90],
         ['name' => 'claude-spare', 'harness' => 'claude-code', 'state' => 'failing', 'reason' => 'The login expired.', 'used' => false, 'kinds' => [], 'stopAt' => 95],
     ];
 
@@ -109,8 +113,8 @@ final readonly class DevBridgeSeeder implements DevSeederInterface
     }
 
     /**
-     * The main accounts, with codex-main ready but failing for this project and one other. Claude Code still runs the
-     * review kind, so the failure shows on the page and holds back no dev work.
+     * The main accounts, with two that are ready but fail for this project: one for a fault, which also fails for one
+     * other project, and one whose check only timed out. The main bridge reports no work kind, so neither holds work back.
      *
      * @return list<AccountRow>
      */
@@ -118,9 +122,12 @@ final readonly class DevBridgeSeeder implements DevSeederInterface
     {
         $accounts = self::MAIN_ACCOUNTS;
         $accounts[1]['failedProjects'] = [
-            ['projectId' => $projectId, 'reason' => 'claude is not on PATH'],
-            ['projectId' => '01a19300-0000-7000-8000-00000000de99', 'reason' => 'claude is not on PATH'],
+            ['projectId' => $projectId, 'reason' => self::FAULT_REASON],
+            ['projectId' => '01a19300-0000-7000-8000-00000000de99', 'reason' => self::FAULT_REASON],
         ];
+        $accounts[] = ['name' => self::TIMED_OUT_ACCOUNT, 'harness' => 'codex', 'state' => 'ready', 'reason' => null, 'used' => true, 'kinds' => ['design-review'], 'stopAt' => 90, 'failedProjects' => [
+            ['projectId' => $projectId, 'reason' => self::TIMED_OUT_REASON, 'temporary' => true],
+        ]];
 
         return $accounts;
     }
