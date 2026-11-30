@@ -100,9 +100,12 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	set.SetProjectProblems(nextProjects)
 	set.SetAccountCauses(next)
 	set.SetAccountProblems(nextOff)
+	// A hold that ended frees the resumes that waited for it.
+	dropped := r.dispatchLocked()
 	heartbeat := r.heartbeat
 	r.mu.Unlock()
 
+	r.logDropped(dropped)
 	logRecheck(r.log, results, off, projects, nextOff, nextProjects)
 	r.publishAccounts(heartbeat)
 

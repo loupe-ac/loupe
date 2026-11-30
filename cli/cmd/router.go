@@ -913,8 +913,29 @@ func (r *router) dispatchLocked() []pending {
 	// waiting holds the keys of events this pass leaves queued, so a later
 	// event of the same card never goes first.
 	waiting := map[string]bool{}
+	var stale []pending
 	for i := 0; i < len(r.queue); {
 		next := r.queue[i]
+		// It blocks no other run of its card, which can use another account.
+		if r.awaitsLoginLocked(next) {
+			i++
+
+			continue
+		}
+		// A reload during the hold left the match of this resume as it was.
+		if next.isQueuedResume() && next.set != set {
+			m, ok := matchPending(set, next)
+			if !ok {
+				r.queue = slices.Delete(r.queue, i, i+1)
+				next.dropReason = api.DropReload
+				stale = append(stale, next)
+
+				continue
+			}
+			next.set = set
+			next.apply(m)
+			r.queue[i] = next
+		}
 		// A queued run of a held card waits until the hold ends.
 		if waiting[next.key] || r.running[next.key] || r.heldLocked(next.event) {
 			waiting[next.key] = true
@@ -945,7 +966,7 @@ func (r *router) dispatchLocked() []pending {
 		r.begin(next)
 	}
 
-	return nil
+	return stale
 }
 
 // usedLocked is the number of worker slots taken in every pool. The caller
@@ -1715,11 +1736,11 @@ func (r *router) end(p pending, e endedRun) {
 	delete(r.running, p.key)
 	r.freeLocked(p)
 	// The account goes off before the dispatch, so the free slot starts no
-	// queued request on it.
-	held := post && st.back != nil && st.back.Cause == api.CauseLoginExpired && r.holdLoginLocked(st.back.Account)
+	// queued request on it. A run with no claim holds its account too.
+	held := !shut && !r.shut() && !e.res.killed && showsDeadLogin(e.res, p.spec.harnessName) && r.holdLoginLocked(p.spec.account)
 	var dead []pending
 	if held {
-		dead = append(r.dropDeadWorkLocked(), r.dropDeadResumesLocked()...)
+		dead = r.dropDeadWorkLocked()
 	}
 	dropped := r.dispatchLocked()
 	heartbeat := r.heartbeat
@@ -1728,7 +1749,7 @@ func (r *router) end(p pending, e endedRun) {
 	r.logDropped(dead)
 	r.logDropped(dropped)
 	if held {
-		r.log.Warn("account_failed", "account", st.back.Account, "harness", p.spec.harnessName, "unused", false, "reason", claude.ReasonLoginExpired, "detail", "a run stopped because a person must log in again")
+		r.log.Warn("account_failed", "account", p.spec.account, "harness", p.spec.harnessName, "unused", false, "reason", claude.ReasonLoginExpired, "detail", "a run stopped because a person must log in again")
 		r.publishAccounts(heartbeat)
 	}
 	if post {

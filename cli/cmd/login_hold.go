@@ -24,6 +24,26 @@ func loginHandBack(res workerResult, harness string) *api.HandBack {
 	return &api.HandBack{Cause: api.CauseLoginExpired}
 }
 
+// showsDeadLogin reports whether the run showed that a person must log in. A usage
+// limit is read first, as in workOutcome.
+func showsDeadLogin(res workerResult, harness string) bool {
+	return limitHandBack(res) == nil && loginHandBack(res, harness) != nil
+}
+
+// isQueuedResume reports whether p is the resume of a session that a command
+// asked for. It claims no work request, so no server offer can replace it.
+func (p pending) isQueuedResume() bool {
+	return !p.isWork() && p.continues != "" && p.spec.resume
+}
+
+// awaitsLoginLocked reports whether p is a resume that waits in the queue for
+// the login of its account. The caller holds mu.
+func (r *router) awaitsLoginLocked(p pending) bool {
+	_, held := r.loginHolds[p.spec.account]
+
+	return held && p.isQueuedResume()
+}
+
 // A login hold is an account that a run turned off, because its login needs a
 // person. auth status can pass on such a login, so only a probe run ends the
 // hold. The router keeps the holds apart from the rule set, so they live on

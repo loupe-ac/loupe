@@ -424,8 +424,10 @@ func TestARunThatHoldsItsAccountDropsTheQueuedOffers(t *testing.T) {
 	}
 }
 
-// A person's resume that waits for the slot must not start on a held account.
-func TestARunThatHoldsItsAccountDropsTheQueuedResumes(t *testing.T) {
+// heldResume is a bridge with one slot, whose run held the account while a
+// person's resume waited for that slot. The next worker succeeds.
+func heldResume(t *testing.T) *harness {
+	t.Helper()
 	h := newHarnessWith(t, withMaxWorkers(workRules, 1), rules.Defaults{})
 	f := h.withWork()
 	h.startAccounts(claudeResult())
@@ -440,17 +442,154 @@ func TestARunThatHoldsItsAccountDropsTheQueuedResumes(t *testing.T) {
 
 	h.router.onData([]byte(workPayload(first)))
 	<-h.worker.started
-	c := resumeOf(endedRunKey)
-	c.WorkKind, c.Account = "implement", "claude"
-	if state, reason := h.router.resumeRun(c); state != api.CommandDone {
+	if state, reason := h.router.resumeRun(claudeResume()); state != api.CommandDone {
 		t.Fatalf("resume = %s %q", state, reason)
 	}
 	eventually(t, "the resume queues", func() bool { return h.queueLen() == 1 })
 	close(h.worker.block)
 	h.router.wg.Wait()
+	if got := len(h.worker.recorded()); got != 1 || h.queueLen() != 1 {
+		t.Fatalf("%d workers ran, %d stay queued", got, h.queueLen())
+	}
+	h.worker.result = workerResult{hasResult: true, status: "finished"}
+
+	return h
+}
+
+func claudeResume() api.Command {
+	c := resumeOf(endedRunKey)
+	c.WorkKind, c.Account = "implement", "claude"
+
+	return c
+}
+
+func (h *harness) wantResumed(t *testing.T) {
+	t.Helper()
+	h.router.wg.Wait()
+	calls := h.worker.recorded()
+	if len(calls) == 0 || !calls[len(calls)-1].resume || calls[len(calls)-1].sessionID != testSession || calls[len(calls)-1].account != "claude" || h.queueLen() != 0 {
+		t.Fatalf("workers = %+v, queued = %d", calls, h.queueLen())
+	}
+}
+
+func TestAQueuedResumeOfAHeldAccountStartsWhenTheLoginWorks(t *testing.T) {
+	h := heldResume(t)
+	h.fakeRecheck(claudeResult())
+	h.probes(deadLogin, nil)
+
+	h.router.recheckAccounts(context.Background())
+	h.router.dispatch()
+	h.router.wg.Wait()
+	if got := len(h.worker.recorded()); got != 1 || h.queueLen() != 1 {
+		t.Fatalf("on a dead login: %d workers ran, %d stay queued", got, h.queueLen())
+	}
+
+	h.router.recheckAccounts(context.Background())
+
+	h.wantResumed(t)
+}
+
+// The waiting resume must not stop work of its card that another account runs.
+func TestAWaitingResumeBlocksNoOtherRunOfItsCard(t *testing.T) {
+	h := heldResume(t)
+	h.router.mu.Lock()
+	waiting := h.router.queue[0]
+	other := waiting
+	other.runID, other.continues, other.spec.resume, other.spec.account = "other", "", false, "another"
+	h.router.queue = append(h.router.queue, other)
+	h.router.mu.Unlock()
+
+	h.router.dispatch()
+	h.router.wg.Wait()
+
+	if got := len(h.worker.recorded()); got != 2 || h.queueLen() != 1 {
+		t.Fatalf("%d workers ran, %d stay queued", got, h.queueLen())
+	}
+}
+
+func TestAWaitingResumeLivesThroughAReload(t *testing.T) {
+	for name, probe := range map[string]*harn.Problem{"still dead": deadLogin, "works": nil} {
+		t.Run(name, func(t *testing.T) {
+			h := heldResume(t)
+			h.probes(probe, nil)
+			src := h.source(withMaxWorkers(workRules, 1))
+			src.checkAccounts = func(context.Context, *rules.Set) []accountResult { return claudeResult() }
+
+			if res := h.router.reload(context.Background(), src); !res.OK {
+				t.Fatalf("result = %+v", res)
+			}
+			if probe != nil {
+				if h.queueLen() != 1 {
+					t.Fatalf("queued = %d after the reload", h.queueLen())
+				}
+				h.fakeRecheck(claudeResult())
+				h.router.recheckAccounts(context.Background())
+			}
+
+			h.wantResumed(t)
+		})
+	}
+}
+
+// The rule file can lose the kind of a waiting resume during the hold.
+func TestAWaitingResumeThatNoEntryRunsIsDroppedWhenTheHoldEnds(t *testing.T) {
+	h := heldResume(t)
+	h.probes(deadLogin, nil)
+	src := h.source(planWorkRules)
+	src.checkAccounts = func(context.Context, *rules.Set) []accountResult { return claudeResult() }
+	if res := h.router.reload(context.Background(), src); !res.OK {
+		t.Fatalf("result = %+v", res)
+	}
+	h.fakeRecheck(claudeResult())
+	rec := h.states()
+
+	h.router.recheckAccounts(context.Background())
+	h.router.wg.Wait()
 
 	if got := len(h.worker.recorded()); got != 1 || h.queueLen() != 0 {
 		t.Fatalf("%d workers ran, %d stay queued", got, h.queueLen())
+	}
+	wantStates(t, rec.states(), api.RunDropped)
+}
+
+func TestAWaitingResumeLivesThroughAHandover(t *testing.T) {
+	st := roundTrip(t, heldResume(t).router.freeze())
+
+	next := newHarnessWith(t, withMaxWorkers(workRules, 1), rules.Defaults{})
+	next.withWork()
+	next.startAccounts(claudeResult())
+	next.transcripts(true)
+	next.router.adopt(st)
+	next.router.wg.Wait()
+	if next.runs() != 0 || next.queueLen() != 1 {
+		t.Fatalf("%d workers ran, %d stay queued", next.runs(), next.queueLen())
+	}
+	next.fakeRecheck(claudeResult())
+	next.probes(nil)
+
+	next.router.recheckAccounts(context.Background())
+
+	next.wantResumed(t)
+}
+
+// A resume claims no work request, so it has nothing to hand back.
+func TestAResumeAtAnExpiredLoginHoldsTheAccount(t *testing.T) {
+	h, f := loginHarness(t)
+	h.transcripts(true)
+	h.router.readCard = (&cardReads{column: "next"}).read
+	rec := h.states()
+
+	if state, reason := h.resume(claudeResume()); state != api.CommandDone {
+		t.Fatalf("resume = %s %q", state, reason)
+	}
+
+	if row := claudeRow(t, h.router.rules()); row.State != api.AccountFailing || row.Cause != harn.CauseLogin || len(h.router.loginHoldSnapshot()) != 1 {
+		t.Fatalf("row = %+v, holds = %v", row, h.router.loginHoldSnapshot())
+	}
+	wantStates(t, rec.states(), api.RunQueued, api.RunRunning, api.RunFailed)
+	h.wantEvents(t, map[string]int{"account_failed": 1})
+	if got := f.settled(); len(got) != 0 {
+		t.Fatalf("results = %v", got)
 	}
 }
 

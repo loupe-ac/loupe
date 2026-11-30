@@ -82,8 +82,9 @@ type handoverPending struct {
 	SessionID string `json:"sessionId,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
 	// Cause is the wake cause of the resume.
-	Cause string `json:"cause,omitempty"`
-	Pool  string `json:"pool,omitempty"`
+	Cause   string `json:"cause,omitempty"`
+	Account string `json:"account,omitempty"`
+	Pool    string `json:"pool,omitempty"`
 	// Action is the action of the rule, and empty for a worker.
 	Action string `json:"action,omitempty"`
 	// Work is the work request of a queued offer, and Origin the work of the
@@ -381,7 +382,7 @@ func (r *router) freeze() handoverState {
 			Pool: p.pool, handoverSeries: seriesOf(p), Action: p.action,
 		}
 		if p.continues != "" {
-			q.SessionID, q.Prompt, q.Cause = p.spec.sessionID, p.spec.prompt, p.spec.cause
+			q.SessionID, q.Prompt, q.Cause, q.Account = p.spec.sessionID, p.spec.prompt, p.spec.cause, p.spec.account
 		}
 		q.Work, q.Origin = workOf(p), originOf(p)
 		st.Queue = append(st.Queue, q)
@@ -488,7 +489,8 @@ func (r *router) adopt(st handoverState) {
 		}
 		q.applyTo(&p)
 		if p.continues != "" {
-			p.spec.resume, p.spec.sessionID, p.spec.prompt, p.spec.cause = true, q.SessionID, q.Prompt, q.Cause
+			// The account says whether the resume waits for a login, before it matches.
+			p.spec.resume, p.spec.sessionID, p.spec.prompt, p.spec.cause, p.spec.account = true, q.SessionID, q.Prompt, q.Cause, q.Account
 		}
 		r.queue = append(r.queue, p)
 	}

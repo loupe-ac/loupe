@@ -1087,10 +1087,24 @@ The bridge then does these things:
 1. It gives the work request back with the cause `login-expired`, so Loupe
    spends no retry. The run reads **Stopped at an expired login**.
 2. It turns the account off and logs `account_failed`. It drops the queued
-   offers and the queued resumes of the account. Resume such a run again after
-   you log in.
+   offers of the account.
 3. It sends a heartbeat at once. The account reads `failing` with the reason
    `login expired` and the cause `login`.
+
+A resumed run has no work request to give back, such as the resume of a closed
+inbox ask. When it fails in the same way, it reads as a failed run. The bridge
+still turns the account off. Resume that run again after you log in.
+
+A resume that waits in the queue for the account stays there. It starts when the
+account works again, with no action from you. Other runs of its card do not wait
+for it. The queue keeps it through a reload and a handover to a new binary. A
+reload that removes its account drops it at once. A reload that stops running
+its kind drops it when the account works again. These limits apply:
+
+1. The bridge still refuses a resume that arrives while the account is off.
+2. A restart or a shutdown drops a waiting resume.
+3. The bridge stays busy while a resume waits. It also refuses the rerun of a
+   command on that card.
 
 A check that reads an account as not logged in also gives the cause `login`.
 
