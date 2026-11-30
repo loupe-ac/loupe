@@ -1011,13 +1011,26 @@ uses makes `loupe status` exit with a non-zero code.
 
 #### Rechecks
 
-A running bridge checks each failing account again every 5 minutes, also an
-account that fails for single projects only. A bridge on CLI 2.10.0 or earlier
-checks again only on a reload or a restart.
+A running bridge checks each failing account again after a wait, also an account
+that fails for single projects only. A bridge on CLI 2.10.0 or earlier checks
+again only on a reload or a restart.
 
-A check command that does not answer in time is often a temporary fault. When
-the check at the start finds such a timeout, the first recheck runs 30 seconds
-after the start. The start does not wait for it.
+A check command that does not answer in time is often a temporary fault. Each of
+these account checks sets the wait for the next recheck:
+
+- The bridge checks the accounts at the start.
+- The bridge checks the failing accounts at each recheck.
+- The bridge checks the accounts at each `loupe bridge reload` that it applies.
+
+The wait is 30 seconds when a command in the check of a failing account does not
+answer in time. This is also true when another problem is a real fault, such as
+a project with no `claude` on its `PATH`. In all other cases, the wait is 5
+minutes. A timeout in an account that a recheck heals completely does not make
+the wait 30 seconds. The start does not wait for a recheck.
+
+A recheck after a 30-second wait checks every failing account, also one that has
+only real faults. The number of 30-second rechecks has no limit. A bridge on CLI
+2.10.1 to 2.10.3 uses the 30-second wait only after the check at the start.
 
 A recheck only turns work on. When an account or a project passes, the bridge
 turns its entries on and sends a heartbeat at once. Loupe then offers the
@@ -1028,8 +1041,12 @@ on a lost login, the failed projects keep their old state.
 
 The log line `account_recovered` or `project_recovered` names each part that
 passes again. A part that still fails gets a new `account_failed` or
-`project_failed` line only when its reason changes. Run `loupe bridge reload` to
-check at once. A reload does not wait for a recheck.
+`project_failed` line only when its reason changes.
+
+Run `loupe bridge reload` to check at once. A reload does not wait for a recheck.
+When the bridge applies the reload, a new wait starts, and the check of the
+reload sets its length. The reload runs no extra recheck. A reload that fails
+before the bridge applies it does not change the wait.
 
 ### Account usage
 
