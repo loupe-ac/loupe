@@ -262,6 +262,42 @@ final class WorkRequestResultApiTest extends WebTestCase
         self::assertSame('network', $audit->record('bridge.work_request_handed_back')->context['cause']);
     }
 
+    public function test_a_login_hand_back_opens_the_request_again_with_no_clock_and_no_match(): void
+    {
+        [$client, $owner, $project, $bridge] = $this->scenario('result-hand-back-login@example.com');
+        $raw = $this->token($owner);
+        $audit = RecordingAuditor::installedIn(static::getContainer());
+        [$request, $token] = $this->claimed($client, $raw, $project, $bridge);
+        $session = '6d5f2c52-6e0a-4d3a-9d09-0e3b2f4c1a77';
+
+        $this->put($client, $raw, $this->path($bridge, $request), self::networkHandBack($token, ['cause' => 'login-expired', 'sessionId' => $session]));
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(['workRequestId' => (string) $request->id, 'state' => 'open'], $this->json($client));
+        $stored = $this->reload($request);
+        self::assertSame(WorkRequestState::Open, $stored->state);
+        self::assertSame(['login-expired', 'work', $session], [$stored->waitCause, $stored->waitAccount, $stored->resumeSessionId?->toRfc4122()]);
+        self::assertNull($stored->waitUntil);
+        self::assertTrue($bridge->id->equals($stored->targetBridgeId));
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM bridge_work_matches WHERE work_request_id = ?', [(string) $request->id]));
+        self::assertSame('login-expired', $audit->record('bridge.work_request_handed_back')->context['cause']);
+    }
+
+    /** @param array<string, mixed> $changes */
+    #[DataProvider('invalidNetworkHandBacks')]
+    public function test_an_invalid_login_hand_back_is_refused_with_a_code(array $changes, string $code): void
+    {
+        [$client, $owner, $project, $bridge] = $this->scenario('result-hand-back-login-invalid@example.com');
+        $raw = $this->token($owner);
+        [$request, $token] = $this->claimed($client, $raw, $project, $bridge);
+
+        $this->put($client, $raw, $this->path($bridge, $request), self::networkHandBack($token, ['cause' => 'login-expired', ...$changes]));
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame($code, $this->json($client)['code'] ?? null);
+        self::assertSame(WorkRequestState::Claimed, $this->reload($request)->state);
+    }
+
     /** @return iterable<string, array{array<string, mixed>, string}> */
     public static function invalidNetworkHandBacks(): iterable
     {

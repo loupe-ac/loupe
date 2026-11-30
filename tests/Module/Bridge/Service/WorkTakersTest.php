@@ -227,8 +227,8 @@ final class WorkTakersTest extends KernelTestCase
 
         self::assertSame(WorkTakerState::NotCapable, $reading->state);
         self::assertEquals([
-            new FailingAccount($newer->label, 'two', 'claude is not on PATH'),
-            new FailingAccount($older->label, 'three', 'claude is not on PATH'),
+            new FailingAccount($newer->id, $newer->label, 'two', 'claude is not on PATH'),
+            new FailingAccount($older->id, $older->label, 'three', 'claude is not on PATH'),
         ], $reading->failingAccounts);
     }
 
@@ -251,7 +251,7 @@ final class WorkTakersTest extends KernelTestCase
         $bridge = $this->bridge($owner, $project, seenSecondsAgo: 10, workKinds: [], capabilities: [Bridge::CAPABILITY_WORK_REQUESTS, Bridge::CAPABILITY_WAITS, Bridge::CAPABILITY_APP_PROMPTS]);
         $this->failedAppPromptAccount($bridge, (string) $project->id);
 
-        self::assertEquals([new FailingAccount($bridge->label, 'one', 'claude is not on PATH')], $this->read($project, $request)->failingAccounts);
+        self::assertEquals([new FailingAccount($bridge->id, $bridge->label, 'one', 'claude is not on PATH')], $this->read($project, $request)->failingAccounts);
     }
 
     public function test_a_bridge_that_is_not_the_target_of_the_request_names_no_failed_account(): void
@@ -262,7 +262,7 @@ final class WorkTakersTest extends KernelTestCase
         $this->failedAccounts($other, ['one'], ['one'], (string) $project->id);
         $targeted = $this->seedWorkRequest($this->em(), $project, createdAt: new \DateTimeImmutable('2026-10-16 11:00:00'), targetBridgeId: $target->id);
 
-        self::assertEquals([new FailingAccount($other->label, 'one', 'claude is not on PATH')], $this->read($project, $untargeted)->failingAccounts);
+        self::assertEquals([new FailingAccount($other->id, $other->label, 'one', 'claude is not on PATH')], $this->read($project, $untargeted)->failingAccounts);
 
         $reading = $this->read($project, $targeted);
 
@@ -271,7 +271,7 @@ final class WorkTakersTest extends KernelTestCase
 
         $toOther = $this->seedWorkRequest($this->em(), $project, createdAt: new \DateTimeImmutable('2026-10-16 11:00:00'), targetBridgeId: $other->id);
 
-        self::assertEquals([new FailingAccount($other->label, 'one', 'claude is not on PATH')], $this->read($project, $toOther)->failingAccounts);
+        self::assertEquals([new FailingAccount($other->id, $other->label, 'one', 'claude is not on PATH')], $this->read($project, $toOther)->failingAccounts);
     }
 
     public function test_a_bridge_that_cannot_take_the_work_for_another_cause_names_no_failed_account(): void
@@ -290,7 +290,7 @@ final class WorkTakersTest extends KernelTestCase
         $reading = $this->read($project, $request);
 
         self::assertSame(WorkTakerState::NotCapable, $reading->state);
-        self::assertEquals([new FailingAccount($named->label, 'one', 'claude is not on PATH')], $reading->failingAccounts);
+        self::assertEquals([new FailingAccount($named->id, $named->label, 'one', 'claude is not on PATH')], $reading->failingAccounts);
     }
 
     public function test_a_failed_app_prompt_account_waits_on_the_no_capable_marker(): void
@@ -929,6 +929,97 @@ final class WorkTakersTest extends KernelTestCase
         self::assertSame(WorkTakerState::Available, $this->read($project, $other)->state);
     }
 
+    public function test_a_whole_account_login_failure_is_named_with_its_bridge_though_the_kind_is_off(): void
+    {
+        [$project, $request, $owner] = $this->scenario('login-account-off');
+        $bridge = $this->bridge($owner, $project, seenSecondsAgo: 10, workKinds: []);
+        $this->loginFailing($bridge, ['implement']);
+
+        $reading = $this->read($project, $request);
+
+        self::assertSame(WorkTakerState::NotCapable, $reading->state);
+        self::assertEquals([new FailingAccount($bridge->id, $bridge->label, 'one', 'login expired', Bridge::ACCOUNT_CAUSE_LOGIN)], $reading->failingAccounts);
+        self::assertNull($this->service()->noTakerReason($request));
+    }
+
+    public function test_a_failing_account_of_another_cause_with_its_kind_off_is_not_named(): void
+    {
+        [$project, $request, $owner] = $this->scenario('other-cause-account-off');
+        $bridge = $this->bridge($owner, $project, seenSecondsAgo: 10, workKinds: []);
+        $this->loginFailing($bridge, ['implement'], cause: null);
+
+        self::assertSame([], $this->read($project, $request)->failingAccounts);
+        self::assertSame(WorkRequest::REASON_NO_CAPABLE_TAKER, $this->service()->noTakerReason($request));
+    }
+
+    public function test_a_login_failing_app_prompts_account_holds_a_prompted_subject_request_though_app_prompts_is_off(): void
+    {
+        [$project, $request, $owner] = $this->scenario('login-app-prompt', capability: 'subject-analysis', prompt: 'Analyse.', subject: new WorkSubject('analysis', Uuid::v7()), kind: 'analysis');
+        $bridge = $this->bridge($owner, $project, seenSecondsAgo: 10, workKinds: []);
+        $this->loginFailing($bridge, [], appPrompts: true);
+
+        $reading = $this->read($project, $request);
+
+        self::assertEquals([new FailingAccount($bridge->id, $bridge->label, 'one', 'login expired', Bridge::ACCOUNT_CAUSE_LOGIN)], $reading->failingAccounts);
+        self::assertNull($this->service()->noTakerReason($request));
+    }
+
+    public function test_a_login_failing_app_prompts_account_holds_no_request_without_a_prompt(): void
+    {
+        [$project, $request, $owner] = $this->scenario('login-no-prompt', capability: 'subject-analysis', subject: new WorkSubject('analysis', Uuid::v7()), kind: 'analysis');
+        $bridge = $this->bridge($owner, $project, seenSecondsAgo: 10, workKinds: []);
+        $this->loginFailing($bridge, [], appPrompts: true);
+
+        self::assertSame([], $this->read($project, $request)->failingAccounts);
+        self::assertSame(WorkRequest::REASON_NO_CAPABLE_TAKER, $this->service()->noTakerReason($request));
+    }
+
+    public function test_a_login_failing_account_holds_a_subject_request_of_its_work_entry_though_the_capability_is_off(): void
+    {
+        [$project, $request, $owner] = $this->scenario('login-subject-entry', capability: 'subject-analysis', subject: new WorkSubject('analysis', Uuid::v7()), kind: 'analysis');
+        $bridge = $this->bridge($owner, $project, seenSecondsAgo: 10, workKinds: []);
+        $this->loginFailing($bridge, ['analysis:analysis']);
+
+        self::assertEquals([new FailingAccount($bridge->id, $bridge->label, 'one', 'login expired', Bridge::ACCOUNT_CAUSE_LOGIN)], $this->read($project, $request)->failingAccounts);
+        self::assertNull($this->service()->noTakerReason($request));
+    }
+
+    public function test_a_bridge_that_takes_no_work_requests_or_is_quiet_or_is_not_the_target_names_no_login_failure(): void
+    {
+        [$project, $request, $owner] = $this->scenario('login-not-taking');
+        $stopped = $this->bridge($owner, $project, seenSecondsAgo: 10, workKinds: [], capabilities: []);
+        $quiet = $this->bridge($owner, $project, seenSecondsAgo: $this->window() + 1, workKinds: []);
+        $this->loginFailing($stopped, ['implement']);
+        $this->loginFailing($quiet, ['implement']);
+
+        self::assertSame([], $this->read($project, $request)->failingAccounts);
+        self::assertSame(WorkRequest::REASON_NO_CAPABLE_TAKER, $this->service()->noTakerReason($request));
+
+        $online = $this->bridge($owner, $project, seenSecondsAgo: 20, workKinds: []);
+        $this->loginFailing($online, ['implement']);
+        $targeted = $this->seedWorkRequest($this->em(), $project, kind: 'implement', createdAt: new \DateTimeImmutable('2026-10-16 11:00:00'), targetBridgeId: $stopped->id);
+
+        self::assertEquals([new FailingAccount($online->id, $online->label, 'one', 'login expired', Bridge::ACCOUNT_CAUSE_LOGIN)], $this->read($project, $request)->failingAccounts);
+        self::assertSame([], $this->read($project, $targeted)->failingAccounts);
+    }
+
+    public function test_an_account_with_a_login_failure_and_a_project_failure_is_named_once_with_the_login_cause(): void
+    {
+        [$project, $request, $owner] = $this->scenario('login-and-project');
+        $bridge = $this->bridge($owner, $project, seenSecondsAgo: 10);
+        $failed = [['projectId' => (string) $project->id, 'reason' => 'claude is not on PATH']];
+        $bridge->accounts = [
+            ['name' => 'one', 'harness' => 'claude', 'state' => 'failing', 'reason' => null, 'kinds' => ['implement'], 'cause' => 'login', 'failedProjects' => $failed],
+            ['name' => 'two', 'harness' => 'claude', 'state' => 'ready', 'reason' => null, 'kinds' => ['implement'], 'failedProjects' => $failed],
+        ];
+        $this->em()->flush();
+
+        self::assertEquals([
+            new FailingAccount($bridge->id, $bridge->label, 'two', 'claude is not on PATH'),
+            new FailingAccount($bridge->id, $bridge->label, 'one', 'login expired', Bridge::ACCOUNT_CAUSE_LOGIN),
+        ], $this->read($project, $request)->failingAccounts);
+    }
+
     public function test_another_able_bridge_still_takes_a_request_that_one_bridge_was_refused(): void
     {
         [$project, $request, $owner] = $this->scenario('refused-other-takes');
@@ -978,6 +1069,17 @@ final class WorkTakersTest extends KernelTestCase
         self::assertSame(WorkTakerState::Available, $reading->state);
         self::assertSame([], $reading->failingAccounts);
         self::assertNull($this->service()->noTakerReason($request));
+    }
+
+    /** @param list<string> $kinds */
+    private function loginFailing(Bridge $bridge, array $kinds, bool $appPrompts = false, ?string $cause = Bridge::ACCOUNT_CAUSE_LOGIN): void
+    {
+        $row = ['name' => 'one', 'harness' => 'claude', 'state' => 'failing', 'reason' => 'login expired', 'kinds' => $kinds, 'appPrompts' => $appPrompts];
+        if (Bridge::ACCOUNT_CAUSE_LOGIN === $cause) {
+            $row['cause'] = $cause;
+        }
+        $bridge->accounts = [$row];
+        $this->em()->flush();
     }
 
     private function refuse(Bridge $bridge, WorkRequest $request, ?string $account): void

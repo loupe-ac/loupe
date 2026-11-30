@@ -258,7 +258,7 @@ final class DevSeedFirstRunTest extends DevSeedTestCase
         self::assertGreaterThanOrEqual(2, (int) $connection->fetchOne('SELECT COUNT(*) FROM bridges'));
         self::assertGreaterThanOrEqual(2, (int) $connection->fetchOne("SELECT COUNT(DISTINCT account) FROM bridge_account_readings WHERE bridge_id = '".DevBridgeSeeder::MAIN_BRIDGE."'"));
         $states = $connection->fetchFirstColumn("SELECT DISTINCT state FROM bridge_worker_runs WHERE bridge_id = '".DevBridgeSeeder::MAIN_BRIDGE."'");
-        foreach (['running', 'waiting-for-person', 'succeeded', 'failed', 'usage-limit', 'stopped', 'timed-out'] as $state) {
+        foreach (['running', 'waiting-for-person', 'succeeded', 'failed', 'usage-limit', 'login-expired', 'stopped', 'timed-out'] as $state) {
             self::assertContains($state, $states, $state);
         }
         self::assertInstanceOf(Card::class, $this->em()->find(Card::class, DevAgentRunSeeder::cardId()));

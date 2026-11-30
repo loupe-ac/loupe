@@ -340,8 +340,8 @@ final class RecordBridgeHeartbeatRequest
     }
 
     /**
-     * The account rows as the bridge row stores them. A reason is kept for a
-     * failing account alone. Null when the bridge sent no report.
+     * The account rows as the bridge row stores them. A reason and a cause are
+     * kept for a failing account alone. Null when the bridge sent no report.
      *
      * @return list<AccountRow>|null
      */
@@ -376,6 +376,9 @@ final class RecordBridgeHeartbeatRequest
             }
             if (true === $account->appPrompts) {
                 $row['appPrompts'] = true;
+            }
+            if ($failing && Bridge::ACCOUNT_CAUSE_LOGIN === $account->cause) {
+                $row['cause'] = Bridge::ACCOUNT_CAUSE_LOGIN;
             }
 
             return $row;

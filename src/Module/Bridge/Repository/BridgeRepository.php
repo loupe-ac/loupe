@@ -103,6 +103,25 @@ class BridgeRepository extends ServiceEntityRepository
         return $ids;
     }
 
+    /** @return list<string> the ids of the projects that a bridge with an expired account login follows */
+    public function findProjectIdsWithLoginFailingAccount(): array
+    {
+        /** @var list<string> $ids */
+        $ids = $this->getEntityManager()->getConnection()->executeQuery(
+            <<<'SQL'
+                SELECT DISTINCT followed.id
+                FROM bridges, json_array_elements_text(bridges.projects) AS followed(id)
+                WHERE EXISTS (
+                    SELECT 1 FROM json_array_elements(bridges.accounts) AS account
+                    WHERE account ->> 'state' = :failing AND account ->> 'cause' = :login
+                )
+                SQL,
+            ['failing' => 'failing', 'login' => Bridge::ACCOUNT_CAUSE_LOGIN],
+        )->fetchFirstColumn();
+
+        return $ids;
+    }
+
     /** Serialises the name claims of one owner's bridges until the transaction ends. */
     public function lockNamesForWrite(string $ownerId): void
     {

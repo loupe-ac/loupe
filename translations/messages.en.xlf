@@ -8414,6 +8414,10 @@ workflow:
                 <source>bridge.worker_runs.state.usage_limit</source>
                 <target>Stopped at a usage limit</target>
             </trans-unit>
+            <trans-unit id="bridge.worker_runs.state.login_expired">
+                <source>bridge.worker_runs.state.login_expired</source>
+                <target>Stopped at an expired login</target>
+            </trans-unit>
             <trans-unit id="bridge.worker_runs.state.network">
                 <source>bridge.worker_runs.state.network</source>
                 <target>Stopped by a network outage</target>

@@ -306,8 +306,9 @@ final class ReportWorkerRunStateRequest
      * An outcome has an exit code or a failure reason, never both, and its
      * state must be the one its exit code, result flag and status imply. So a
      * clean exit with no result is no-result, never succeeded. Gave-up stands
-     * in for any outcome that the bridge would resume, and usage-limit or network for a
-     * run that a limit or an outage stopped before a good result.
+     * in for any outcome that the bridge would resume, and usage-limit, network or
+     * login-expired for a run that a limit, an outage or an expired login stopped
+     * before a good result.
      */
     #[Assert\Callback]
     public function validateOutcome(ExecutionContextInterface $context): void
@@ -348,7 +349,7 @@ final class ReportWorkerRunStateRequest
         $implied = WorkerRunState::fromOutcome($this->exitCode, $this->hasResult(), $this->resultStatus);
         $matches = match ($state) {
             WorkerRunState::GaveUp => \in_array($implied, [WorkerRunState::Failed, WorkerRunState::NoResult, WorkerRunState::Unfinished], true),
-            WorkerRunState::UsageLimit, WorkerRunState::Network => \in_array($implied, [WorkerRunState::Failed, WorkerRunState::NoResult], true),
+            WorkerRunState::UsageLimit, WorkerRunState::Network, WorkerRunState::LoginExpired => \in_array($implied, [WorkerRunState::Failed, WorkerRunState::NoResult], true),
             default => $implied === $state,
         };
         if (!$matches) {

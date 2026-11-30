@@ -132,6 +132,7 @@ Each row of `accounts` holds these fields:
 | `harness` | required. The agent tool of the account, such as `claude-code`, with the same rule as `name` |
 | `state` | required. `ready` when the last check of the account passed, and `failing` when it did not |
 | `reason` | optional. Why the check failed, at most 200 characters after trimming. The server keeps it for a `failing` row only, and stores a blank value as no value |
+| `cause` | optional. `login` when the account fails because its harness login expired. An empty value, `null` or a missing value means another cause. Any other value refuses the heartbeat. The server keeps it for a `failing` row only. See [Giving a request back for an expired login](#giving-a-request-back-for-an-expired-login) |
 | `used` | optional. `false` when no rule uses the account, so a failing check turns off nothing. The CLI always sends it. A missing value reads as `true` |
 | `kinds` | optional. The work kinds that can run on the account, with the same rule as `workKinds`, at most 50. An account with the `session` entry also lists `inbox-item:session`. The server keeps each kind once. A missing value stores no `kinds` for the row. The server counts an account that lists `session` as an account that runs `inbox-item:session`, because CLI 2.8.0 and older do not list it (CLI 2.8.1 lists it) |
 | `stopAt` | optional. The percentage of use at which the account takes no new work, an integer from 1 to 100. A missing value stores no `stopAt` for the row, and the server reads 95 |
@@ -959,6 +960,32 @@ and the bridge resumes the same session.
 A claim whose lease ran out while its bridge sent no heartbeat opens the same
 way. The request waits five minutes, keeps the session of the last run of the
 claim, and binds to that bridge when the run has a session.
+
+### Giving a request back for an expired login
+
+A run that fails because the harness login of its account expired ends with the
+state `open` and the cause `login-expired`. The request opens again, and Loupe
+spends no retry. The body has the same fields as for the cause `network`:
+`account`, `sessionId` and `hasAssistantTurn`. Loupe stores no reading and no
+account match for this cause, and ignores a `reading` that it finds.
+
+```json
+{"claimToken": "5b0a4c8e-2f61-4d3a-9c7e-8a1b2c3d4e5f", "state": "open", "cause": "login-expired", "account": "work", "sessionId": null, "hasAssistantTurn": false}
+```
+
+The request waits for no time, so Loupe can offer it again at once. A run with
+`hasAssistantTurn` set to `true` waits for its own bridge, and the bridge
+resumes the same session. The bridge takes no work on the account until the
+login works.
+
+The bridge also reports the account as `failing` with the `cause` `login` in its
+heartbeat. A work request that this account would run then stays open when no
+bridge can take it. That holds for a request that otherwise
+[fails with no taker](../using/workflows.md#what-a-request-carries). The account holds a request when
+its `kinds` list the work kind. For a kind that no account lists and that
+`workKinds` leaves out, the account with `appPrompts` holds a request that has a
+prompt. The request must name no capability, or one that starts with
+`subject-`. A bridge that is quiet, or takes no work requests, holds nothing.
 
 ## Deletion and export
 

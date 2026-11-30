@@ -128,6 +128,7 @@ final class ReportWorkerRunStateHandlerWaitTest extends KernelTestCase
             yield $name.' then gave-up' => [$reason, 'gave-up'];
             yield $name.' then usage-limit' => [$reason, 'usage-limit'];
             yield $name.' then network' => [$reason, 'network'];
+            yield $name.' then login-expired' => [$reason, 'login-expired'];
         }
     }
 
@@ -328,6 +329,7 @@ final class ReportWorkerRunStateHandlerWaitTest extends KernelTestCase
         yield 'gave-up' => ['gave-up', WorkerRunState::GaveUp];
         yield 'usage-limit' => ['usage-limit', WorkerRunState::UsageLimit];
         yield 'network' => ['network', WorkerRunState::Network];
+        yield 'login-expired' => ['login-expired', WorkerRunState::LoginExpired];
     }
 
     #[DataProvider('otherEnds')]

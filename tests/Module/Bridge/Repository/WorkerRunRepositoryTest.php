@@ -43,6 +43,23 @@ final class WorkerRunRepositoryTest extends KernelTestCase
         self::assertNull($runs->findLatestSessionOfCard($project, Uuid::v7()));
     }
 
+    public function test_a_run_that_handed_its_work_back_is_not_the_latest_ended_run_of_a_card(): void
+    {
+        self::bootKernel();
+        $em = $this->em();
+        $project = $this->project($em, $this->user($em, 'latest-ended-'.uniqid().'@example.com'), 'Latest ended');
+        $cardId = Uuid::v7();
+        $ended = $this->seedRun($em, $project, new \DateTimeImmutable('2026-09-01 10:00:00'), cardId: $cardId);
+        foreach ([WorkerRunState::UsageLimit, WorkerRunState::Network, WorkerRunState::LoginExpired] as $minute => $state) {
+            $this->seedRun($em, $project, new \DateTimeImmutable(\sprintf('2026-09-02 10:0%d:00', $minute)), exitCode: 1, cardId: $cardId, state: $state);
+        }
+
+        $runs = self::getContainer()->get(WorkerRunRepository::class);
+        self::assertInstanceOf(WorkerRunRepository::class, $runs);
+
+        self::assertSame($ended, $runs->findLatestEndedOfCard($project, $cardId, new \DateTimeImmutable('2026-09-03 00:00:00')));
+    }
+
     public function test_find_latest_run_rows_answers_the_newest_run_of_each_card(): void
     {
         self::bootKernel();

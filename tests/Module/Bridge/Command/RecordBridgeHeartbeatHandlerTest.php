@@ -13,6 +13,7 @@ use App\Module\Bridge\Entity\Bridge;
 use App\Module\Bridge\Entity\BridgeCommand;
 use App\Module\Bridge\Entity\WorkRequest;
 use App\Module\Bridge\Event\BridgeAccountReadingsStored;
+use App\Module\Bridge\Event\BridgeAccountsChanged;
 use App\Module\Bridge\Event\BridgeAvailabilityChanged;
 use App\Module\Bridge\Event\BridgeReported;
 use App\Module\Bridge\Event\BridgeRepositoryEntriesChanged;
@@ -30,9 +31,11 @@ use App\Module\Bridge\ValueObject\CliUpdateState;
 use App\Module\Bridge\ValueObject\WorkRequestState;
 use App\Module\Bridge\ValueObject\WorkSubject;
 use App\Tests\Module\Bridge\BridgeScenario;
+use App\Tests\Support\DispatchedEvents;
 use App\Tests\Support\RecordedEvents;
 use App\Tests\Support\RecordingAuditor;
 use Doctrine\DBAL\DriverManager;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
@@ -45,6 +48,7 @@ use Ubermuda\AuditBundle\AuditOutcome;
 use Ubermuda\FeatureFlagsBundle\Reader\FeatureFlagReaderInterface;
 use Ubermuda\FeatureFlagsBundle\Repository\FeatureFlagRepository;
 
+/** @phpstan-import-type AccountRow from Bridge */
 final class RecordBridgeHeartbeatHandlerTest extends KernelTestCase
 {
     use BridgeScenario;
@@ -1499,6 +1503,91 @@ final class RecordBridgeHeartbeatHandlerTest extends KernelTestCase
         ]));
 
         self::assertSame(1, $this->countReadings($em));
+    }
+
+    /** @return iterable<string, array{list<array<string, mixed>>|null, list<array<string, mixed>>|null, bool}> */
+    public static function accountReports(): iterable
+    {
+        $ready = self::accountRow('work', 'ready');
+        $failing = self::accountRow('work', 'failing');
+        $expired = self::accountRow('work', 'failing', 'login');
+
+        yield 'the same rows' => [[$ready], [$ready], false];
+        yield 'another state' => [[$ready], [$failing], true];
+        yield 'another cause' => [[$failing], [$expired], true];
+        yield 'a healed login' => [[$expired], [$ready], true];
+        yield 'another reason alone' => [[$expired], [[...$expired, 'reason' => 'not logged in']], false];
+        yield 'other kinds alone' => [[$ready], [[...$ready, 'kinds' => ['implement']]], false];
+        yield 'another order alone' => [[$ready, self::accountRow('spare', 'ready')], [self::accountRow('spare', 'ready'), $ready], false];
+        yield 'a new row' => [[$ready], [$ready, self::accountRow('spare', 'ready')], true];
+        yield 'a removed login-failing row' => [[$ready, self::accountRow('spare', 'failing', 'login')], [$ready], true];
+        yield 'no report keeps the rows' => [[$expired], null, false];
+    }
+
+    /**
+     * @param list<AccountRow>|null $first
+     * @param list<AccountRow>|null $second
+     */
+    #[DataProvider('accountReports')]
+    public function test_a_changed_account_state_or_cause_announces_the_followed_projects_after_the_commit(?array $first, ?array $second, bool $announces): void
+    {
+        self::bootKernel();
+        $em = $this->em();
+        $owner = $this->user($em, 'heartbeat-accounts-changed@example.com');
+        $projectId = (string) $this->project($em, $owner, 'Accounts Changed')->id;
+        $bridgeId = Uuid::v4();
+        $this->handler()(new RecordBridgeHeartbeatCommand($owner, $bridgeId, [$projectId], 'b4e39aa7', accounts: $first));
+        $announced = DispatchedEvents::of(self::getContainer(), BridgeAccountsChanged::class);
+        $depth = $em->getConnection()->getTransactionNestingLevel();
+
+        $this->handler()(new RecordBridgeHeartbeatCommand($owner, $bridgeId, [$projectId], 'b4e39aa7', accounts: $second));
+
+        self::assertSame($announces ? [[$projectId]] : [], array_map(static fn (BridgeAccountsChanged $event): array => $event->projectIds, $announced->events()));
+        self::assertSame($announces ? [$depth] : [], $announced->transactionDepths());
+    }
+
+    /** @return iterable<string, array{list<array<string, mixed>>, list<array<string, mixed>>|null, bool}> */
+    public static function accountsOfAMovedBridge(): iterable
+    {
+        $ready = self::accountRow('work', 'ready');
+        $expired = self::accountRow('work', 'failing', 'login');
+
+        yield 'a login-failing row that stays' => [[$expired], [$expired], true];
+        yield 'a login-failing row with no new report' => [[$expired], null, true];
+        yield 'ready rows alone' => [[$ready], [$ready], false];
+        yield 'a failing row with no cause' => [[self::accountRow('work', 'failing')], null, false];
+    }
+
+    /**
+     * @param list<AccountRow>      $first
+     * @param list<AccountRow>|null $second
+     */
+    #[DataProvider('accountsOfAMovedBridge')]
+    public function test_another_followed_set_announces_both_sets_only_for_a_bridge_with_a_login_failing_row(array $first, ?array $second, bool $announces): void
+    {
+        self::bootKernel();
+        $em = $this->em();
+        $owner = $this->user($em, 'heartbeat-accounts-moved@example.com');
+        $left = (string) $this->project($em, $owner, 'Accounts Left')->id;
+        $joined = (string) $this->project($em, $owner, 'Accounts Joined')->id;
+        $bridgeId = Uuid::v4();
+        $this->handler()(new RecordBridgeHeartbeatCommand($owner, $bridgeId, [$left], 'b4e39aa7', accounts: $first));
+        $announced = DispatchedEvents::of(self::getContainer(), BridgeAccountsChanged::class);
+
+        $this->handler()(new RecordBridgeHeartbeatCommand($owner, $bridgeId, [$joined], 'b4e39aa7', accounts: $second));
+
+        self::assertSame($announces ? [[$left, $joined]] : [], array_map(static fn (BridgeAccountsChanged $event): array => $event->projectIds, $announced->events()));
+    }
+
+    /** @return array{name: string, harness: string, state: 'ready'|'failing', reason: ?string, cause?: 'login'} */
+    private static function accountRow(string $name, string $state, ?string $cause = null): array
+    {
+        $row = ['name' => $name, 'harness' => 'claude-code', 'state' => 'ready' === $state ? 'ready' : 'failing', 'reason' => null];
+        if ('login' === $cause) {
+            $row['cause'] = $cause;
+        }
+
+        return $row;
     }
 
     private static function reading(string $window, ?float $usedPercent, string $resetsAt = '2026-10-07 17:00:00', bool $limited = false, string $readAt = '2026-10-07 12:00:00'): AccountReadingReport

@@ -21,6 +21,7 @@ use App\Module\Bridge\Service\AccountReadingRecorder;
 use App\Module\Bridge\Service\WorkerRunChangedPublisher;
 use App\Module\Bridge\Service\WorkRequestAnnouncer;
 use App\Module\Bridge\ValueObject\AccountLimitCause;
+use App\Module\Bridge\ValueObject\LoginHandBack;
 use App\Module\Bridge\ValueObject\NetworkHandBack;
 use App\Module\Bridge\ValueObject\UsageLimitHandBack;
 use App\Module\Bridge\ValueObject\WorkRequestRefusal;
@@ -311,6 +312,34 @@ final class SettleWorkRequestHandlerTest extends KernelTestCase
         self::assertSame(WorkRequestRefusal::ClaimLost, $result->refusal);
     }
 
+    public function test_a_login_hand_back_opens_the_request_with_no_clock_no_reading_and_no_match(): void
+    {
+        [$owner, $request] = $this->claimed('settle-login');
+        $bridgeId = $request->bridgeId;
+        $session = Uuid::v4();
+        $changes = DispatchedEvents::of(self::getContainer(), WorkRequestChanged::class);
+        $stored = DispatchedEvents::of(self::getContainer(), BridgeAccountReadingsStored::class);
+
+        $result = $this->settle($owner, $request, WorkRequestState::Open, handBack: new LoginHandBack('work', $session, true));
+
+        self::assertTrue($result->handedBack);
+        self::assertFalse($result->settled);
+        self::assertNull($result->refusal);
+        self::assertSame([], $result->usageFollowers);
+        $this->em()->clear();
+        $reopened = $this->em()->find(WorkRequest::class, $request->id) ?? throw new \LogicException('The request exists.');
+        self::assertSame(WorkRequestState::Open, $reopened->state);
+        self::assertNull($reopened->settledAt);
+        self::assertNull($reopened->reason);
+        self::assertSame(['login-expired', 'work', $session->toRfc4122()], [$reopened->waitCause, $reopened->waitAccount, $reopened->resumeSessionId?->toRfc4122()]);
+        self::assertNull($reopened->waitUntil);
+        self::assertSame($bridgeId?->toRfc4122(), $reopened->targetBridgeId?->toRfc4122());
+        self::assertCount(1, $changes->events());
+        self::assertSame([], $this->matchedAccounts($request));
+        self::assertSame([], $stored->events());
+        self::assertSame(0, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM bridge_account_readings'));
+    }
+
     public function test_the_state_open_needs_a_hand_back(): void
     {
         [$owner, $request] = $this->claimed('settle-open-bare');
@@ -360,7 +389,7 @@ final class SettleWorkRequestHandlerTest extends KernelTestCase
         return [$owner, $request];
     }
 
-    private function settle(User $owner, WorkRequest $request, WorkRequestState $state, ?RecordingWorkSubjectHandler $subjects = null, UsageLimitHandBack|NetworkHandBack|null $handBack = null): SettleWorkRequestResult
+    private function settle(User $owner, WorkRequest $request, WorkRequestState $state, ?RecordingWorkSubjectHandler $subjects = null, UsageLimitHandBack|NetworkHandBack|LoginHandBack|null $handBack = null): SettleWorkRequestResult
     {
         $handler = new SettleWorkRequestHandler(
             $this->service(WorkRequestRepository::class),

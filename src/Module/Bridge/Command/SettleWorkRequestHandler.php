@@ -15,6 +15,7 @@ use App\Module\Bridge\Service\WorkerRunChangedPublisher;
 use App\Module\Bridge\Service\WorkRequestAnnouncer;
 use App\Module\Bridge\Service\WorkRequestPayload;
 use App\Module\Bridge\ValueObject\AccountReadingChange;
+use App\Module\Bridge\ValueObject\LoginHandBack;
 use App\Module\Bridge\ValueObject\NetworkHandBack;
 use App\Module\Bridge\ValueObject\UsageLimitHandBack;
 use App\Module\Bridge\ValueObject\WorkerRunChangeKind;
@@ -32,9 +33,9 @@ use Ubermuda\AuditBundle\AuditSubject;
 
 /**
  * Settles a claimed work request with the result of the bridge that holds the
- * claim, or opens it again when the bridge gives it back at a usage limit or
- * through a network outage. The claim token fences the claim: after a lapse and a new claim, the
- * old holder gets claim_lost and the new holder's result stands. The same
+ * claim, or opens it again when the bridge gives it back at a usage limit,
+ * through a network outage or for an expired login. The claim token fences the
+ * claim: after a lapse and a new claim, the old holder gets claim_lost and the new holder's result stands. The same
  * result sent again answers the same and changes nothing.
  */
 final readonly class SettleWorkRequestHandler
@@ -141,14 +142,18 @@ final readonly class SettleWorkRequestHandler
     }
 
     /**
-     * Opens the request again, so the engine sees no refusal and spends no retry. A network outage stores no reading
-     * and no match, because no account is at fault.
+     * Opens the request again, so the engine sees no refusal and spends no retry. A network outage and an expired
+     * login store no reading and no match: no account is at fault for the first, and the bridge itself holds the
+     * account off for the second.
      */
-    private function handBack(WorkRequest $request, UsageLimitHandBack|NetworkHandBack $handBack, SettleWorkRequestCommand $command): SettleWorkRequestResult
+    private function handBack(WorkRequest $request, UsageLimitHandBack|NetworkHandBack|LoginHandBack $handBack, SettleWorkRequestCommand $command): SettleWorkRequestResult
     {
         $now = $this->clock->now();
-        if ($handBack instanceof NetworkHandBack) {
-            if (!$request->handBackForNetwork($handBack->account, $handBack->sessionId, $handBack->hasAssistantTurn, $now)) {
+        if (!$handBack instanceof UsageLimitHandBack) {
+            $reopened = $handBack instanceof NetworkHandBack
+                ? $request->handBackForNetwork($handBack->account, $handBack->sessionId, $handBack->hasAssistantTurn, $now)
+                : $request->handBackForLogin($handBack->account, $handBack->sessionId, $handBack->hasAssistantTurn, $now);
+            if (!$reopened) {
                 return new SettleWorkRequestResult(null, refusal: WorkRequestRefusal::ClaimLost);
             }
             $this->outbox->write($request->project, BridgeEventType::WORK_REQUEST, WorkRequestPayload::of($request));

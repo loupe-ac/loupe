@@ -54,6 +54,7 @@ final readonly class DevAgentRunSeeder implements DevSeederInterface
         ['key' => 'succeeded', 'state' => WorkerRunState::Succeeded, 'workKind' => 'review', 'startedAgo' => 180, 'minutes' => 11, 'exitCode' => 0, 'failure' => null, 'output' => 'The review found no problem.'],
         ['key' => 'failed', 'state' => WorkerRunState::Failed, 'workKind' => 'implement', 'startedAgo' => 400, 'minutes' => 7, 'exitCode' => 1, 'failure' => 'The gate failed: phpstan reported two errors.', 'output' => 'The gate failed.'],
         ['key' => 'usage-limit', 'state' => WorkerRunState::UsageLimit, 'workKind' => 'implement', 'startedAgo' => 520, 'minutes' => 3, 'exitCode' => 1, 'failure' => 'The account reached its usage limit.', 'output' => 'Usage limit reached.'],
+        ['key' => 'login-expired', 'state' => WorkerRunState::LoginExpired, 'workKind' => 'fix-round', 'startedAgo' => 610, 'minutes' => 1, 'exitCode' => 1, 'failure' => null, 'output' => 'Failed to authenticate. Run claude auth login to sign in again.'],
         ['key' => 'stopped', 'state' => WorkerRunState::Stopped, 'workKind' => 'fix-round', 'startedAgo' => 700, 'minutes' => 5, 'exitCode' => null, 'failure' => null, 'output' => 'A person stopped the run.'],
         ['key' => 'timed-out', 'state' => WorkerRunState::TimedOut, 'workKind' => 'implement', 'startedAgo' => 900, 'minutes' => 60, 'exitCode' => null, 'failure' => 'The run passed its time limit.', 'output' => ''],
     ];

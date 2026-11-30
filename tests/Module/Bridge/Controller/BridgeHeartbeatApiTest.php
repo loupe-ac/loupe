@@ -403,6 +403,45 @@ final class BridgeHeartbeatApiTest extends WebTestCase
         self::assertNotNull($bridge->accountsReportedAt);
     }
 
+    public function test_the_login_cause_is_stored_for_a_failing_account_alone(): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        $owner = $this->user($em, 'heartbeat-accounts-cause@example.com');
+        $raw = $this->agentToken($client, $owner);
+        $bridgeId = (string) Uuid::v4();
+
+        $this->put($client, $bridgeId, $raw, ['projects' => [], 'cliVersion' => 'b4e39aa7', 'accounts' => [
+            self::account(['name' => 'expired', 'state' => 'failing', 'reason' => 'login expired', 'cause' => 'login']),
+            self::account(['name' => 'healed', 'cause' => 'login']),
+            self::account(['name' => 'blank', 'state' => 'failing', 'cause' => '']),
+            self::account(['name' => 'null', 'state' => 'failing', 'cause' => null]),
+        ]]);
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame([
+            ['name' => 'expired', 'harness' => 'claude-code', 'state' => 'failing', 'reason' => 'login expired', 'used' => true, 'cause' => 'login'],
+            ['name' => 'healed', 'harness' => 'claude-code', 'state' => 'ready', 'reason' => null, 'used' => true],
+            ['name' => 'blank', 'harness' => 'claude-code', 'state' => 'failing', 'reason' => null, 'used' => true],
+            ['name' => 'null', 'harness' => 'claude-code', 'state' => 'failing', 'reason' => null, 'used' => true],
+        ], $this->bridge($owner, $bridgeId)->accounts);
+    }
+
+    public function test_an_unknown_account_cause_fails_the_heartbeat(): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        $owner = $this->user($em, 'heartbeat-accounts-bad-cause@example.com');
+        $raw = $this->agentToken($client, $owner);
+
+        $this->put($client, (string) Uuid::v4(), $raw, ['projects' => [], 'cliVersion' => 'b4e39aa7', 'accounts' => [
+            self::account(['state' => 'failing', 'cause' => 'network']),
+        ]]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, $this->countBridges());
+    }
+
     public function test_the_failed_projects_of_a_ready_account_are_stored(): void
     {
         $client = static::createClient();
