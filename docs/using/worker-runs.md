@@ -556,14 +556,16 @@ card of the bridge then lists each account: the account name, its harness, and
 check failed and a note. The rules that use a failing account stay off until
 the account passes its check. A running bridge
 [checks it again](../extending/cli-bridge.md#rechecks) every 5 minutes, or
-sooner while a check times out. An older bridge needs a reload. An account can
-also fail for the current project only, and the card then shows the reason. When
-that check only timed out, the card says so, and that the bridge checks it again
-within 5 minutes. A bridge on CLI 2.10.3 or earlier does not report this, so the
-card shows the usual failure text. The heading gives the time
+sooner while a check times out. An older bridge needs a reload. The heading
+gives the time
 of the heartbeat that carried the accounts. A later heartbeat with no account
 report keeps the rows and their time. A bridge that sends no account report,
 such as an older bridge, shows no accounts.
+
+An account can also fail for the current project only, and the card then shows
+the reason. When that check only timed out, the card says so. It also says that
+the bridge checks the account again within 5 minutes. A bridge on CLI 2.10.3 or
+earlier does not report a timeout, so the card shows the usual failure text.
 
 The page also has a **Hooks** section. It shows one block for each of your
 bridges whose heartbeat names the project, the latest heartbeat first. Each
