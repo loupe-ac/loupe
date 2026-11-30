@@ -393,8 +393,64 @@ func TestAChangedReasonLogsOnce(t *testing.T) {
 			t.Fatalf("account_failed %s = %q, want %q", key, got, want)
 		}
 	}
-	if got := h.router.rules().AccountsOff()["claude"]; got != "not logged in" {
+	if got := h.router.rules().AccountsOff()["claude"].Reason; got != "not logged in" {
 		t.Fatalf("reason = %q", got)
+	}
+}
+
+// A timeout can become a real fault with the same reason.
+func TestAChangedMarkAloneSendsAHeartbeatAndLogs(t *testing.T) {
+	const reason = "check timed out"
+	// Each of these gives the mark of the one failed part of the rows. The
+	// second result is false when that part does not hold reason.
+	whole := func(rows []api.AccountReport) (bool, bool) {
+		if len(rows) != 1 || rows[0].Reason != reason {
+			return false, false
+		}
+
+		return rows[0].Temporary, true
+	}
+	project := func(rows []api.AccountReport) (bool, bool) {
+		if len(rows) != 1 || len(rows[0].FailedProjects) != 1 || rows[0].FailedProjects[0].Reason != reason {
+			return false, false
+		}
+
+		return rows[0].FailedProjects[0].Temporary, true
+	}
+	for _, tc := range []struct {
+		name, slug, event string
+		mark              func([]api.AccountReport) (bool, bool)
+	}{
+		{"the account", "", "account_failed", whole},
+		{"a project", "loupe", "project_failed", project},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			timedOut := harn.Problem{Reason: reason, Project: tc.slug, Detail: "no answer", Temporary: true}
+			fault := harn.Problem{Reason: reason, Project: tc.slug, Detail: "a real fault"}
+			h.startAccounts(claudeResult(timedOut))
+			if mark, ok := tc.mark(accountReports(h.router.rules())); !ok || !mark {
+				t.Fatalf("start rows = %+v", accountReports(h.router.rules()))
+			}
+			client := &fakeHeartbeats{}
+			h.router.heartbeat = startHeartbeater(t, client, time.Minute).h
+			h.fakeRecheck(claudeResult(fault))
+
+			changed := []bool{h.router.recheckAccounts(context.Background()), h.router.recheckAccounts(context.Background())}
+
+			if !slices.Equal(changed, []bool{true, false}) {
+				t.Fatalf("changed = %v", changed)
+			}
+			eventually(t, "the heartbeat with no mark", func() bool {
+				mark, ok := tc.mark(lastAccounts(client))
+
+				return ok && !mark
+			})
+			h.wantEvents(t, map[string]int{tc.event: 2})
+			if got := str(t, h.events(t, tc.event)[1], "detail"); got != fault.Detail {
+				t.Fatalf("detail = %q", got)
+			}
+		})
 	}
 }
 
@@ -441,15 +497,15 @@ func TestARecheckChecksOnlyTheFailingAccounts(t *testing.T) {
 	body := "accounts:\n  a:\n    harness: claude-code\n  b:\n    harness: claude-code\n  c:\n    harness: claude-code\n  spare:\n    harness: claude-code\ndefaults:\n  account: a\nprojects:\n  loupe:\n    dir: {dir}\nwork:\n  plan:\n    prompt: go\n"
 	h := newHarnessWith(t, body, rules.Defaults{})
 	checks := h.fakeRecheck(nil)
-	h.router.rules().SetAccountProblems(map[string]string{})
+	h.router.rules().SetAccountProblems(map[string]rules.Failure{})
 
 	h.router.recheckAccounts(context.Background())
 	if asked := checks.calls(); len(asked) != 0 {
 		t.Fatalf("a ready bridge checked %v", asked)
 	}
 
-	h.router.rules().SetAccountProblems(map[string]string{"spare": "not logged in", "b": "not logged in"})
-	h.router.rules().SetProjectProblems(map[string]map[string]string{"c": {"loupe": "x"}, "b": {"loupe": "x"}})
+	h.router.rules().SetAccountProblems(map[string]rules.Failure{"spare": {Reason: "not logged in"}, "b": {Reason: "not logged in"}})
+	h.router.rules().SetProjectProblems(map[string]map[string]rules.Failure{"c": {"loupe": {Reason: "x"}}, "b": {"loupe": {Reason: "x"}}})
 	h.router.recheckAccounts(context.Background())
 	if asked := checks.calls(); len(asked) != 1 || !slices.Equal(asked[0], []string{"b", "c", "spare"}) {
 		t.Fatalf("checks = %v", asked)
@@ -463,7 +519,7 @@ func TestARecheckDropsAResultThatCameTooLate(t *testing.T) {
 	}{
 		{"the set changed", func(t *testing.T, h *harness, _ context.CancelFunc) {
 			next, _ := loadRules(t, defaultRules, rules.Defaults{})
-			next.SetAccountProblems(map[string]string{"claude": "login check timed out"})
+			next.SetAccountProblems(map[string]rules.Failure{"claude": {Reason: "login check timed out"}})
 			h.router.set.Store(next)
 		}},
 		{"a reload runs", func(_ *testing.T, h *harness, _ context.CancelFunc) {
@@ -490,7 +546,7 @@ func TestARecheckDropsAResultThatCameTooLate(t *testing.T) {
 				}
 
 				for _, set := range []*rules.Set{old, h.router.rules()} {
-					if got := set.AccountsOff()["claude"]; got != "login check timed out" {
+					if got := set.AccountsOff()["claude"].Reason; got != "login check timed out" {
 						t.Fatalf("reason = %q", got)
 					}
 				}
@@ -557,7 +613,7 @@ func TestAStaleHeartbeatBodyNeverWins(t *testing.T) {
 	h.startAccounts(claudeResult(loginTimedOut))
 	h.fakeRecheck(claudeResult())
 	next, _ := loadRules(t, defaultRules, rules.Defaults{})
-	next.SetAccountProblems(map[string]string{"claude": "not logged in"})
+	next.SetAccountProblems(map[string]rules.Failure{"claude": {Reason: "not logged in"}})
 	queue := &hookQueue{}
 	hb := newHeartbeater(context.Background(), queue, &fakeHeartbeats{}, testBridgeID, api.Heartbeat{}, time.Minute, h.router.log)
 	// The swap sent its body first, so the body of the recheck is the last one.

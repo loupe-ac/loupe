@@ -33,6 +33,7 @@ final class BridgeAccountInput
      * @param list<BridgeAccountReadingInput>|null $readings       the latest reading of each usage window, null from a bridge that predates them
      * @param list<BridgeFailedProjectInput>|null  $failedProjects the projects the account failed its check for, null from a bridge that predates them
      * @param bool|null                            $appPrompts     whether the app prompts of the bridge run on the account, null from a bridge that predates it
+     * @param bool|null                            $temporary      true when the failed check only ran out of time, so a later one can pass
      */
     public function __construct(
         #[Assert\NotBlank]
@@ -71,6 +72,7 @@ final class BridgeAccountInput
         #[Assert\Valid]
         public ?array $failedProjects = null,
         public ?bool $appPrompts = null,
+        public ?bool $temporary = null,
     ) {
     }
 }

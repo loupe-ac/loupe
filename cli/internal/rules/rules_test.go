@@ -508,9 +508,9 @@ func TestAFailingAccountTurnsOffItsEntries(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := checked(t, accountsBody)
-			problems := map[string]string{}
+			problems := map[string]Failure{}
 			if tc.off != "" {
-				problems[tc.off] = "not logged in"
+				problems[tc.off] = Failure{Reason: "not logged in"}
 			}
 			s.SetAccountProblems(problems)
 			for kind, w := range requests {
@@ -538,12 +538,12 @@ func TestAccountsOffIsACopy(t *testing.T) {
 	if s.AccountsOff() != nil {
 		t.Fatal("an unchecked set has accounts off")
 	}
-	in := map[string]string{"claude": "not logged in"}
+	in := map[string]Failure{"claude": {Reason: "not logged in"}}
 	s.SetAccountProblems(in)
-	in["claude"] = "changed"
+	in["claude"] = Failure{Reason: "changed"}
 	got := s.AccountsOff()
-	got["other"] = "added"
-	if again := s.AccountsOff(); len(again) != 1 || again["claude"] != "not logged in" {
+	got["other"] = Failure{Reason: "added"}
+	if again := s.AccountsOff(); len(again) != 1 || again["claude"].Reason != "not logged in" {
 		t.Fatalf("AccountsOff = %v", again)
 	}
 	s.SetAccountProblems(nil)

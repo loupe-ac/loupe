@@ -999,8 +999,9 @@ account, or the account of a variant of an experiment that covers it, fails. Eve
 running, and a request for an entry that is off waits, as it does when no
 bridge takes it. The log line `account_failed` names the account, the reason
 and the detail. The heartbeat sends each account with its harness, its state
-and a short reason, and the Agents page in Loupe shows them. A path, an email
-or a key never leaves the machine. `loupe status` runs the same checks.
+and a short reason, and the Agents page in Loupe shows them. The heartbeat also
+marks a failure that is only a timeout, as [Rechecks](#rechecks) says. A path,
+an email or a key never leaves the machine. `loupe status` runs the same checks.
 
 A problem in one project fails only that project. The account stays ready for
 its other projects, and the log line is `project_failed`. An entry is off for
@@ -1046,7 +1047,16 @@ on a lost login, the failed projects keep their old state.
 
 The log line `account_recovered` or `project_recovered` names each part that
 passes again. A part that still fails gets a new `account_failed` or
-`project_failed` line only when its reason changes.
+`project_failed` line only when its reason or its temporary mark changes.
+
+The heartbeat can mark a failed account, or a failed project, as temporary. It
+does so when each problem of that part is a check command that did not answer in
+time. A timeout beside a real fault in the same part gives no mark. The heartbeat sends the mark
+as [`temporary`](../reference/bridge-heartbeat.md) only when it is true. A
+recheck that changes only the mark also sends a heartbeat at once. For a marked
+project, the [notice](../using/inbox.md#notices) and the Agents page say that
+the check timed out. They also say that the bridge checks it again within 5
+minutes. A bridge on CLI 2.10.3 or earlier sends no mark.
 
 Run `loupe bridge reload` to check at once. A reload does not wait for a recheck.
 When the bridge applies the reload, a new wait starts, and the check of the

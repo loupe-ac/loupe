@@ -462,7 +462,7 @@ func TestAResumeIsRefusedWhenItsAccountChanged(t *testing.T) {
 func TestAResumeIsRefusedWhenItsAccountFailsItsCheck(t *testing.T) {
 	h, _, _ := withAccounts(t, nil)
 	h.transcripts(true)
-	h.router.rules().SetAccountProblems(map[string]string{"b": "not logged in"})
+	h.router.rules().SetAccountProblems(map[string]rules.Failure{"b": {Reason: "not logged in"}})
 
 	state, reason := h.resume(resumeOnB())
 

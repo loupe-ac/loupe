@@ -788,6 +788,14 @@ account of an online bridge that is set up for the waiting work. It shows the
 bridge and the reason that the bridge reports. Fix the account, then run
 `loupe bridge reload` on that machine.
 
+A check can also fail only because it timed out. The notice then says that the
+check timed out, and that the bridge checks the account again within 5 minutes.
+It asks for no fix and no reload. A bridge can check again sooner, as
+[Rechecks](../extending/cli-bridge.md#rechecks) says. When the same account also
+has a real fault in that project, the notice keeps the advice to fix it. A bridge
+on CLI 2.10.3 or earlier does not say that a check only timed out, so the notice
+keeps that advice for it.
+
 When the server refused the claim of a bridge for one waiting request, the
 notice names that bridge and the cause. For that bridge, it says `loupe update`
 only when the bridge is too old to name an account. Otherwise it tells you to
@@ -801,7 +809,8 @@ if the bridge is old.
 
 When more work starts to wait, Loupe adds its card to the open notice. The text
 of an open notice changes when the cause changes, such as when you fix an
-account or its reason changes. A project has one such notice at a time. The
+account or its reason changes. It also changes when a timeout becomes a real
+fault, or the reverse. A project has one such notice at a time. The
 `inbox:` list of the template does not turn it off.
 
 Loupe closes the notice as **resolved** when a bridge can take the work again.

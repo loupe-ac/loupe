@@ -22,6 +22,7 @@ use App\Module\Bridge\Entity\WorkerRunOutputChunk;
 use App\Module\Bridge\Entity\WorkerRunStateChange;
 use App\Module\Bridge\Entity\WorkRequest;
 use App\Module\Bridge\Repository\BridgeRepository;
+use App\Module\Bridge\Service\Dev\DevBridgeSeeder;
 use App\Module\Bridge\ValueObject\RepositoryEntryState;
 use App\Module\Bridge\ValueObject\WorkerRunKind;
 use App\Module\Bridge\ValueObject\WorkerRunState;
@@ -559,8 +560,8 @@ final readonly class DevInboxSeeder implements DevSeederInterface
     }
 
     /**
-     * An ended outage with a failed account, in the shape BridgeOutageReconciler stores: no ask holds it.
-     * It is closed, because the reconciler rewrites or closes the notice of an open outage.
+     * An ended outage in the shape BridgeOutageReconciler stores, with no ask. It names the two accounts of the main
+     * bridge that fail for the project. It is closed, because the reconciler rewrites or closes an open notice.
      *
      * @param list<Card> $cards
      */
@@ -571,18 +572,25 @@ final readonly class DevInboxSeeder implements DevSeederInterface
             fn (Card $card): string => '- '.$this->translator->trans('inbox.bridge_outage.body.card', ['%number%' => $card->number, '%title%' => MarkdownLiteral::line($card->title)], null, $this->locale),
             $cards,
         );
-        $failingLine = '* '.$this->translator->trans('inbox.bridge_outage.body.failing_account', ['%account%' => 'codex', '%bridge%' => MarkdownLiteral::line('macbookpro'), '%reason%' => MarkdownLiteral::line('codex plugins could not be read')], null, $this->locale);
+        $failingLines = [];
+        foreach ([
+            ['inbox.bridge_outage.body.failing_account_temporary', DevBridgeSeeder::TIMED_OUT_ACCOUNT, DevBridgeSeeder::TIMED_OUT_REASON],
+            ['inbox.bridge_outage.body.failing_account', DevBridgeSeeder::FAULT_ACCOUNT, DevBridgeSeeder::FAULT_REASON],
+        ] as [$key, $account, $reason]) {
+            $failingLines[] = '* '.$this->translator->trans($key, ['%account%' => $account, '%bridge%' => MarkdownLiteral::line(Bridge::labelFor(DevBridgeSeeder::MAIN_BRIDGE, null)), '%reason%' => MarkdownLiteral::line($reason)], null, $this->locale);
+        }
+        $body = $this->translator->trans('inbox.bridge_outage.body.intro_online', [], null, $this->locale)."\n\n".implode("\n", $cardLines)."\n\n".implode("\n", $failingLines);
         $closedAt = $context->at(4_500 - 1_800);
 
-        $notice = $this->item($context, 'bridge-outage', $project, InboxItemKind::Notice, $this->translator->trans('inbox.bridge_outage.title', [], null, $this->locale), false, 4_500, [
-            'body' => $this->translator->trans('inbox.bridge_outage.body.intro_online', [], null, $this->locale)."\n\n".implode("\n", $cardLines)."\n\n".$failingLine,
-        ], static function (InboxItem $item) use ($closedAt): void {
+        $notice = $this->item($context, 'bridge-outage', $project, InboxItemKind::Notice, $this->translator->trans('inbox.bridge_outage.title', [], null, $this->locale), false, 4_500, [], static function (InboxItem $item) use ($closedAt): void {
             $item->state = InboxItemState::Resolved;
             $item->closedBy = InboxCloser::Loupe;
             $item->closeCause = InboxCloseCause::FactEnded;
             $item->closedAt = $closedAt;
             $item->updatedAt = $closedAt;
         }, InboxAskOrigin::Loupe);
+        // Written on each seed, so a notice from an older seed names the same accounts as the bridge row.
+        $notice->body = $body;
         foreach ($cards as $card) {
             $this->linkCard($notice, $card);
         }

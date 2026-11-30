@@ -823,6 +823,8 @@ type AccountReport struct {
 	Harness string `json:"harness"`
 	State   string `json:"state"`
 	Reason  string `json:"reason,omitempty"`
+	// Temporary says the checks only ran out of time, so a later one can pass.
+	Temporary bool `json:"temporary,omitempty"`
 	// Used is false for an account no rule runs on.
 	Used bool `json:"used"`
 	// FailedProjects lists the projects the account failed its check for. An
@@ -848,6 +850,8 @@ type AccountReport struct {
 type FailedProject struct {
 	ProjectID string `json:"projectId"`
 	Reason    string `json:"reason"`
+	// Temporary says the checks only ran out of time, so a later one can pass.
+	Temporary bool `json:"temporary,omitempty"`
 }
 
 // MaxHostSamples caps the samples the bridge keeps. HostSamplesPerHeartbeat
