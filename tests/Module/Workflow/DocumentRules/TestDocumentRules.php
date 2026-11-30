@@ -37,7 +37,7 @@ final class TestDocumentRules
     {
         $directory = sys_get_temp_dir().'/document-rules-'.bin2hex(random_bytes(6));
         mkdir($directory.'/prompts', recursive: true);
-        file_put_contents($directory.'/rules.yaml', json_encode(['documentRules' => [self::rule()]], \JSON_THROW_ON_ERROR));
+        file_put_contents($directory.'/rules.yaml', json_encode(['rules' => [], 'documentRules' => [self::rule()]], \JSON_THROW_ON_ERROR));
         file_put_contents($directory.'/prompts/test-revise.md', self::PROMPT_TEXT);
 
         return $directory;

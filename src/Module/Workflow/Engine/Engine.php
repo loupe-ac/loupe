@@ -19,6 +19,8 @@ use App\Module\Workflow\Contract\BlockerHoldChanged;
 use App\Module\Workflow\Contract\CardDirectory;
 use App\Module\Workflow\Contract\CardPauses;
 use App\Module\Workflow\Contract\CardSnapshot;
+use App\Module\Workflow\Contract\DocumentEvaluations;
+use App\Module\Workflow\Contract\DocumentFacts;
 use App\Module\Workflow\Contract\Facts;
 use App\Module\Workflow\Contract\PauseKind;
 use App\Module\Workflow\Contract\PauseView;
@@ -111,10 +113,18 @@ final readonly class Engine
         private HandledMessage $handled,
         private ClockInterface $clock,
         private WorkflowCardChangeRepository $workflowCardChanges,
+        private DocumentPass $documentPass,
+        private DocumentEvaluations $documentEvaluations,
     ) {
         /** @var \ArrayObject<string, bool> $running */
         $running = new \ArrayObject();
         $this->running = $running;
+    }
+
+    /** Evaluates the document rules of the app on one document. */
+    public function evaluateDocument(Uuid $documentId, \DateTimeImmutable $now): void
+    {
+        $this->documentPass->evaluate($documentId, $now);
     }
 
     /**
@@ -336,6 +346,26 @@ final readonly class Engine
             $run->factsStale = false;
         }
         $this->markers->run($run);
+        $this->evaluateRevisedDocuments($run);
+    }
+
+    /**
+     * A document rule asks whether a card rule revises its document now. Any fact of the card rule can change that
+     * answer, so each pass of a card whose slot has such a rule asks for the documents with its tags.
+     */
+    private function evaluateRevisedDocuments(Evaluation $run): void
+    {
+        if (!$this->documentEvaluations->isOn()) {
+            return;
+        }
+        $tags = array_merge(...array_values($run->template->revisesDocumentTags($run->facts->slot)));
+        if ([] === $tags) {
+            return;
+        }
+        $this->documentEvaluations->forDocuments(array_values(array_map(
+            static fn (DocumentFacts $document): string => $document->id,
+            array_filter($run->facts->documents(), static fn (DocumentFacts $document): bool => [] !== array_intersect($tags, $document->tags)),
+        )));
     }
 
     /** Doctrine compares a Uuid by identity, so assigning an equal id would write the row again. */

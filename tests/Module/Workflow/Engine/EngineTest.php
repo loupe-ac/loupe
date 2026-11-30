@@ -104,6 +104,8 @@ use App\Module\Workflow\Contract\PersonWork;
 use App\Module\Workflow\Contract\RetryNotes;
 use App\Module\Workflow\Contract\WorkflowRuleStates;
 use App\Module\Workflow\Contract\WorkHolds;
+use App\Module\Workflow\Contract\DocumentEvaluations;
+use App\Module\Workflow\Engine\DocumentPass;
 use App\Module\Workflow\Engine\Engine;
 use App\Module\Workflow\Engine\MarkerPass;
 use App\Module\Workflow\Engine\RuleSubject;
@@ -211,6 +213,8 @@ final class EngineTest extends KernelTestCase
     private ?\Closure $settleJoinedWork = null;
 
     private ?AppRules $appRules = null;
+
+    private ?DocumentEvaluations $documentEvaluations = null;
 
     private FakeRuleAsks $asks;
 
@@ -5377,6 +5381,8 @@ final class EngineTest extends KernelTestCase
             $this->handled,
             $clock,
             $this->service(WorkflowCardChangeRepository::class),
+            $this->service(DocumentPass::class),
+            $this->documentEvaluations ?? $this->service(DocumentEvaluations::class),
         );
     }
 
@@ -5729,6 +5735,45 @@ final class EngineTest extends KernelTestCase
     {
         $card->column = $this->column($card->project, $slug);
         $this->em()->flush();
+    }
+
+    public function testAPassAsksForEachDocumentThatARevisingRuleOfTheSlotReads(): void
+    {
+        $recorded = new class implements DocumentEvaluations {
+            /** @var list<string|Uuid> */
+            public array $documentIds = [];
+
+            #[\Override]
+            public function forDocuments(array $documentIds): void
+            {
+                array_push($this->documentIds, ...$documentIds);
+            }
+
+            #[\Override]
+            public function forHeldOfProject(Uuid $projectId): void
+            {
+            }
+
+            #[\Override]
+            public function isOn(): bool
+            {
+                return true;
+            }
+        };
+        $card = $this->boundCard([self::requestRule('revise', ['card.document.changes_requested' => ['tag' => 'tech-design']])]);
+        $design = $this->document($card, 'tech-design');
+        $this->document($card, 'spec');
+        $this->documentEvaluations = $recorded;
+
+        $this->evaluate($card);
+
+        self::assertSame([$design->id?->toRfc4122()], $recorded->documentIds, 'The rule is false, and the pass still asks.');
+
+        $recorded->documentIds = [];
+        $this->moveTo($card, 'in-progress');
+        $this->evaluate($card, '2026-10-02 12:05:00');
+
+        self::assertSame([], $recorded->documentIds, 'No rule of the new slot revises a document.');
     }
 
     private function document(Card $card, string $tagName, DocumentStatus $status = DocumentStatus::Approved): Document
