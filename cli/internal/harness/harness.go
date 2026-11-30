@@ -97,6 +97,19 @@ type Problem struct {
 	Project string
 	// Temporary says a check ran out of time, so a later check can pass.
 	Temporary bool
+	// Cause is CauseLogin when only a new login by a person mends the problem,
+	// and "" for any other problem.
+	Cause string
+}
+
+// CauseLogin is the cause of an account whose login does not work.
+const CauseLogin = "login"
+
+// LoginProber is a harness whose login check can pass on a login that the
+// service refuses. ProbeLogin makes one small run to find out, and is nil when
+// that run works.
+type LoginProber interface {
+	ProbeLogin(ctx context.Context, spec CheckSpec) *Problem
 }
 
 // Spec is one run. An empty Model, Effort, PermissionMode or Schema passes no

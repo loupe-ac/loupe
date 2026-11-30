@@ -146,8 +146,11 @@ func (r *router) reloadLocked(ctx context.Context, src reloadSource) reloadResul
 	// A failing account fails no reload.
 	if src.checkAccounts != nil {
 		checkCtx, cancel := context.WithTimeout(ctx, reloadAccountsTimeout)
-		b.accounts = src.checkAccounts(checkCtx, b.set)
+		// A reload probes each held account at once.
+		b.holds = r.loginHoldSnapshot()
+		b.accounts = r.proveHolds(checkCtx, b.set, src.checkAccounts(checkCtx, b.set), b.holds)
 		cancel()
+		b.set.SetAccountCauses(accountCauses(b.accounts))
 		b.set.SetAccountProblems(accountsOff(b.accounts))
 		b.set.SetProjectProblems(projectsOff(b.accounts))
 	}
@@ -183,7 +186,9 @@ type built struct {
 	set      *rules.Set
 	hooks    []hooks.Hook
 	accounts []accountResult
-	events   api.Events
+	// holds are the login holds that the account checks saw.
+	holds  map[string]uint64
+	events api.Events
 }
 
 // buildSet loads, checks and confirms a new set, resolves its hooks, and names
@@ -253,6 +258,7 @@ func (r *router) swap(b built, seq uint64) reloadResult {
 		killGone(set, id)
 	}
 	envallow.SetPass(set.PassEnv())
+	r.settleHoldsLocked(set, b.holds)
 	r.set.Store(set)
 	r.claimWaits.reset()
 	r.hookRunner.setHooks(b.hooks)
@@ -276,9 +282,7 @@ func (r *router) swap(b built, seq uint64) reloadResult {
 	if r.onRules != nil {
 		r.onRules(set)
 	}
-	if r.heartbeat != nil {
-		r.heartbeat.setBody(heartbeatBody(set))
-	}
+	r.publishAccounts(r.heartbeat)
 	r.useFlags()
 	r.refreshPrices(set)
 
@@ -314,11 +318,17 @@ func (r *router) swap(b built, seq uint64) reloadResult {
 
 // rewriteLocked keeps each queued event whose rule, by name, still runs it on
 // the new set, with the new settings and prompt. It drops the others, and a
-// dropped checked resume frees its card. The caller holds mu.
+// dropped checked resume frees its card. A resume that waits for a login
+// matches again when the hold ends. The caller holds mu.
 func (r *router) rewriteLocked(set *rules.Set) []pending {
 	var dropped []pending
 	kept := r.queue[:0]
 	for _, p := range r.queue {
+		if r.awaitsLoginLocked(p) {
+			kept = append(kept, p)
+
+			continue
+		}
 		m, ok := matchPending(set, p)
 		if !ok {
 			p.dropReason = api.DropReload

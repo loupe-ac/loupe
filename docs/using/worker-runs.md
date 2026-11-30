@@ -212,8 +212,11 @@ The bridge also reports the account as failing with an expired login. See
   project that the bridge follows, while the inbox is on.
 
 The work starts again by itself when the bridge reports that the login works.
-Only a CLI version that detects an expired login does any of this. With an
-older version, the run fails as any other run does.
+To fix the login, run [`loupe bridge accounts`](../reference/cli.md#loupe-bridge-accounts)
+on the machine of the bridge, and follow its fix line.
+
+Only a CLI newer than 2.10.3 does any of this. With an older version, the run
+fails as any other run does.
 
 ## Stop, resume and cancel
 

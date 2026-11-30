@@ -2211,6 +2211,12 @@ says when the bridge fetches and where it keeps the record.
 The command exits with status 1 when the file does not load, and 0 otherwise.
 `loupe bridge status` shows the same warnings for a running bridge.
 
+`loupe bridge accounts` lists the accounts of each running bridge. For a Claude
+Code account whose login expired, it prints the command that logs it in again.
+A run that fails on such a login hands its work back, and the bridge holds the
+account. A recheck and a small probe run bring it back. It needs a CLI newer
+than 2.10.3. See [Expired logins](../docs/extending/cli-bridge.md#expired-logins).
+
 ### `loupe bridge check --project <slug> --json`
 
 Prints one JSON object for a project of the rule file, for discovery to read. It

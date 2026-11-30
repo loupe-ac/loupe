@@ -473,7 +473,8 @@ func (r *router) resumeRun(c api.Command) (state, reason string) {
 	started := runStartOf(c)
 	pre, matched := matchCommandWork(r.rules(), c, "")
 	run, reason := started.settings(r.rules(), pre.Run())
-	if matched && reason != "" {
+	// An account that is off matches no entry, and it is the reason to give.
+	if reason != "" && (matched || r.rules().AccountsOff()[started.Account].Reason != "") {
 		return api.CommandRefused, reason
 	}
 	if !r.hasTranscript(c.SessionID, run) {

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -175,6 +176,19 @@ func (b *bridgeUpdate) markConnected() {
 
 func (b *bridgeUpdate) markBeat() {
 	b.beatOnce.Do(func() { close(b.beat) })
+}
+
+// restoreHolds puts back the login holds of a handed-over state.
+func (b *bridgeUpdate) restoreHolds(r *router) {
+	st := cmp.Or(b.resumed, b.recovered)
+	if st == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, account := range st.LoginHolds {
+		r.holdLoginLocked(account)
+	}
 }
 
 // adoptInto hands the router the state that a former image left, before the

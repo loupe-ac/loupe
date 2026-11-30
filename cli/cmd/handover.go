@@ -53,6 +53,9 @@ type handoverState struct {
 	// WorkClaims are the work requests the bridge holds, so the next image
 	// renews their leases. An older image writes none.
 	WorkClaims []handoverClaim `json:"workClaims,omitempty"`
+	// LoginHolds are the accounts that a run turned off for their login. An
+	// older image writes none.
+	LoginHolds []string `json:"loginHolds,omitempty"`
 }
 
 // handoverClaim is one claim of a work request, with the run it belongs to.
@@ -79,8 +82,9 @@ type handoverPending struct {
 	SessionID string `json:"sessionId,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
 	// Cause is the wake cause of the resume.
-	Cause string `json:"cause,omitempty"`
-	Pool  string `json:"pool,omitempty"`
+	Cause   string `json:"cause,omitempty"`
+	Account string `json:"account,omitempty"`
+	Pool    string `json:"pool,omitempty"`
 	// Action is the action of the rule, and empty for a worker.
 	Action string `json:"action,omitempty"`
 	// Work is the work request of a queued offer, and Origin the work of the
@@ -364,6 +368,7 @@ func (r *router) freeze() handoverState {
 		LastEventID:  r.lastEventID,
 		RecentIDs:    slices.Clone(r.recent),
 		Seq:          r.seq,
+		LoginHolds:   slices.Sorted(maps.Keys(r.loginHolds)),
 	}
 	if r.sessions != nil {
 		st.Sessions = make(map[string]handoverSession, len(r.sessions))
@@ -377,7 +382,7 @@ func (r *router) freeze() handoverState {
 			Pool: p.pool, handoverSeries: seriesOf(p), Action: p.action,
 		}
 		if p.continues != "" {
-			q.SessionID, q.Prompt, q.Cause = p.spec.sessionID, p.spec.prompt, p.spec.cause
+			q.SessionID, q.Prompt, q.Cause, q.Account = p.spec.sessionID, p.spec.prompt, p.spec.cause, p.spec.account
 		}
 		q.Work, q.Origin = workOf(p), originOf(p)
 		st.Queue = append(st.Queue, q)
@@ -466,6 +471,11 @@ func (r *router) adopt(st handoverState) {
 		r.claims[c.ID] = &heldClaim{token: c.Token, runID: c.RunID, req: c.Request, running: c.Running}
 	}
 	r.noteClaimsLocked()
+	// The start check of this image can pass on a held login, so the holds
+	// come back before the queue matches.
+	for _, account := range st.LoginHolds {
+		r.holdLoginLocked(account)
+	}
 	for _, q := range st.Queue {
 		p := pending{
 			key: q.Key, rule: q.Rule, event: q.Event, runID: q.RunID, seq: q.Seq, dropReason: q.DropReason, fresh: q.Fresh,
@@ -479,7 +489,8 @@ func (r *router) adopt(st handoverState) {
 		}
 		q.applyTo(&p)
 		if p.continues != "" {
-			p.spec.resume, p.spec.sessionID, p.spec.prompt, p.spec.cause = true, q.SessionID, q.Prompt, q.Cause
+			// The account says whether the resume waits for a login, before it matches.
+			p.spec.resume, p.spec.sessionID, p.spec.prompt, p.spec.cause, p.spec.account = true, q.SessionID, q.Prompt, q.Cause, q.Account
 		}
 		r.queue = append(r.queue, p)
 	}

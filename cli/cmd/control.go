@@ -303,6 +303,8 @@ type statusResult struct {
 	LastHeartbeatAt *time.Time     `json:"lastHeartbeatAt,omitempty"`
 	LastError       *statusError   `json:"lastError,omitempty"`
 	Workers         []statusWorker `json:"workers"`
+	// Accounts lists the declared accounts. An older bridge sends none.
+	Accounts []statusAccount `json:"accounts"`
 	// Skills is the state of each skill package, as the heartbeat reports it.
 	Skills []api.SkillReport `json:"skills,omitempty"`
 	// CodexPlugins is the state of the Loupe plugins in each Codex home of the

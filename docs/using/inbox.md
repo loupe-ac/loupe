@@ -949,6 +949,8 @@ account of the same name on another bridge gets its own alert too.
 
 The alert names the bridge and the account. To fix the login, run
 `loupe bridge accounts` on the machine of that bridge, and follow its fix line.
+[The command](../reference/cli.md#loupe-bridge-accounts) needs a CLI newer than
+2.10.3.
 
 The alert links and lists the cards whose work only waits for this account. A
 card that another account or bridge can take is not on the list. With no such

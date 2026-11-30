@@ -63,7 +63,9 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	if check == nil {
 		check = r.checkNamedAccounts
 	}
+	holds := r.loginHoldSnapshot()
 	results := check(ctx, set, slices.Compact(failing))
+	results = r.proveHolds(ctx, set, results, holds)
 
 	r.mu.Lock()
 	// An ended context fails a login check as a logged-out account does.
@@ -72,14 +74,23 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 
 		return false
 	}
-	off, projects := set.AccountsOff(), set.ProjectsOff()
+	off, projects, causes := set.AccountsOff(), set.ProjectsOff(), set.AccountCauses()
 	nextOff, nextProjects := healOnly(off, projects, results)
+	next := nextCauses(causes, nextOff, results)
+	// A hold that came during the check stands, whatever the check read.
+	for name, seq := range r.loginHolds {
+		if holds[name] != seq {
+			nextOff[name], next[name] = off[name], causes[name]
+		} else if nextOff[name].Reason == "" {
+			delete(r.loginHolds, name)
+		}
+	}
 	// A healed account is not checked again, so its timeout must not keep the
 	// short wait. This stays above the return for an unchanged state.
 	r.recheckSoon = anyTemporary(slices.DeleteFunc(slices.Clone(results), func(a accountResult) bool {
 		return nextOff[a.name].Reason == "" && len(nextProjects[a.name]) == 0
 	}))
-	if maps.Equal(off, nextOff) && maps.EqualFunc(projects, nextProjects, maps.Equal) {
+	if maps.Equal(off, nextOff) && maps.Equal(causes, next) && maps.EqualFunc(projects, nextProjects, maps.Equal) {
 		r.mu.Unlock()
 
 		return false
@@ -87,21 +98,41 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	// The projects go first, so an account that heals shows no failing project
 	// as ready in between.
 	set.SetProjectProblems(nextProjects)
+	set.SetAccountCauses(next)
 	set.SetAccountProblems(nextOff)
+	// A hold that ended frees the resumes that waited for it.
+	dropped := r.dispatchLocked()
 	heartbeat := r.heartbeat
 	r.mu.Unlock()
 
+	r.logDropped(dropped)
 	logRecheck(r.log, results, off, projects, nextOff, nextProjects)
-	// A reload can swap the set during a send, and the old body must not stay.
-	for heartbeat != nil {
-		current := r.rules()
-		heartbeat.setBody(heartbeatBody(current))
-		if r.rules() == current {
-			break
-		}
-	}
+	r.publishAccounts(heartbeat)
 
 	return true
+}
+
+// publishAccounts sends a heartbeat with the accounts of the current set at
+// once. bodyMu makes the build and the store one step, so an older body never
+// replaces a newer one.
+func (r *router) publishAccounts(heartbeat *heartbeater) {
+	if heartbeat == nil {
+		return
+	}
+	r.bodyMu.Lock()
+	defer r.bodyMu.Unlock()
+	build := r.buildBody
+	if build == nil {
+		build = heartbeatBody
+	}
+	// A reload can swap the set during a send, and the old body must not stay.
+	for {
+		current := r.rules()
+		heartbeat.setBody(build(current))
+		if r.rules() == current {
+			return
+		}
+	}
 }
 
 // logRecheck logs each part that healed, and each part whose failure changed.

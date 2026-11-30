@@ -421,6 +421,9 @@ type Set struct {
 	// accountsOff maps each account that failed its check to the failure. It
 	// is nil until a check ran, and mu guards it.
 	accountsOff map[string]Failure
+	// accountCauses maps a failing account to the cause the heartbeat names,
+	// and holds no entry for any other failure. mu guards it.
+	accountCauses map[string]string
 	// projectsOff maps an account to the projects it failed its check for,
 	// and each project to the failure. A failed project turns off the work of
 	// that project on the account, and no other work.
@@ -921,6 +924,41 @@ func (s *Set) SetAccountProblems(m map[string]Failure) {
 	if s.accountsOff == nil {
 		s.accountsOff = map[string]Failure{}
 	}
+}
+
+// SetAccountCauses names the cause of each failing account of m.
+func (s *Set) SetAccountCauses(m map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.accountCauses = maps.Clone(m)
+}
+
+// AccountCauses maps a failing account to its cause.
+func (s *Set) AccountCauses() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return maps.Clone(s.accountCauses)
+}
+
+// TurnAccountOff turns off one account after the checks, for a reason and a
+// cause that a run showed. It reports whether the account changed.
+func (s *Set) TurnAccountOff(name, reason, cause string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	failure := Failure{Reason: reason}
+	if s.accountsOff[name] == failure && s.accountCauses[name] == cause {
+		return false
+	}
+	if s.accountsOff == nil {
+		s.accountsOff = map[string]Failure{}
+	}
+	if s.accountCauses == nil {
+		s.accountCauses = map[string]string{}
+	}
+	s.accountsOff[name], s.accountCauses[name] = failure, cause
+
+	return true
 }
 
 // AccountsOff maps each account that failed its check to the failure. It is

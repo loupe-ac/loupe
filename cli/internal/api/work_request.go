@@ -312,6 +312,8 @@ func (c *Client) putResult(ctx context.Context, bridgeID, id string, payload any
 const (
 	CauseUsageLimit = "usage-limit"
 	CauseNetwork    = "network"
+	// CauseLoginExpired is a run that stopped because a person must log in.
+	CauseLoginExpired = "login-expired"
 )
 
 // HandBackReading is the reading that stopped a run: the window, its use, its
@@ -325,9 +327,9 @@ type HandBackReading struct {
 	Source      string     `json:"source"`
 }
 
-// HandBack is the result of a run that a usage limit or a network outage
-// stopped. The bridge gives the request back to Loupe in place of a refusal.
-// A network hand-back holds no Reading, and sends none. HasAssistantTurn says the run
+// HandBack is the result of a run that a usage limit, a network outage or an
+// expired login stopped. The bridge gives the request back to Loupe in place of a refusal.
+// Only a usage limit hand-back holds a Reading. HasAssistantTurn says the run
 // did work, so a resume belongs on this machine.
 type HandBack struct {
 	Cause            string
