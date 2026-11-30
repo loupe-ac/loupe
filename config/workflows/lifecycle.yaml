@@ -1218,6 +1218,7 @@ markers:
               - card.pr.all_closed_unmerged: {}
               - not: { card.run.worker_active: {} }
               - not: { card.held: {} }
+              - card.children.finished: {}
     - key: nothing-happened
       kind: stuck
       label: marker.nothing_happened

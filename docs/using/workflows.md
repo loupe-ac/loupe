@@ -159,7 +159,7 @@ The shipped markers are:
 | `conflicting` | Stuck | A pull request has a conflict and no fix is under way |
 | `ready-not-merged` | Stuck | A pull request stayed ready to merge for the stuck delay and no merge is under way |
 | `pull-request-idle` | Stuck, fallback | An open pull request had no card history for the stuck delay |
-| `pull-requests-closed` | Stuck | Every pull request linked to a card in Implementation closed with no merge, no worker runs and the card is not held. A reference link does not count |
+| `pull-requests-closed` | Stuck | Every pull request linked to a card in Implementation closed with no merge. No worker runs, the card is not held and every child of the card is done. A reference link does not count |
 | `nothing-happened` | Stuck, fallback | A card in Product design, Tech design, Implementation or In review had no card history for the stuck delay, no child has an open worker run, and no child history is newer, and no open child shows a working or waiting marker |
 | `document-in-review` | Needs you | A document of the card waits for your review. An epic in Implementation shows it while its tech design is in review |
 | `epic-design-changes-requested` | Needs you | You asked for changes on the tech design of an epic in Implementation. The label names the design, and the card opens one inbox item |
@@ -193,7 +193,8 @@ An epic shows the state of its children through the four `child-` markers. The
 epic then has one state on the lane head, the card face, the card page and in
 the MCP tools. When the markers of a child change, the engine checks its epic
 again. Each `child-` marker names the child whose marker of that kind began
-first, and counts from that time.
+first, and counts from that time. An epic with open children does not show
+`pull-requests-closed`. The `child-` markers can then show the state of its children.
 
 The Simple template declares all of these markers except `pull-request-idle`,
 `pull-requests-closed`, `nothing-happened`, `document-in-review`, `epic-design-changes-requested`, `waits-for-epic-design` and `design-review-running`, because Simple has no slots.

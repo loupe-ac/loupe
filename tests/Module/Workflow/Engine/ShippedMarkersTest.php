@@ -364,6 +364,21 @@ final class ShippedMarkersTest extends KernelTestCase
         self::assertNotContains('pull-requests-closed', $this->keys($this->closedFacts('in-review', [$closed])), 'the marker names the implementation slot only');
     }
 
+    public function test_an_epic_with_an_open_child_shows_the_child_and_not_its_closed_pull_requests(): void
+    {
+        $quiet = new CardActivityFacts(new \DateTimeImmutable('2026-10-01 09:00:00'));
+        $closed = FactsMother::pullRequest(state: PullRequestState::Closed, closedAt: new \DateTimeImmutable('2026-10-01 08:00:00'), number: 12);
+        $mark = new ChildMark(31, 'Build it', new \DateTimeImmutable('2026-10-01 10:00:00'));
+        $working = FactsMother::facts(card: FactsMother::card(slot: 'implementation', type: 'epic', childCount: 1, openChildCount: 1), pullRequests: [$closed], provided: [
+            CardActivityFacts::class => $quiet,
+            ChildrenFacts::class => new ChildrenFacts(1, 1, childMarks: ['working' => $mark]),
+        ]);
+        $finished = FactsMother::facts(card: FactsMother::card(slot: 'implementation', type: 'epic', childCount: 1, openChildCount: 0), pullRequests: [$closed], provided: [CardActivityFacts::class => $quiet]);
+
+        self::assertSame(['child-working'], $this->keys($working));
+        self::assertSame(['pull-requests-closed'], $this->keys($finished), 'the marker returns when every child is done');
+    }
+
     /** @param list<PullRequestFacts> $pullRequests */
     private function closedFacts(string $slot, array $pullRequests): Facts
     {
