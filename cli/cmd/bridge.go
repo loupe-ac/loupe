@@ -298,6 +298,7 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 	set.SetAccountCauses(accountCauses(accounts))
 	set.SetAccountProblems(accountsOff(accounts))
 	set.SetProjectProblems(projectsOff(accounts))
+	set.SetLoginExpiries(nextExpiries(nil, set.DeclaredAccounts(), accounts))
 
 	r := newBridgeRouter(bl, bridgeID, accounts)
 	r.control = control
@@ -908,7 +909,7 @@ func (r *router) status() statusResult {
 		CodexPlugins: r.codexHomeReports(),
 	}
 	set := r.rules()
-	res.Accounts = statusAccounts(set, set.AccountsOff(), set.AccountCauses(), set.ProjectsOff())
+	res.Accounts = statusAccounts(set, set.AccountsOff(), set.AccountCauses(), set.ProjectsOff(), set.LoginExpiries())
 	res.Repositories, res.RepositoryFetches = repositorySummary(set)
 	if g := currentBridgeGate(); g != nil && g.expired() {
 		res.Login = loginExpired

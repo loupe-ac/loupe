@@ -24,27 +24,42 @@ func anyTemporary(results []accountResult) bool {
 	})
 }
 
-// recheckLoop checks the failing accounts again, until ctx ends. Each wait
-// starts after the last check ends. A kick checks nothing, and starts a new
-// wait for the answer of a reload.
+// recheckLoop checks the failing accounts again, and reads the end of each
+// login once a day, until ctx ends. One goroutine runs both, so an older answer
+// never replaces a newer one. Each wait starts after the last check of its kind
+// ends. A kick checks nothing, and starts a new recheck wait for the answer of
+// a reload.
 func (r *router) recheckLoop(ctx context.Context) {
-	after := r.recheckAfter
+	after, expiryAfter := r.recheckAfter, r.expiryAfter
 	if after == nil {
 		after = time.After
 	}
+	if expiryAfter == nil {
+		expiryAfter = time.After
+	}
+	daily := expiryAfter(loginExpiryInterval)
+	var due <-chan time.Time
 	for {
-		r.mu.Lock()
-		wait := accountRecheckInterval
-		if r.recheckSoon {
-			wait = accountRecheckSoon
+		if due == nil {
+			r.mu.Lock()
+			wait := accountRecheckInterval
+			if r.recheckSoon {
+				wait = accountRecheckSoon
+			}
+			r.mu.Unlock()
+			due = after(wait)
 		}
-		r.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
-		case <-after(wait):
+		case <-due:
+			due = nil
 			r.recheckAccounts(ctx)
 		case <-r.recheckKick:
+			due = nil
+		case <-daily:
+			r.refreshLoginExpiries(ctx)
+			daily = expiryAfter(loginExpiryInterval)
 		}
 	}
 }
@@ -85,12 +100,14 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 			delete(r.loginHolds, name)
 		}
 	}
+	expiries := set.LoginExpiries()
+	nextEnds := nextExpiries(expiries, set.DeclaredAccounts(), results)
 	// A healed account is not checked again, so its timeout must not keep the
 	// short wait. This stays above the return for an unchanged state.
 	r.recheckSoon = anyTemporary(slices.DeleteFunc(slices.Clone(results), func(a accountResult) bool {
 		return nextOff[a.name].Reason == "" && len(nextProjects[a.name]) == 0
 	}))
-	if maps.Equal(off, nextOff) && maps.Equal(causes, next) && maps.EqualFunc(projects, nextProjects, maps.Equal) {
+	if maps.Equal(off, nextOff) && maps.Equal(causes, next) && maps.EqualFunc(projects, nextProjects, maps.Equal) && sameExpiries(expiries, nextEnds) {
 		r.mu.Unlock()
 
 		return false
@@ -98,6 +115,7 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	// The projects go first, so an account that heals shows no failing project
 	// as ready in between.
 	set.SetProjectProblems(nextProjects)
+	set.SetLoginExpiries(nextEnds)
 	set.SetAccountCauses(next)
 	set.SetAccountProblems(nextOff)
 	// A hold that ended frees the resumes that waited for it.

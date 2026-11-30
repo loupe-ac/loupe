@@ -32,6 +32,9 @@ type accountResult struct {
 	// the account.
 	usedIn   []string
 	problems []harn.Problem
+	// expiry is what the check read about the end of the login. Its zero value
+	// says the check read nothing.
+	expiry harn.LoginExpiry
 }
 
 // reason joins the reasons of the problems of the whole account, and is ""
@@ -150,7 +153,11 @@ func checkAccount(ctx context.Context, set *rules.Set, name string, projects map
 		return res
 	}
 	spec.Packages, spec.MissingPackages, spec.LegacySkills = plugins.packages, plugins.missing, plugins.legacy
-	res.problems = h.Check(ctx, spec)
+	if reader, ok := h.(harn.LoginExpiryChecker); ok {
+		res.problems, res.expiry = reader.CheckWithExpiry(ctx, spec)
+	} else {
+		res.problems = h.Check(ctx, spec)
+	}
 
 	return res
 }
@@ -289,6 +296,7 @@ func warnAccountsOff(log *slog.Logger, results []accountResult) {
 // check ran on the set.
 func accountReports(set *rules.Set) []api.AccountReport {
 	off, projectsOff, causes := set.AccountsOff(), set.ProjectsOff(), set.AccountCauses()
+	expiries := set.LoginExpiries()
 	if off == nil {
 		return nil
 	}
@@ -297,6 +305,9 @@ func accountReports(set *rules.Set) []api.AccountReport {
 	for _, name := range set.DeclaredAccounts() {
 		run, _ := set.Account(name, "")
 		row := api.AccountReport{Name: name, Harness: harnessNameOf(run), State: api.AccountReady, Used: slices.Contains(used, name), Kinds: nonNil(set.AccountKinds(name)), StopAt: set.StopAt(name), AppPrompts: set.RunsAppPrompts(name)}
+		if at, ok := expiries[name]; ok {
+			row.LoginExpiresAt = formatLoginExpiry(at)
+		}
 		if failure := off[name]; failure.Reason != "" {
 			row.State, row.Reason, row.Cause = api.AccountFailing, cutReason(failure.Reason), causes[name]
 			// A cause says what a person must do, so the row never reads as a

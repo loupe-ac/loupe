@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/loupe-ac/loupe/cli/internal/envallow"
 	harn "github.com/loupe-ac/loupe/cli/internal/harness"
@@ -29,16 +30,18 @@ type statusAccount struct {
 	// Cause is "login" when only a person who logs in can mend the account.
 	Cause string `json:"cause,omitempty"`
 	// ConfigDir is the CLAUDE_CONFIG_DIR of a Claude Code account that waits
-	// for a login, and "" when its workers get none.
+	// for a login or has a login end, and "" when its workers get none.
 	ConfigDir string `json:"configDir,omitempty"`
-	Unused    bool   `json:"unused,omitempty"`
+	// LoginExpiresAt is the end of the login, and zero when none is known.
+	LoginExpiresAt time.Time `json:"loginExpiresAt,omitzero"`
+	Unused         bool      `json:"unused,omitempty"`
 	// FailedProjects maps each project the account failed for to the reason.
 	FailedProjects map[string]string `json:"failedProjects,omitempty"`
 }
 
 // statusAccounts lists the declared accounts of set with the given problems. It
 // is never nil, so a reader can tell it from the answer of an older bridge.
-func statusAccounts(set *rules.Set, off map[string]rules.Failure, causes map[string]string, projectsOff map[string]map[string]rules.Failure) []statusAccount {
+func statusAccounts(set *rules.Set, off map[string]rules.Failure, causes map[string]string, projectsOff map[string]map[string]rules.Failure, expiries map[string]time.Time) []statusAccount {
 	out := []statusAccount{}
 	used := set.UsedAccounts()
 	for _, name := range set.DeclaredAccounts() {
@@ -46,8 +49,9 @@ func statusAccounts(set *rules.Set, off map[string]rules.Failure, causes map[str
 		a := statusAccount{
 			Name: name, Harness: harnessNameOf(run), Reason: off[name].Reason, Cause: causes[name],
 			Unused: !slices.Contains(used, name), FailedProjects: failureReasons(projectsOff[name]),
+			LoginExpiresAt: expiries[name],
 		}
-		if a.needsClaudeLogin() {
+		if a.needsClaudeLogin() || a.Harness == rules.HarnessClaudeCode && !a.LoginExpiresAt.IsZero() {
 			a.ConfigDir = claudeConfigDir(set, run)
 		}
 		out = append(out, a)
@@ -70,6 +74,12 @@ func failureReasons(failures map[string]rules.Failure) map[string]string {
 
 func (a statusAccount) needsClaudeLogin() bool {
 	return a.Cause == harn.CauseLogin && a.Harness == rules.HarnessClaudeCode
+}
+
+// loginEndsSoon says whether the login of a Claude Code account ends within
+// loginExpiryWarning of now, or ended before it.
+func (a statusAccount) loginEndsSoon(now time.Time) bool {
+	return a.Harness == rules.HarnessClaudeCode && !a.LoginExpiresAt.IsZero() && !a.LoginExpiresAt.After(now.Add(loginExpiryWarning))
 }
 
 // claudeConfigDir is the config folder that a worker of the account gets: the
@@ -112,12 +122,12 @@ func claudeLoginCommand(configDir, home string) string {
 }
 
 // printAccounts prints one line for each account, and the fix of each one that
-// waits for a Claude Code login. It reports whether it printed a fix.
-func printAccounts(out io.Writer, accounts []statusAccount, home string) bool {
+// waits for a Claude Code login or whose login ends soon. held reports a fix of
+// the first kind, and soon one of the second.
+func printAccounts(out io.Writer, accounts []statusAccount, home string, now time.Time) (held, soon bool) {
 	if len(accounts) == 0 {
 		fmt.Fprintln(out, "  The rule file declares no account.")
 	}
-	fix := false
 	for _, a := range accounts {
 		label := a.Harness
 		if a.Unused {
@@ -134,13 +144,19 @@ func printAccounts(out io.Writer, accounts []statusAccount, home string) bool {
 		for _, slug := range slices.Sorted(maps.Keys(a.FailedProjects)) {
 			fmt.Fprintf(out, "    project %s: %s\n", escapedLine(slug), escapedLine(a.FailedProjects[slug]))
 		}
-		if a.needsClaudeLogin() {
-			fix = true
-			fmt.Fprintf(out, "    Fix: %s\n", escapedLine(claudeLoginCommand(a.ConfigDir, home)))
+		switch {
+		case a.needsClaudeLogin():
+			held = true
+		case a.loginEndsSoon(now):
+			soon = true
+			fmt.Fprintf(out, "    Login expiry date: %s\n", formatLoginExpiry(a.LoginExpiresAt))
+		default:
+			continue
 		}
+		fmt.Fprintf(out, "    Fix: %s\n", escapedLine(claudeLoginCommand(a.ConfigDir, home)))
 	}
 
-	return fix
+	return held, soon
 }
 
 func newBridgeAccountsCmd() *cobra.Command {
@@ -153,6 +169,9 @@ func newBridgeAccountsCmd() *cobra.Command {
 			"each bridge over its control socket, so it shows what the bridge holds now. An account " +
 			"whose login expired gets a `Fix:` line. Run that command on this machine. The bridge " +
 			"takes the work back within 5 minutes, or at once after `loupe bridge reload`.\n\n" +
+			"A Claude Code account whose login ends within 3 days, or has ended, gets the expiry " +
+			"date in UTC and the same `Fix:` line. After that login, run `loupe bridge reload`. " +
+			"Otherwise the new date of a ready account can wait for the daily check.\n\n" +
 			"The bridge can hold an account whose `claude auth status` passes, because a run found " +
 			"that the login no longer works. A Codex account gets no `Fix:` line.\n\n" +
 			"With no running bridge, the command checks the accounts of the rule file itself, as " +
@@ -176,7 +195,7 @@ func newBridgeAccountsCmd() *cobra.Command {
 			if len(reports) == 0 {
 				return printRuleFileAccounts(cmd, rulesPath, home)
 			}
-			listed, fix := 0, false
+			listed, held, soon := 0, false, false
 			for i, b := range reports {
 				if i > 0 {
 					fmt.Fprintln(out)
@@ -189,10 +208,14 @@ func newBridgeAccountsCmd() *cobra.Command {
 					fmt.Fprintln(out, "  Runs, but gave no status: "+escapedLine(b.problem))
 				default:
 					listed++
-					fix = printAccounts(out, b.status.Accounts, home) || fix
+					h, s := printAccounts(out, b.status.Accounts, home, time.Now())
+					held, soon = held || h, soon || s
 				}
 			}
-			if fix {
+			switch {
+			case soon:
+				fmt.Fprintln(out, "\nAfter you log in, run `loupe bridge reload`. Without it, a failing account comes back within 5 minutes, but the new date of a ready account can wait for the daily check.")
+			case held:
 				fmt.Fprintln(out, "\nAfter you log in, the bridge takes the work back within 5 minutes. Run `loupe bridge reload` to check at once.")
 			}
 			if listed == 0 {
@@ -226,7 +249,8 @@ func printRuleFileAccounts(cmd *cobra.Command, rulesPath, home string) error {
 	results := checkAccounts(cmd.Context(), set)
 	out := cmd.OutOrStdout()
 	fmt.Fprintf(out, "No bridge is running. The accounts of %s, checked now:\n", escapedLine(path))
-	if printAccounts(out, statusAccounts(set, accountsOff(results), accountCauses(results), projectsOff(results)), home) {
+	accounts := statusAccounts(set, accountsOff(results), accountCauses(results), projectsOff(results), nextExpiries(nil, set.DeclaredAccounts(), results))
+	if held, soon := printAccounts(out, accounts, home, time.Now()); held || soon {
 		fmt.Fprintln(out, "\nAfter you log in, start the bridge with `loupe bridge run -d`.")
 	}
 

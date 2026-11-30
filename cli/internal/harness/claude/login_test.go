@@ -46,20 +46,31 @@ func TestOnlyTheLoginNoticeOfClaudeCountsAsNoTurn(t *testing.T) {
 	}
 }
 
-func TestStatusProblemReadsTheLoginFields(t *testing.T) {
+func TestReadStatusReadsTheLoginFields(t *testing.T) {
 	now := time.Date(2026, 11, 20, 20, 0, 0, 0, time.UTC)
+	ends := time.Date(2026, 12, 19, 18, 17, 58, 0, time.UTC)
+	dated := func(at time.Time) harness.LoginExpiry { return harness.LoginExpiry{Read: true, At: at} }
+	read, unread := harness.LoginExpiry{Read: true}, harness.LoginExpiry{}
 	for name, tc := range map[string]struct {
 		out, want string
+		expiry    harness.LoginExpiry
 	}{
-		"logged in":           {`{"loggedIn":true,"loginExpiresAt":"2026-12-19T18:17:58.049Z"}`, ""},
-		"no expiry":           {`{"loggedIn":true,"loginExpiresAt":null}`, ""},
-		"logged out":          {`{"loggedIn":false}`, "not logged in"},
-		"past its time limit": {`{"loggedIn":true,"loginExpiresAt":"2026-11-20T19:00:00.000Z"}`, ReasonLoginExpired},
-		"not JSON":            {`Logged in`, ""},
-		"unknown shape":       {`{"loginExpiresAt":12}`, ""},
+		"logged in":           {`{"loggedIn":true,"loginExpiresAt":"2026-12-19T18:17:58.049Z"}`, "", dated(ends)},
+		"an offset":           {`{"loggedIn":true,"loginExpiresAt":"2026-12-19T19:17:58+01:00"}`, "", dated(ends)},
+		"no expiry":           {`{"loggedIn":true,"loginExpiresAt":null}`, "", read},
+		"no expiry key":       {`{"loggedIn":true}`, "", read},
+		"logged out":          {`{"loggedIn":false}`, "not logged in", read},
+		"past its time limit": {`{"loggedIn":true,"loginExpiresAt":"2026-11-20T19:00:00.000Z"}`, ReasonLoginExpired, dated(time.Date(2026, 11, 20, 19, 0, 0, 0, time.UTC))},
+		"not a date":          {`{"loggedIn":true,"loginExpiresAt":"soon"}`, "", unread},
+		"not JSON":            {`Logged in`, "", unread},
+		"null":                {`null`, "", unread},
+		"unknown shape":       {`{"loginExpiresAt":12}`, "", unread},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := statusProblem([]byte(tc.out), now, "")
+			got, expiry := readStatus([]byte(tc.out), now, "")
+			if expiry.Read != tc.expiry.Read || expiry.At != tc.expiry.At {
+				t.Fatalf("expiry = %+v, want %+v", expiry, tc.expiry)
+			}
 			if tc.want == "" {
 				if got != nil {
 					t.Fatalf("problem = %+v", got)
@@ -71,6 +82,47 @@ func TestStatusProblemReadsTheLoginFields(t *testing.T) {
 				t.Fatalf("problem = %+v, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestCheckWithExpiryRunsAuthStatusOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		script string
+		read   bool
+	}{
+		"an answer":        {`echo '{"loggedIn":true,"loginExpiresAt":"2999-01-02T03:04:05.678Z"}'`, true},
+		"a failed command": {`echo '{"loggedIn":true,"loginExpiresAt":"2999-01-02T03:04:05.678Z"}'; exit 1`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+			dir := t.TempDir()
+			log := filepath.Join(dir, "calls.log")
+			body := "#!/bin/sh\necho \"$*\" >> " + shellQuote(log) + "\n" + tc.script + "\n"
+			if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(body), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			_, expiry := New("").CheckWithExpiry(context.Background(), harness.CheckSpec{Projects: map[string]string{"a": t.TempDir(), "b": t.TempDir()}})
+
+			if expiry.Read != tc.read || expiry.At.IsZero() == tc.read {
+				t.Fatalf("expiry = %+v", expiry)
+			}
+			calls, err := os.ReadFile(log)
+			if err != nil || string(calls) != "auth status\n" {
+				t.Fatalf("calls = %q, err = %v", calls, err)
+			}
+		})
+	}
+}
+
+func TestACheckWithNoClaudeReadsNoStatus(t *testing.T) {
+	isolate(t)
+
+	problems, expiry := New("").CheckWithExpiry(context.Background(), harness.CheckSpec{Env: []string{"PATH=" + t.TempDir()}})
+
+	if len(problems) != 1 || expiry.Read {
+		t.Fatalf("problems = %+v, expiry = %+v", problems, expiry)
 	}
 }
 

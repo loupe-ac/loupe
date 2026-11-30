@@ -198,6 +198,9 @@ type router struct {
 	recheck      func(ctx context.Context, set *rules.Set, only []string) []accountResult
 	recheckAfter func(time.Duration) <-chan time.Time
 	recheckKick  chan struct{}
+	// expiryAfter stands in for time.After for the daily check of the login
+	// ends in a test.
+	expiryAfter func(time.Duration) <-chan time.Time
 
 	// loginHolds numbers each account that a run turned off for its login, and
 	// holdSeq is the last number. mu guards both. probeLogin stands in for the

@@ -747,6 +747,24 @@ with no config folder reads
 `env -u CLAUDE_CONFIG_DIR claude auth login`, so the shell cannot add one. A Codex account gets no `Fix:`
 line.
 
+The command also warns of a login that ends soon. A Claude Code account whose
+login ends within 3 days, or has ended, gets its expiry date in UTC and the same
+`Fix:` line. This also needs a CLI newer than 2.10.3. An account that already
+has a `Fix:` line for a login gets no date line.
+
+```text
+laptop
+  claude-worker (claude-code): ready
+    Login expiry date: 2026-12-19T18:17:58Z
+    Fix: CLAUDE_CONFIG_DIR=~/.claude-worker claude auth login
+
+After you log in, run `loupe bridge reload`. Without it, a failing account comes back within 5 minutes, but the new date of a ready account can wait for the daily check.
+```
+
+After that login, run `loupe bridge reload`. Without it, the bridge can take a
+day to read the new date of a ready account, as
+[Rechecks](../extending/cli-bridge.md#rechecks) says.
+
 The bridge can hold an account whose `claude auth status` passes, as
 [Expired logins](../extending/cli-bridge.md#expired-logins) says. An account
 that no rule uses reads `unused`. An account that fails for single projects
