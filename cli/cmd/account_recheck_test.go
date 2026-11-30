@@ -220,7 +220,8 @@ func TestAChangedReasonLogsOnce(t *testing.T) {
 // A timeout can become a real fault with the same reason.
 func TestAChangedMarkAloneSendsAHeartbeatAndLogs(t *testing.T) {
 	const reason = "check timed out"
-	// mark gives the mark of the one failed part of the rows, which keeps reason.
+	// Each of these gives the mark of the one failed part of the rows. The
+	// second result is false when that part does not hold reason.
 	whole := func(rows []api.AccountReport) (bool, bool) {
 		if len(rows) != 1 || rows[0].Reason != reason {
 			return false, false
