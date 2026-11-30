@@ -185,7 +185,7 @@ services:
     ports:
       # Loopback-only: a reverse proxy terminates TLS and forwards here. Set
       # LOUPE_HTTP_BIND to 0.0.0.0:80 only if this host is the proxy.
-      - "${LOUPE_HTTP_BIND:-127.0.0.1:8080}:80"
+      - "${LOUPE_HTTP_BIND:-127.0.0.1:8080}:8080"
     environment: *app-environment
     volumes:
       - exports:/var/www/html/var/exports
@@ -194,9 +194,9 @@ services:
         condition: service_healthy
 
   # Its own container from the same image, so worker restarts never recycle
-  # php-fpm. Supervisord runs two consumers, the second for card_sweep. su-exec
-  # keeps the shared export volume written by one user: the local adapter writes
-  # archives 0600, so a root-written one 404s for every download.
+  # php-fpm. Supervisord runs three consumers. Keep the image's www-data user:
+  # the local adapter writes archives 0600, so one written by another user 404s
+  # for every download.
   worker:
     image: ${LOUPE_PROD_IMAGE:-ghcr.io/loupe-ac/loupe:prod}
     build: *app-build

@@ -68,7 +68,7 @@ What you still have to provide:
 
 Unlike App Platform, this topology *can* share a filesystem, so `EXPORT_STORAGE`
 stays at `local` and both containers mount the same `exports` volume. That is
-also why the worker runs its consumer as `www-data` rather than root: archives
-are written `0600`, and a root-written archive would be unreadable to the web
-container's php-fpm workers.
+also why both containers run as the image's `www-data` user: archives are
+written `0600`, so an archive that another user writes is unreadable to the web
+container's php-fpm workers. Do not set `user:` on either service.
 
