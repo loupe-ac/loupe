@@ -14,9 +14,10 @@ import (
 
 // loginHandBack is the hand-back of a run that stopped because a person must
 // log in, or nil. A run that took a turn can quote the message in its own
-// words, so only a run with no turn counts.
-func loginHandBack(res workerResult) *api.HandBack {
-	if !endedShort(res) || res.hasResult || res.assistantTurn || !claude.IsLoginFailure(res.output) {
+// words, so only a run with no turn counts. Codex prints no known login
+// message, and its runs count no turn.
+func loginHandBack(res workerResult, harness string) *api.HandBack {
+	if harness == rules.HarnessCodex || !endedShort(res) || res.hasResult || res.assistantTurn || !claude.IsLoginFailure(res.output) {
 		return nil
 	}
 
@@ -36,13 +37,13 @@ func (r *router) holdLoginLocked(account string) bool {
 	if !slices.Contains(set.DeclaredAccounts(), account) {
 		return false
 	}
-	if _, held := r.loginHolds[account]; !held {
-		if r.loginHolds == nil {
-			r.loginHolds = map[string]uint64{}
-		}
-		r.holdSeq++
-		r.loginHolds[account] = r.holdSeq
+	if r.loginHolds == nil {
+		r.loginHolds = map[string]uint64{}
 	}
+	// A new failure gets a new number, so a check that ran before it cannot end
+	// the hold.
+	r.holdSeq++
+	r.loginHolds[account] = r.holdSeq
 
 	return set.TurnAccountOff(account, claude.ReasonLoginExpired, harn.CauseLogin)
 }

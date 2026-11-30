@@ -964,14 +964,14 @@ func (r *router) workResultLocked(p pending, res workerResult, shut bool) (settl
 	}
 	c.running = false
 
-	return backOf(p, workOutcome(res)), true
+	return backOf(p, workOutcome(res, p.spec.harnessName)), true
 }
 
 // workOutcome maps how a run ended to the result of its work request. A done
 // result carries the reason of the structured result too, because a workflow
 // rule can match on it. A run that a usage limit, an expired login or a network
 // outage stopped gives the request back.
-func workOutcome(res workerResult) settlement {
+func workOutcome(res workerResult, harness string) settlement {
 	refused := func(fallback string) settlement {
 		if res.hasResult {
 			return settlement{state: api.WorkRequestRefused, reason: cmp.Or(resultReason(res.reason), fallback)}
@@ -979,7 +979,7 @@ func workOutcome(res workerResult) settlement {
 
 		return settlement{state: api.WorkRequestRefused, reason: fallback}
 	}
-	if back := cmp.Or(limitHandBack(res), loginHandBack(res), networkHandBack(res)); back != nil {
+	if back := cmp.Or(limitHandBack(res), loginHandBack(res, harness), networkHandBack(res)); back != nil {
 		return settlement{state: api.WorkRequestOpen, back: back}
 	}
 	switch {

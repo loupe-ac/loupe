@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/loupe-ac/loupe/cli/internal/api"
 	harn "github.com/loupe-ac/loupe/cli/internal/harness"
@@ -34,7 +36,7 @@ func TestWorkOutcomeHandsBackAnExpiredLogin(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := ""
-			if st := workOutcome(tc.res); st.back != nil {
+			if st := workOutcome(tc.res, ""); st.back != nil {
 				got = st.back.Cause
 			}
 			if got != tc.want {
@@ -309,5 +311,115 @@ func TestAnOldLoupeReadsALoginRunAsFailed(t *testing.T) {
 
 	if err != nil || !slices.Equal(client.sent, []string{api.RunLoginExpired, api.RunFailed}) {
 		t.Fatalf("sent = %v, err = %v", client.sent, errors.Unwrap(err))
+	}
+}
+
+func TestTheFirstHeartbeatAfterAHandoverReportsTheHold(t *testing.T) {
+	for name, update := range map[string]*bridgeUpdate{
+		"resumed":   {resumed: &handoverState{LoginHolds: []string{"claude"}}},
+		"recovered": {recovered: &handoverState{LoginHolds: []string{"claude"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := loginHarness(t)
+			h.router.update = update
+			h.router.identities = newIdentityReporter(context.Background(), nil, "", nil, h.router.log)
+			client := &fakeHeartbeats{}
+
+			h.router.announceStart(context.Background(), client, h.router.rules())
+
+			if rows := lastAccounts(client); len(rows) != 1 || rows[0].State != api.AccountFailing || rows[0].Cause != harn.CauseLogin {
+				t.Fatalf("the first heartbeat has rows %+v", rows)
+			}
+		})
+	}
+}
+
+// A hold that lands while another writer builds its body must reach the last one.
+func TestAnOlderHeartbeatBodyNeverReplacesANewerOne(t *testing.T) {
+	h, _ := loginHarness(t)
+	hb := newHeartbeater(context.Background(), &hookQueue{}, &fakeHeartbeats{}, testBridgeID, api.Heartbeat{}, time.Minute, h.router.log)
+	second := make(chan struct{})
+	var once sync.Once
+	h.router.buildBody = func(set *rules.Set) api.Heartbeat {
+		body := heartbeatBody(set)
+		once.Do(func() {
+			h.router.mu.Lock()
+			h.router.holdLoginLocked("claude")
+			h.router.mu.Unlock()
+			go func() {
+				defer close(second)
+				h.router.publishAccounts(hb)
+			}()
+			select {
+			case <-second:
+			case <-time.After(200 * time.Millisecond):
+			}
+		})
+
+		return body
+	}
+
+	h.router.publishAccounts(hb)
+	<-second
+
+	hb.mu.Lock()
+	defer hb.mu.Unlock()
+	if rows := hb.body.Accounts; len(rows) != 1 || rows[0].State != api.AccountFailing {
+		t.Fatalf("the last body has rows %+v", rows)
+	}
+}
+
+func TestACodexRunNeverReadsAsAnExpiredLogin(t *testing.T) {
+	res := workerResult{exitCode: 1, output: loginMessage}
+
+	if got := workOutcome(res, rules.HarnessCodex); got.back != nil {
+		t.Fatalf("hand-back = %+v", got.back)
+	}
+}
+
+// A second login failure during a check outlives a probe that passed before it.
+func TestAHoldThatIsRenewedDuringACheckStands(t *testing.T) {
+	h, f := loginHarness(t)
+	h.offer(f, workRequest(1, 87, "implement", api.WorkRequestOpen))
+	h.fakeRecheck(claudeResult())
+	h.router.probeLogin = func(context.Context, *rules.Set, string) *harn.Problem {
+		h.router.mu.Lock()
+		defer h.router.mu.Unlock()
+		h.router.holdLoginLocked("claude")
+
+		return nil
+	}
+
+	h.router.recheckAccounts(context.Background())
+
+	if row := claudeRow(t, h.router.rules()); row.State != api.AccountFailing || len(h.router.loginHoldSnapshot()) != 1 {
+		t.Fatalf("row = %+v, holds = %v", row, h.router.loginHoldSnapshot())
+	}
+}
+
+// The slot that a login failure frees must start no queued run on that account.
+func TestARunThatHoldsItsAccountDropsTheQueuedOffers(t *testing.T) {
+	h := newHarnessWith(t, withMaxWorkers(workRules, 1), rules.Defaults{})
+	f := h.withWork()
+	h.startAccounts(claudeResult())
+	h.worker.result = workerResult{exitCode: 1, output: loginMessage}
+	h.worker.started, h.worker.block = make(chan workerSpec, 2), make(chan struct{})
+	first, second := workRequest(1, 87, "implement", api.WorkRequestOpen), workRequest(2, 88, "implement", api.WorkRequestOpen)
+	f.mu.Lock()
+	f.requests[first.WorkRequestID], f.requests[second.WorkRequestID] = first, second
+	f.mu.Unlock()
+
+	h.router.onData([]byte(workPayload(first)))
+	<-h.worker.started
+	h.router.onData([]byte(workPayload(second)))
+	eventually(t, "the second offer queues", func() bool { return h.queueLen() == 1 })
+	close(h.worker.block)
+	h.router.wg.Wait()
+
+	if got := len(h.worker.recorded()); got != 1 || h.queueLen() != 0 {
+		t.Fatalf("%d workers ran, %d stay queued", got, h.queueLen())
+	}
+	if got := f.claimed(); len(got) != 1 {
+		t.Fatalf("claims = %v", got)
 	}
 }

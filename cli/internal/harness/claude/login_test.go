@@ -126,3 +126,20 @@ func TestProbeLoginPassesOnlyOnAResultWithNoError(t *testing.T) {
 		})
 	}
 }
+
+// The probe takes the claude of the first project that has one, as the check does.
+func TestProbeLoginFindsTheClaudeOfALaterProject(t *testing.T) {
+	isolate(t)
+	without, with := t.TempDir(), t.TempDir()
+	mkdir(t, filepath.Join(with, "bin"))
+	body := "#!/bin/sh\necho '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}'\n"
+	if err := os.WriteFile(filepath.Join(with, "bin", "claude"), []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	got := New("").ProbeLogin(context.Background(), harness.CheckSpec{Env: []string{"PATH=bin"}, Projects: map[string]string{"a": without, "b": with}})
+
+	if got != nil {
+		t.Fatalf("problem = %+v", got)
+	}
+}

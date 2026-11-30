@@ -276,9 +276,7 @@ func (r *router) swap(b built, seq uint64) reloadResult {
 	if r.onRules != nil {
 		r.onRules(set)
 	}
-	if r.heartbeat != nil {
-		r.heartbeat.setBody(heartbeatBody(set))
-	}
+	r.publishAccounts(r.heartbeat)
 	r.useFlags()
 	r.refreshPrices(set)
 

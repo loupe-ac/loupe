@@ -8,7 +8,6 @@ import (
 	"time"
 
 	harn "github.com/loupe-ac/loupe/cli/internal/harness"
-	"github.com/loupe-ac/loupe/cli/internal/rules"
 )
 
 // accountRecheckInterval is the time between two checks of the failing accounts.
@@ -96,21 +95,31 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	r.mu.Unlock()
 
 	logRecheck(r.log, results, off, projects, nextOff, nextProjects)
-	r.publishAccounts(set, heartbeat)
+	r.publishAccounts(heartbeat)
 
 	return true
 }
 
-// publishAccounts sends a heartbeat with the accounts of set at once.
-func (r *router) publishAccounts(set *rules.Set, heartbeat *heartbeater) {
+// publishAccounts sends a heartbeat with the accounts of the current set at
+// once. bodyMu makes the build and the store one step, so an older body never
+// replaces a newer one.
+func (r *router) publishAccounts(heartbeat *heartbeater) {
+	if heartbeat == nil {
+		return
+	}
+	r.bodyMu.Lock()
+	defer r.bodyMu.Unlock()
+	build := r.buildBody
+	if build == nil {
+		build = heartbeatBody
+	}
 	// A reload can swap the set during a send, and the old body must not stay.
-	for heartbeat != nil {
+	for {
 		current := r.rules()
-		heartbeat.setBody(heartbeatBody(current))
+		heartbeat.setBody(build(current))
 		if r.rules() == current {
-			break
+			return
 		}
-		set = current
 	}
 }
 

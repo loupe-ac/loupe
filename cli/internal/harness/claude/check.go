@@ -26,29 +26,7 @@ const checkTimeout = 10 * time.Second
 func (h Harness) Check(ctx context.Context, spec harness.CheckSpec) []harness.Problem {
 	env := envfile.Overlay(envallow.EnvironWith(envallow.HarnessClaude, spec.Pass), spec.Env)
 	slugs := slices.Sorted(maps.Keys(spec.Projects))
-	// A worker starts in its project folder, which a relative PATH entry
-	// counts from, so each project finds its own claude.
-	binaries, loginDir := map[string]string{}, ""
-	var lookErr error
-	for _, slug := range slugs {
-		binary, err := envfile.LookPath(h.Program(), env, spec.Projects[slug])
-		if err != nil {
-			lookErr = err
-
-			continue
-		}
-		if len(binaries) == 0 {
-			loginDir = spec.Projects[slug]
-		}
-		binaries[slug] = binary
-	}
-	if len(slugs) == 0 {
-		binary, err := envfile.LookPath(h.Program(), env, "")
-		if err != nil {
-			return []harness.Problem{{Reason: "claude is not on PATH", Detail: err.Error()}}
-		}
-		binaries[""] = binary
-	}
+	binaries, loginDir, lookErr := h.binaries(env, slugs, spec.Projects)
 	if len(binaries) == 0 {
 		return []harness.Problem{{Reason: "claude is not on PATH", Detail: lookErr.Error()}}
 	}
@@ -66,6 +44,37 @@ func (h Harness) Check(ctx context.Context, spec harness.CheckSpec) []harness.Pr
 	}
 
 	return problems
+}
+
+// binaries finds the claude of each project. A worker starts in its project
+// folder, which a relative PATH entry counts from, so each project finds its
+// own. loginDir is the first project with one. With no project, the one entry
+// has the key "". lookErr is set when a lookup failed.
+func (h Harness) binaries(env, slugs []string, projects map[string]string) (found map[string]string, loginDir string, lookErr error) {
+	found = map[string]string{}
+	if len(slugs) == 0 {
+		binary, err := envfile.LookPath(h.Program(), env, "")
+		if err != nil {
+			return found, "", err
+		}
+		found[""] = binary
+
+		return found, "", nil
+	}
+	for _, slug := range slugs {
+		binary, err := envfile.LookPath(h.Program(), env, projects[slug])
+		if err != nil {
+			lookErr = err
+
+			continue
+		}
+		if len(found) == 0 {
+			loginDir = projects[slug]
+		}
+		found[slug] = binary
+	}
+
+	return found, loginDir, lookErr
 }
 
 // firstKey is the first slug, in order, that has a binary.
@@ -133,14 +142,12 @@ func (h Harness) ProbeLogin(ctx context.Context, spec harness.CheckSpec) *harnes
 		return &harness.Problem{Reason: reason, Detail: detail, Cause: harness.CauseLogin}
 	}
 	env := envfile.Overlay(envallow.EnvironWith(envallow.HarnessClaude, spec.Pass), spec.Env)
-	from := ""
-	if slugs := slices.Sorted(maps.Keys(spec.Projects)); len(slugs) > 0 {
-		from = spec.Projects[slugs[0]]
+	slugs := slices.Sorted(maps.Keys(spec.Projects))
+	found, _, lookErr := h.binaries(env, slugs, spec.Projects)
+	if len(found) == 0 {
+		return failed("login probe failed", lookErr.Error())
 	}
-	binary, err := envfile.LookPath(h.Program(), env, from)
-	if err == nil {
-		binary, err = filepath.Abs(binary)
-	}
+	binary, err := filepath.Abs(found[firstKey(found, slugs)])
 	if err != nil {
 		return failed("login probe failed", err.Error())
 	}

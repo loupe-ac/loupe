@@ -34,7 +34,7 @@ func TestWorkOutcomeHandsBackARunThatTheNetworkStopped(t *testing.T) {
 		"resume gone":                {workerResult{resumeGone: true, retryNoStatus: true}, "refused"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := workOutcome(tc.res)
+			got := workOutcome(tc.res, "")
 			if got.state != tc.want {
 				t.Fatalf("state = %q, want %q", got.state, tc.want)
 			}
@@ -46,22 +46,22 @@ func TestWorkOutcomeHandsBackARunThatTheNetworkStopped(t *testing.T) {
 }
 
 func TestAUsageLimitBeatsANetworkError(t *testing.T) {
-	got := workOutcome(workerResult{exitCode: 1, limit: limitedReading("week"), retryNoStatus: true, loupeDown: true})
+	got := workOutcome(workerResult{exitCode: 1, limit: limitedReading("week"), retryNoStatus: true, loupeDown: true}, "")
 	if got.back == nil || got.back.Cause != api.CauseUsageLimit || got.back.Reading == nil {
 		t.Fatalf("back = %+v", got.back)
 	}
 }
 
 func TestANetworkHandBackIsPartwayAfterATurn(t *testing.T) {
-	if got := workOutcome(workerResult{exitCode: 1, retryNoStatus: true, assistantTurn: true}); !got.back.HasAssistantTurn {
+	if got := workOutcome(workerResult{exitCode: 1, retryNoStatus: true, assistantTurn: true}, ""); !got.back.HasAssistantTurn {
 		t.Fatal("a run with a turn did not count as partway")
 	}
-	if got := workOutcome(workerResult{exitCode: 1, retryNoStatus: true}); got.back.HasAssistantTurn {
+	if got := workOutcome(workerResult{exitCode: 1, retryNoStatus: true}, ""); got.back.HasAssistantTurn {
 		t.Fatal("a run with no turn counted as partway")
 	}
 	var p pending
 	p.spec.account, p.spec.sessionID, p.spec.resume = "claude", "s1", true
-	got := backOf(p, workOutcome(workerResult{exitCode: 1, retryNoStatus: true}))
+	got := backOf(p, workOutcome(workerResult{exitCode: 1, retryNoStatus: true}, ""))
 	if !got.back.HasAssistantTurn || got.back.SessionID != "s1" || got.back.Account != "claude" {
 		t.Fatalf("back = %+v", got.back)
 	}

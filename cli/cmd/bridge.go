@@ -570,7 +570,7 @@ func subscribe(cmd *cobra.Command, cfg config.Config, r *router) error {
 
 	set := r.rules()
 	if r.bridgeID != "" {
-		announce(ctx, apiClient(cfg), r.bridgeID, set, r.identities, r.log)
+		r.announceStart(ctx, apiClient(cfg), set)
 	}
 	events, err := startEvents(ctx, cfg, r.bridgeID, set)
 	if err != nil {
@@ -772,6 +772,16 @@ func logStaged(log *slog.Logger, from string) stagedHook {
 
 		return stagedDeferred
 	}
+}
+
+// announceStart sends the first heartbeat of this image. The login holds of a
+// former image come back first, because that heartbeat would else report a held
+// account as ready.
+func (r *router) announceStart(ctx context.Context, client heartbeatSender, set *rules.Set) {
+	if r.update != nil {
+		r.update.restoreHolds(r)
+	}
+	announce(ctx, client, r.bridgeID, set, r.identities, r.log)
 }
 
 // announce sends one heartbeat before the first GET /api/v1/bridge/events, because the
