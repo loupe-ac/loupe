@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Module\Readiness\Entity;
 
 use App\Module\Account\Entity\User;
-use App\Module\Board\Entity\Card;
 use App\Module\Project\Entity\Project;
 use App\Module\Readiness\Repository\DiscoveryRunRepository;
 use App\Module\Review\Entity\Document;
@@ -16,7 +15,6 @@ use Symfony\Component\Uid\Uuid;
 
 /** One discovery of a project: a worker reads the repository and reports what the project needs before agents work on it. */
 #[ORM\Entity(repositoryClass: DiscoveryRunRepository::class)]
-#[ORM\Index(name: 'idx_discovery_runs_card_created', columns: ['card_id', 'created_at'])]
 #[ORM\Index(name: 'idx_discovery_runs_project_created', columns: ['project_id', 'created_at'])]
 #[ORM\Table(name: 'discovery_runs')]
 class DiscoveryRun
@@ -69,11 +67,6 @@ class DiscoveryRun
 
         #[ORM\Column]
         public readonly \DateTimeImmutable $createdAt = new \DateTimeImmutable(),
-
-        /** The Backlog card of a run that started when a run had a card. A new run has none. */
-        #[ORM\JoinColumn(nullable: true, onDelete: 'CASCADE')]
-        #[ORM\ManyToOne(targetEntity: Card::class)]
-        public readonly ?Card $card = null,
     ) {
     }
 

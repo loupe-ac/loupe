@@ -39,10 +39,14 @@ trait DiscoveryScenario
 
     private function discoveryRun(Project $project, DiscoveryRunState $state = DiscoveryRunState::Requested, string $createdAt = '2026-10-02 12:00:00', ?Card $card = null): DiscoveryRun
     {
-        $run = new DiscoveryRun($project, new \DateTimeImmutable($createdAt), $card);
+        $run = new DiscoveryRun($project, new \DateTimeImmutable($createdAt));
         $run->state = $state;
         $this->em()->persist($run);
         $this->em()->flush();
+        if (null !== $card) {
+            // No entity maps the column. Only the migrations of old runs read it.
+            $this->em()->getConnection()->executeStatement('UPDATE discovery_runs SET card_id = ? WHERE id = ?', [(string) $card->id, (string) $run->id]);
+        }
 
         return $run;
     }

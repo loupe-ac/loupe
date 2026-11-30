@@ -6,7 +6,6 @@ namespace App\Tests\Module\Readiness\Repository;
 
 use App\Module\Project\Entity\Project;
 use App\Module\Readiness\Entity\DiscoveryProposal;
-use App\Module\Readiness\Entity\DiscoveryRun;
 use App\Module\Readiness\Entity\DiscoveryRunState;
 use App\Module\Readiness\Repository\DiscoveryProposalRepository;
 use App\Module\Readiness\Repository\DiscoveryRunRepository;
@@ -50,7 +49,7 @@ final class DiscoveryRunRepositoryTest extends KernelTestCase
         self::assertSame([], $this->repository()->findProjectIdsWithDiscoveryStarted([]));
     }
 
-    public function test_the_latest_run_of_a_project_spans_its_cards_and_ignores_other_projects(): void
+    public function test_the_latest_run_of_a_project_ignores_other_projects(): void
     {
         self::bootKernel();
         $project = $this->workflowProject('discovery-latest-project');
@@ -73,20 +72,6 @@ final class DiscoveryRunRepositoryTest extends KernelTestCase
         $this->discoveryRun($this->workflowProject('discovery-other'));
 
         self::assertSame([$first, $second], $this->repository()->findRequestedForProject($project));
-    }
-
-    public function test_a_deleted_card_takes_the_runs_that_had_it(): void
-    {
-        self::bootKernel();
-        $project = $this->workflowProject('discovery-card-deleted');
-        $card = $this->card($project);
-        $run = $this->discoveryRun($project, card: $card);
-        $runId = $run->id;
-
-        $this->em()->getConnection()->executeStatement('DELETE FROM board_cards WHERE id = :id', ['id' => (string) $card->id]);
-        $this->em()->clear();
-
-        self::assertNull($this->em()->find(DiscoveryRun::class, $runId));
     }
 
     public function test_a_run_fails_only_while_it_is_requested(): void
