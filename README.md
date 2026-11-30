@@ -101,7 +101,7 @@ loupe init --url https://your-loupe-instance.example.com
 One container holds the app, its worker and Postgres:
 
 ```bash
-docker run --rm -p 127.0.0.1:8080:80 ghcr.io/loupe-ac/loupe:demo
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/loupe-ac/loupe:demo
 ```
 
 Open <http://localhost:8080> and log in with `admin@example.com` and the

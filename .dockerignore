@@ -12,6 +12,7 @@ e2e/
 # these excludes a build would bake the builder's local credentials into the
 # image and let them override real production environment variables.
 .env.local
+.env.local.php
 .env.*.local
 # Same reasoning: the filled-in configuration for the reference production stack
 # holds real secrets and must never be baked into the image it configures.

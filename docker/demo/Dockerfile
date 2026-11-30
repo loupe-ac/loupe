@@ -1,6 +1,6 @@
 # A whole Loupe instance in one container, for evaluating the app. It adds
 # Postgres and a messenger worker to the production image so that
-# `docker run -p 8080:80` is the entire setup, with no compose file, no
+# `docker run -p 8080:8080` is the entire setup, with no compose file, no
 # database to provision and no reverse proxy.
 #
 # NOT a deployment target. The database lives in the container's writable
@@ -17,8 +17,18 @@
 ARG LOUPE_BASE=ghcr.io/loupe-ac/loupe:prod
 FROM ${LOUPE_BASE}
 
+# The base runs as www-data. This entrypoint starts as root, to prepare the
+# database folder and to drop to postgres.
+USER root
+
 # 16 to match docker/compose/prod.yaml, and therefore the serverVersion below.
 RUN apk add --no-cache postgresql16 postgresql16-client postgresql16-contrib
+
+# nginx starts as root here, so its workers run as `nginx`. The base gives these
+# folders to www-data. A large request body then fails with a 500, and root nginx
+# loads config from a folder that www-data can write.
+RUN chown -R nginx:nginx /var/lib/nginx /var/log/nginx /run/nginx \
+ && chown -R root:root /etc/nginx/runtime
 
 COPY docker/demo/supervisord.conf /etc/supervisord-demo.conf
 COPY docker/demo/entrypoint.sh /usr/local/bin/demo-entrypoint.sh
@@ -41,7 +51,7 @@ ENV APP_ENV=prod \
 # No VOLUME on PGDATA on purpose: without one the database is ephemeral, which
 # is what evaluating the app wants, and `-v loupe-demo:/var/lib/postgresql/data`
 # still opts into keeping it.
-EXPOSE 80
+EXPOSE 8080
 
 ENTRYPOINT ["/usr/local/bin/demo-entrypoint.sh"]
 CMD ["/usr/bin/supervisord","-c","/etc/supervisord-demo.conf"]
