@@ -77,7 +77,7 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	// A healed account is not checked again, so its timeout must not keep the
 	// short wait. This stays above the return for an unchanged state.
 	r.recheckSoon = anyTemporary(slices.DeleteFunc(slices.Clone(results), func(a accountResult) bool {
-		return nextOff[a.name] == "" && len(nextProjects[a.name]) == 0
+		return nextOff[a.name].Reason == "" && len(nextProjects[a.name]) == 0
 	}))
 	if maps.Equal(off, nextOff) && maps.EqualFunc(projects, nextProjects, maps.Equal) {
 		r.mu.Unlock()
