@@ -55,7 +55,6 @@ func (a accountResult) join(field func(harn.Problem) string) string {
 	return strings.Join(parts, "; ")
 }
 
-// failure is reason with its mark.
 func (a accountResult) failure() rules.Failure {
 	return a.failureOf("", a.reason())
 }

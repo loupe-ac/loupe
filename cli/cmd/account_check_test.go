@@ -304,7 +304,6 @@ func TestAProjectProblemFailsOnlyThatProject(t *testing.T) {
 	}
 }
 
-// A joined reason is temporary only when each of its problems is.
 func TestAJoinedReasonIsTemporaryOnlyWhenEachProblemIs(t *testing.T) {
 	timeout := func(project, reason string) harn.Problem {
 		return harn.Problem{Project: project, Reason: reason, Temporary: true}
@@ -361,7 +360,6 @@ func TestAJoinedReasonIsTemporaryOnlyWhenEachProblemIs(t *testing.T) {
 	}
 }
 
-// The heartbeat sends the temporary key only when it is true.
 func TestTheHeartbeatSendsTheTemporaryKeyOnlyWhenTrue(t *testing.T) {
 	h := newHarness(t)
 	set := h.router.rules()
