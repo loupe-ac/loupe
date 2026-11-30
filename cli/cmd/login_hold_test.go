@@ -454,6 +454,24 @@ func TestARunThatHoldsItsAccountDropsTheQueuedResumes(t *testing.T) {
 	}
 }
 
+// The transcript of an account with its own folder is not in the default one,
+// so a refused resume must name the account before it looks for the session.
+func TestAResumeOnAHeldAccountNamesTheAccount(t *testing.T) {
+	h, f := loginHarness(t)
+	h.offer(f, workRequest(1, 87, "implement", api.WorkRequestOpen))
+	h.transcripts(false)
+	h.router.readCard = (&cardReads{column: "next"}).read
+	c := resumeOf(endedRunKey)
+	c.WorkKind, c.Account = "implement", "claude"
+
+	state, reason := h.router.resumeRun(c)
+	h.router.wg.Wait()
+
+	if want := fmt.Sprintf(accountFailing, "claude", claude.ReasonLoginExpired); state != api.CommandRefused || reason != want {
+		t.Fatalf("resume = %s %q, want refused %q", state, reason, want)
+	}
+}
+
 // A held account waits for a person, so a probe that ran out of time neither
 // reads as a timeout in Loupe nor shortens the wait for the next recheck.
 func TestAHeldAccountNeverReadsAsATimeout(t *testing.T) {

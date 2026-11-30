@@ -1087,7 +1087,8 @@ The bridge then does these things:
 1. It gives the work request back with the cause `login-expired`, so Loupe
    spends no retry. The run reads **Stopped at an expired login**.
 2. It turns the account off and logs `account_failed`. It drops the queued
-   offers of the account.
+   offers and the queued resumes of the account. Resume such a run again after
+   you log in.
 3. It sends a heartbeat at once. The account reads `failing` with the reason
    `login expired` and the cause `login`.
 
