@@ -327,11 +327,6 @@ final class ExpireSubjectWorkRequestsHandlerTest extends KernelTestCase
         self::assertSame(WorkRequestState::Expired, $em->find(WorkRequest::class, $session->id)?->state);
     }
 
-    /**
-     * A bridge whose only account for the analysis fails, so it reports no such work kind.
-     *
-     * @param 'login'|null $cause
-     */
     public function test_a_login_that_fails_after_the_restart_pass_still_stops_the_timeout(): void
     {
         self::bootKernel();
@@ -351,6 +346,11 @@ final class ExpireSubjectWorkRequestsHandlerTest extends KernelTestCase
         self::assertSame(WorkRequestState::Open, $em->find(WorkRequest::class, $request->id)?->state);
     }
 
+    /**
+     * A bridge whose only account for the analysis fails, so it reports no such work kind.
+     *
+     * @param 'login'|null $cause
+     */
     private function loginBridge(EntityManagerInterface $em, Project $project, ?string $cause): Bridge
     {
         $bridge = $this->seedBridge($em, $project->owner, projects: [(string) $project->id], lastSeenAt: new \DateTimeImmutable('2026-10-01 11:59:50'));
