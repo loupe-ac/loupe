@@ -18,6 +18,7 @@ use App\Module\Bridge\Service\WorkTakers;
 use App\Module\Bridge\ValueObject\WorkRequestState;
 use App\Module\Bridge\ValueObject\WorkSubject;
 use App\Module\Bridge\WorkSubject\WorkSubjectHandlers;
+use App\Module\Project\Entity\Project;
 use App\Module\Workflow\Contract\PersonWork;
 use App\Module\Workflow\Contract\WorkHolds;
 use App\Module\Workflow\Contract\WorkLedger;
@@ -26,6 +27,7 @@ use App\Tests\Module\Bridge\BlockingRepositories;
 use App\Tests\Module\Bridge\BridgeScenario;
 use App\Tests\Module\Bridge\WorkSubject\RecordingWorkSubjectHandler;
 use App\Tests\Support\NoCardTitles;
+use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Uid\Uuid;
@@ -226,6 +228,122 @@ final class ExpireSubjectWorkRequestsHandlerTest extends KernelTestCase
         self::assertSame([], $subjects->expired);
     }
 
+    /** The account takes work again when a person logs in, so no timeout may drop the work that waits for it. */
+    public function test_a_request_that_waits_for_an_expired_login_never_times_out(): void
+    {
+        self::bootKernel();
+        self::getContainer()->set('clock', new MockClock(self::NOW));
+        $em = $this->em();
+        $project = $this->project($em, $this->user($em, 'expire-login@example.com'), 'Expire Login');
+        $this->loginBridge($em, $project, Bridge::ACCOUNT_CAUSE_LOGIN);
+        $request = $this->seedWorkRequest($em, $project, createdAt: new \DateTimeImmutable('2026-10-01 08:00:00'), subject: $this->analysis());
+        $flagged = $this->seedWorkRequest($em, $project, createdAt: new \DateTimeImmutable('2026-10-01 08:00:00'), subject: $this->analysis(), failWhenNoTaker: true);
+        $subjects = new RecordingWorkSubjectHandler();
+
+        self::assertSame(0, $this->handler($subjects)(new ExpireSubjectWorkRequestsCommand()));
+
+        $em->clear();
+        foreach ([$request, $flagged] as $waiting) {
+            self::assertSame(WorkRequestState::Open, $em->find(WorkRequest::class, $waiting->id)?->state);
+        }
+        self::assertSame([], $subjects->expired);
+    }
+
+    public function test_a_request_of_an_account_that_fails_for_another_cause_times_out(): void
+    {
+        self::bootKernel();
+        self::getContainer()->set('clock', new MockClock(self::NOW));
+        $em = $this->em();
+        $project = $this->project($em, $this->user($em, 'expire-other-cause@example.com'), 'Expire Other Cause');
+        $this->loginBridge($em, $project, null);
+        $request = $this->seedWorkRequest($em, $project, createdAt: new \DateTimeImmutable('2026-10-01 08:00:00'), subject: $this->analysis());
+
+        self::assertSame(1, $this->handler(new RecordingWorkSubjectHandler())(new ExpireSubjectWorkRequestsCommand()));
+
+        $em->clear();
+        self::assertSame(WorkRequestState::Expired, $em->find(WorkRequest::class, $request->id)?->state);
+    }
+
+    /** The bridge needs time to claim the work after the login works, so the wait restarts while the login is gone. */
+    public function test_a_request_that_waited_for_a_login_gets_a_whole_timeout_after_the_login_works(): void
+    {
+        self::bootKernel();
+        $clock = new MockClock(self::NOW);
+        self::getContainer()->set('clock', $clock);
+        $em = $this->em();
+        $project = $this->project($em, $this->user($em, 'expire-recovered@example.com'), 'Expire Recovered');
+        $bridge = $this->loginBridge($em, $project, Bridge::ACCOUNT_CAUSE_LOGIN);
+        $request = $this->seedWorkRequest($em, $project, createdAt: new \DateTimeImmutable('2026-10-01 08:00:00'), subject: $this->analysis());
+        $subjects = new RecordingWorkSubjectHandler();
+        self::assertSame(0, $this->handler($subjects)(new ExpireSubjectWorkRequestsCommand()));
+
+        $em->clear();
+        self::assertEquals(new \DateTimeImmutable(self::NOW), $em->find(WorkRequest::class, $request->id)?->reopenedAt);
+        $bridge = $em->find(Bridge::class, ['owner' => $bridge->owner->id, 'id' => $bridge->id]) ?? throw new \LogicException('The bridge is stored.');
+        $bridge->accounts = [['name' => 'claude', 'harness' => 'claude', 'state' => 'ready', 'reason' => null, 'kinds' => ['analysis:implement']]];
+        $bridge->workKinds = ['analysis:implement'];
+        $em->flush();
+
+        self::assertSame(0, $this->handler($subjects)(new ExpireSubjectWorkRequestsCommand()));
+
+        $em->clear();
+        self::assertSame(WorkRequestState::Open, $em->find(WorkRequest::class, $request->id)?->state);
+        self::assertSame([], $subjects->expired);
+    }
+
+    /** The login can fail between the read of the sweep and the lock of the expiry. */
+    public function test_an_expiry_outside_a_login_wait_leaves_a_request_whose_login_is_gone(): void
+    {
+        self::bootKernel();
+        self::getContainer()->set('clock', new MockClock(self::NOW));
+        $em = $this->em();
+        $project = $this->project($em, $this->user($em, 'expire-login-race@example.com'), 'Expire Login Race');
+        $this->loginBridge($em, $project, Bridge::ACCOUNT_CAUSE_LOGIN);
+        $request = $this->seedWorkRequest($em, $project, createdAt: new \DateTimeImmutable('2026-10-01 08:00:00'), subject: $this->analysis());
+        $subjects = new RecordingWorkSubjectHandler();
+
+        self::assertFalse($this->withdraw($subjects)(new WithdrawWorkRequestCommand($request->id ?? throw new \LogicException(), WorkRequestState::Expired, onlyIfOpen: true, deadline: new \DateTimeImmutable('2026-10-01 10:00:00'), outsideLoginWaitOnly: true)));
+
+        $em->clear();
+        self::assertSame(WorkRequestState::Open, $em->find(WorkRequest::class, $request->id)?->state);
+        self::assertSame([], $subjects->expired);
+    }
+
+    /** A person waits at the screen for a session, so a login wait must not open a terminal hours later. */
+    public function test_a_session_request_of_a_person_expires_while_a_login_is_gone(): void
+    {
+        self::bootKernel();
+        self::getContainer()->set('clock', new MockClock(self::NOW));
+        $em = $this->em();
+        $project = $this->project($em, $this->user($em, 'expire-login-session@example.com'), 'Expire Login Session');
+        $bridge = $this->loginBridge($em, $project, Bridge::ACCOUNT_CAUSE_LOGIN);
+        $bridge->accounts = [['name' => 'claude', 'harness' => 'claude', 'state' => 'failing', 'reason' => 'login expired', 'kinds' => ['analysis:session'], 'cause' => Bridge::ACCOUNT_CAUSE_LOGIN]];
+        $em->flush();
+        $session = $this->seedWorkRequest($em, $project, kind: 'session', capability: 'session', createdAt: new \DateTimeImmutable('2026-10-01 11:00:00'), ruleId: 'inbox:start-session', subject: $this->analysis());
+
+        self::assertSame(1, $this->handler(new RecordingWorkSubjectHandler())(new ExpireSubjectWorkRequestsCommand()));
+
+        $em->clear();
+        self::assertSame(WorkRequestState::Expired, $em->find(WorkRequest::class, $session->id)?->state);
+    }
+
+    /**
+     * A bridge whose only account for the analysis fails, so it reports no such work kind.
+     *
+     * @param 'login'|null $cause
+     */
+    private function loginBridge(EntityManagerInterface $em, Project $project, ?string $cause): Bridge
+    {
+        $bridge = $this->seedBridge($em, $project->owner, projects: [(string) $project->id], lastSeenAt: new \DateTimeImmutable('2026-10-01 11:59:50'));
+        $bridge->capabilities = [Bridge::CAPABILITY_WORK_REQUESTS, Bridge::CAPABILITY_WAITS];
+        $bridge->workKinds = [];
+        $row = ['name' => 'claude', 'harness' => 'claude', 'state' => 'failing', 'reason' => 'login expired', 'kinds' => ['analysis:implement']];
+        $bridge->accounts = [null === $cause ? $row : [...$row, 'cause' => $cause]];
+        $em->flush();
+
+        return $bridge;
+    }
+
     private function analysis(): WorkSubject
     {
         return new WorkSubject(RecordingWorkSubjectHandler::TYPE, Uuid::v7());
@@ -239,6 +357,8 @@ final class ExpireSubjectWorkRequestsHandlerTest extends KernelTestCase
             $this->service(WorkRequestRepository::class),
             $withdraw,
             new UntakenSubjectWork($this->service(WorkLedger::class), $withdraw),
+            $this->service(BridgeRepository::class),
+            $this->service(WorkTakers::class),
             new MockClock(self::NOW),
             120,
         );

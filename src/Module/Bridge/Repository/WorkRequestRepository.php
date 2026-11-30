@@ -448,6 +448,16 @@ class WorkRequestRepository extends ServiceEntityRepository
             ->getResult());
     }
 
+    /** Restarts the timeout of the request while it is open and outside a work hold, in one statement. A managed request is stale after it. */
+    public function restartClockOfOpen(Uuid $id, \DateTimeImmutable $now): void
+    {
+        $this->getEntityManager()->getConnection()->executeStatement(
+            'UPDATE work_requests SET reopened_at = :now WHERE id = :id AND state = :open AND work_hold_since IS NULL',
+            ['now' => $now, 'id' => $id->toRfc4122(), 'open' => WorkRequestState::Open->value],
+            ['now' => Types::DATETIME_IMMUTABLE],
+        );
+    }
+
     /** Marks each open request of the project that the hold found, in one statement, so it joins a caller's transaction. A managed request is stale after it. */
     public function markOpenHeldForProject(Uuid $projectId, \DateTimeImmutable $now): void
     {

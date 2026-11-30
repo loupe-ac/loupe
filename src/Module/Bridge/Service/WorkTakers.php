@@ -104,11 +104,10 @@ final readonly class WorkTakers
             return null;
         }
 
-        $id = $request->id ?? throw new \LogicException('A stored request has an id.');
-        $reading = $this->forRequests($request->project, [$request])[$id->toRfc4122()] ?? null;
+        $reading = $this->readingOf($request);
 
         // A person logs in and the account takes work again, so the request waits for that.
-        if (array_any($reading->failingAccounts ?? [], static fn (FailingAccount $account): bool => Bridge::ACCOUNT_CAUSE_LOGIN === $account->cause)) {
+        if (self::namesLoginFailure($reading)) {
             return null;
         }
 
@@ -117,6 +116,24 @@ final readonly class WorkTakers
             WorkTakerState::NotCapable => $reading->appPromptsMissing ? WorkRequest::REASON_NO_CAPABLE_TAKER_APP_PROMPTS : WorkRequest::REASON_NO_CAPABLE_TAKER,
             default => null,
         };
+    }
+
+    /** Whether only the expired login of an account keeps the open request from a bridge that would run it. */
+    public function awaitsLogin(WorkRequest $request): bool
+    {
+        return WorkRequestState::Open === $request->state && self::namesLoginFailure($this->readingOf($request));
+    }
+
+    private function readingOf(WorkRequest $request): ?WorkTakerReading
+    {
+        $id = $request->id ?? throw new \LogicException('A stored request has an id.');
+
+        return $this->forRequests($request->project, [$request])[$id->toRfc4122()] ?? null;
+    }
+
+    private static function namesLoginFailure(?WorkTakerReading $reading): bool
+    {
+        return array_any($reading->failingAccounts ?? [], static fn (FailingAccount $account): bool => Bridge::ACCOUNT_CAUSE_LOGIN === $account->cause);
     }
 
     /**
