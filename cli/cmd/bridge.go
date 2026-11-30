@@ -59,7 +59,7 @@ func newBridgeCmd() *cobra.Command {
 		Use:   "bridge",
 		Short: "Run Loupe work requests in local workers",
 	}
-	cmd.AddCommand(newBridgeRunCmd(), newBridgeReloadCmd(), newBridgeStopCmd(), newBridgeStatusCmd(), newBridgeCheckCmd(), newBridgeEntriesCmd(), newBridgePreflightCmd(), newBridgeHooksCmd(), newBridgeLogsCmd())
+	cmd.AddCommand(newBridgeRunCmd(), newBridgeReloadCmd(), newBridgeStopCmd(), newBridgeStatusCmd(), newBridgeAccountsCmd(), newBridgeCheckCmd(), newBridgeEntriesCmd(), newBridgePreflightCmd(), newBridgeHooksCmd(), newBridgeLogsCmd())
 
 	return cmd
 }
@@ -897,7 +897,9 @@ func (r *router) status() statusResult {
 
 		CodexPlugins: r.codexHomeReports(),
 	}
-	res.Repositories, res.RepositoryFetches = repositorySummary(r.rules())
+	set := r.rules()
+	res.Accounts = statusAccounts(set, set.AccountsOff(), set.AccountCauses(), set.ProjectsOff())
+	res.Repositories, res.RepositoryFetches = repositorySummary(set)
 	if g := currentBridgeGate(); g != nil && g.expired() {
 		res.Login = loginExpired
 	}
