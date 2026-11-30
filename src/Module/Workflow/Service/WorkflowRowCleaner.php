@@ -48,6 +48,12 @@ final readonly class WorkflowRowCleaner implements WorkflowRowCleanup
     }
 
     #[\Override]
+    public function forgetDocuments(array $documentIds): void
+    {
+        $this->workflowRuleStates->deleteForDocuments($documentIds);
+    }
+
+    #[\Override]
     public function forgetColumn(Uuid $columnId): void
     {
         $this->workflowSlotLinks->clearColumn($columnId);

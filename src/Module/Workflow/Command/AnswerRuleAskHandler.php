@@ -78,10 +78,12 @@ final readonly class AnswerRuleAskHandler
     private function answer(Uuid $itemId, int $optionIndex): ?AnsweredRuleAsk
     {
         $held = $this->workflowRuleStates->findOneByAskItemId($itemId);
-        if (null === $held) {
+        // Only a card rule opens an ask.
+        $cardId = $held?->cardId;
+        if (null === $cardId) {
             return $this->skip('no-rule-state', $itemId);
         }
-        $this->workflowRuleStates->lockCard($held->cardId);
+        $this->workflowRuleStates->lockCard($cardId);
         // Read again under the lock: a withdrawal may have cleared the item while this message waited.
         $state = $this->workflowRuleStates->findOneByAskItemId($itemId);
         if (null === $state) {
@@ -89,7 +91,6 @@ final readonly class AnswerRuleAskHandler
         }
         $this->em->refresh($state);
 
-        $cardId = $state->cardId;
         $snapshot = $this->cards->refresh($cardId) ?? throw new \LogicException('A rule state belongs to a card that exists.');
         $projectId = $snapshot->projectId;
         $project = $this->projects->find($projectId) ?? throw new \LogicException('A stored card has a project.');

@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Module\Workflow\Repository;
 
+use App\Module\Workflow\Contract\DocumentRuleOutcome;
 use App\Module\Workflow\Entity\WorkflowRuleState;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
 /** @extends ServiceEntityRepository<WorkflowRuleState> */
@@ -93,7 +96,7 @@ class WorkflowRuleStateRepository extends ServiceEntityRepository
         $this->getEntityManager()->getConnection()->executeStatement(
             'UPDATE workflow_rule_states SET truth = false, work_request_id = NULL, causes_at_open = NULL, due_at = NULL,
              fires = GREATEST(fires - 1, 0), held_by_work_hold_since = COALESCE(held_by_work_hold_since, :now), updated_at = :now
-             WHERE work_request_id IN (:requestIds)',
+             WHERE work_request_id IN (:requestIds) AND card_id IS NOT NULL',
             ['now' => $now, 'requestIds' => array_map(static fn (Uuid $id): string => $id->toRfc4122(), $requestIds)],
             ['now' => Types::DATETIME_IMMUTABLE, 'requestIds' => ArrayParameterType::STRING],
         );
@@ -110,7 +113,7 @@ class WorkflowRuleStateRepository extends ServiceEntityRepository
         /** @var list<string> $cardIds */
         $cardIds = $this->getEntityManager()->getConnection()->executeQuery(
             'UPDATE workflow_rule_states SET held_by_work_hold_since = NULL, updated_at = :now
-             WHERE project_id = :project AND held_by_work_hold_since IS NOT NULL RETURNING card_id',
+             WHERE project_id = :project AND card_id IS NOT NULL AND held_by_work_hold_since IS NOT NULL RETURNING card_id',
             ['now' => $now, 'project' => $projectId->toRfc4122()],
             ['now' => Types::DATETIME_IMMUTABLE],
         )->fetchFirstColumn();
@@ -196,6 +199,68 @@ class WorkflowRuleStateRepository extends ServiceEntityRepository
         return $this->findOneBy(['askItemId' => $itemId]);
     }
 
+    /**
+     * Read fresh, because the caller holds the document lock and another transaction wrote the row before it got the lock.
+     *
+     * @return array<string, WorkflowRuleState> keyed by rule id
+     */
+    public function findForDocument(Uuid $documentId): array
+    {
+        /** @var list<WorkflowRuleState> $rows */
+        $rows = $this->createQueryBuilder('s')
+            ->andWhere('s.documentId = :document')
+            ->setParameter('document', $documentId, UuidType::NAME)
+            ->orderBy('s.ruleId', 'ASC')
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+
+        $states = [];
+        foreach ($rows as $state) {
+            $states[$state->ruleId] = $state;
+        }
+
+        return $states;
+    }
+
+    /** @return list<string> RFC 4122 ids of the documents with a retry due at $now or before, the longest overdue first */
+    public function findDueDocumentIds(\DateTimeImmutable $now, int $limit): array
+    {
+        return array_map(strval(...), $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            'SELECT document_id FROM workflow_rule_states WHERE document_id IS NOT NULL AND outcome = :live AND due_at <= :now
+             GROUP BY document_id ORDER BY MIN(due_at), document_id LIMIT :limit',
+            ['live' => DocumentRuleOutcome::Live->value, 'now' => $now, 'limit' => $limit],
+            ['now' => Types::DATETIME_IMMUTABLE, 'limit' => Types::INTEGER],
+        ));
+    }
+
+    /** @return list<string> RFC 4122 ids of the documents of the project with a rule that waits to decide */
+    public function findHeldDocumentIds(Uuid $projectId): array
+    {
+        return array_map(strval(...), $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            'SELECT DISTINCT document_id FROM workflow_rule_states WHERE project_id = :project AND document_id IS NOT NULL AND outcome = :held ORDER BY document_id',
+            ['project' => $projectId->toRfc4122(), 'held' => DocumentRuleOutcome::Held->value],
+        ));
+    }
+
+    /**
+     * One statement, so it joins a caller's transaction.
+     *
+     * @param list<Uuid> $documentIds
+     */
+    public function deleteForDocuments(array $documentIds): void
+    {
+        if ([] === $documentIds) {
+            return;
+        }
+
+        $this->getEntityManager()->getConnection()->executeStatement(
+            'DELETE FROM workflow_rule_states WHERE document_id IN (:documents)',
+            ['documents' => array_map(static fn (Uuid $id): string => $id->toRfc4122(), $documentIds)],
+            ['documents' => ArrayParameterType::STRING],
+        );
+    }
+
     /** @return array<string, WorkflowRuleState> keyed by rule id */
     public function findForCard(Uuid $cardId): array
     {
@@ -217,7 +282,7 @@ class WorkflowRuleStateRepository extends ServiceEntityRepository
     public function findDueCardIds(\DateTimeImmutable $now, int $limit): array
     {
         return array_map(strval(...), $this->getEntityManager()->getConnection()->fetchFirstColumn(
-            'SELECT card_id FROM workflow_rule_states state WHERE due_at <= :now AND held_by_work_hold_since IS NULL
+            'SELECT card_id FROM workflow_rule_states state WHERE card_id IS NOT NULL AND due_at <= :now AND held_by_work_hold_since IS NULL
              AND NOT EXISTS (SELECT 1 FROM card_pauses pause WHERE pause.card_id = state.card_id AND pause.released_at IS NULL)
              AND NOT EXISTS (SELECT 1 FROM bridge_card_holds hold WHERE hold.project_id = state.project_id AND hold.card_id = state.card_id)
              GROUP BY card_id ORDER BY MIN(due_at), card_id LIMIT :limit',
@@ -231,7 +296,7 @@ class WorkflowRuleStateRepository extends ServiceEntityRepository
     {
         return array_map(
             Uuid::fromString(...),
-            array_map(strval(...), $this->getEntityManager()->getConnection()->fetchFirstColumn('SELECT DISTINCT card_id FROM workflow_rule_states WHERE fingerprint IS NOT NULL ORDER BY card_id')),
+            array_map(strval(...), $this->getEntityManager()->getConnection()->fetchFirstColumn('SELECT DISTINCT card_id FROM workflow_rule_states WHERE card_id IS NOT NULL AND fingerprint IS NOT NULL ORDER BY card_id')),
         );
     }
 }

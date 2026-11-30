@@ -19,6 +19,9 @@ final class AppRules implements ProposalSlot
     /** @var ?list<AppRequest> */
     private ?array $requests = null;
 
+    /** @var ?list<DocumentRule> */
+    private ?array $documentRules = null;
+
     private ?string $proposalSlot = null;
 
     public function __construct(
@@ -49,6 +52,18 @@ final class AppRules implements ProposalSlot
         $this->rules();
 
         return $this->requests ?? [];
+    }
+
+    /**
+     * @return list<DocumentRule>
+     *
+     * @throws InvalidTemplate
+     */
+    public function documentRules(): array
+    {
+        $this->rules();
+
+        return $this->documentRules ?? [];
     }
 
     /**
@@ -118,6 +133,7 @@ final class AppRules implements ProposalSlot
         $names = [
             ...array_map(static fn (Rule $rule): mixed => $rule->lead->params[TemplateParser::PROMPT] ?? null, $this->rules()),
             ...array_map(static fn (AppRequest $request): string => $request->prompt, $this->requests()),
+            ...array_map(static fn (DocumentRule $rule): string => $rule->prompt, $this->documentRules()),
         ];
         if (!\in_array($name, $names, true)) {
             throw new \InvalidArgumentException(\sprintf('No app rule or request names the prompt "%s".', $name));
@@ -137,6 +153,7 @@ final class AppRules implements ProposalSlot
         }
         $rules = $this->parser->parseAppRules($source);
         $requests = $this->parser->parseAppRequests($source);
+        $documentRules = $this->parser->parseAppDocumentRules($source);
 
         $errors = [];
         $ruleIds = array_map(static fn (Rule $rule): string => $rule->id, $rules);
@@ -146,6 +163,15 @@ final class AppRules implements ProposalSlot
             }
             if (!is_file($this->promptPath($request->prompt))) {
                 $errors[] = \sprintf('requests (%s): prompt "%s" has no file prompts/%s.md', $request->id, $request->prompt, $request->prompt);
+            }
+        }
+        $requestIds = array_map(static fn (AppRequest $request): string => $request->id, $requests);
+        foreach ($documentRules as $rule) {
+            if (\in_array($rule->id, $ruleIds, true) || \in_array($rule->id, $requestIds, true)) {
+                $errors[] = \sprintf('documentRules (%s): a rule or a request has the same id', $rule->id);
+            }
+            if (!is_file($this->promptPath($rule->prompt))) {
+                $errors[] = \sprintf('documentRules (%s): prompt "%s" has no file prompts/%s.md', $rule->id, $rule->prompt, $rule->prompt);
             }
         }
         foreach ($rules as $rule) {
@@ -158,6 +184,7 @@ final class AppRules implements ProposalSlot
             throw new InvalidTemplate($errors);
         }
         $this->requests = $requests;
+        $this->documentRules = $documentRules;
         $this->proposalSlot = $this->parser->parseAppProposalSlot($source);
 
         return $rules;
