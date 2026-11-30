@@ -8,7 +8,9 @@ use App\Exception\DomainErrors;
 use App\Module\Review\Entity\Comment;
 use App\Module\Review\Event\CommentThreadChanged;
 use App\Module\Review\Event\CommentThreadScope;
+use App\Module\Review\Repository\DocumentRepository;
 use App\Module\Review\Service\CommentWriteGuard;
+use App\Module\Workflow\Contract\DocumentWriteGuard;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Ubermuda\AuditBundle\Auditor;
@@ -28,6 +30,8 @@ final readonly class ReplyToCommentHandler
         private Auditor $auditor,
         private CommentWriteGuard $writeGuard,
         private EventDispatcherInterface $events,
+        private DocumentRepository $documents,
+        private DocumentWriteGuard $documentWriteGuard,
     ) {
     }
 
@@ -56,7 +60,13 @@ final readonly class ReplyToCommentHandler
         }
 
         $reply = $this->em->wrapInTransaction(function () use ($command, $parent): Comment|DomainErrors {
-            $error = $this->writeGuard->lockAndCheck($parent, 'body');
+            $document = $parent->version->document;
+            $this->documents->lockForVerdict($document);
+            $refusal = $this->documentWriteGuard->admit($document->id ?? throw new \LogicException('A persisted document has an id.'), null);
+            if (null !== $refusal) {
+                return new DomainErrors(['body' => $refusal]);
+            }
+            $error = $this->writeGuard->checkLocked($parent, 'body');
             if (null !== $error) {
                 return $error;
             }

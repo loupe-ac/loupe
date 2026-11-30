@@ -43,7 +43,7 @@ final class DocumentTriggersTest extends KernelTestCase
         parent::tearDown();
     }
 
-    public function testTheShippedAppHasNoDocumentRuleAndQueuesNothing(): void
+    public function test_the_shipped_app_has_no_document_rule_and_queues_nothing(): void
     {
         $evaluations = self::getContainer()->get(DocumentEvaluations::class);
         self::assertInstanceOf(DocumentEvaluations::class, $evaluations);
@@ -51,7 +51,7 @@ final class DocumentTriggersTest extends KernelTestCase
         self::assertFalse($evaluations->isOn());
     }
 
-    public function testTheContainerKnowsTheDocumentSubject(): void
+    public function test_the_container_knows_the_document_subject(): void
     {
         $subjects = $this->service(WorkSubjectHandlers::class);
 
@@ -59,19 +59,19 @@ final class DocumentTriggersTest extends KernelTestCase
         self::assertInstanceOf(DocumentWorkSubjectHandler::class, $subjects->for('document'));
     }
 
-    public function testTheDueDocumentTaskRunsEveryMinute(): void
+    public function test_the_due_document_task_runs_every_minute(): void
     {
         self::assertSame('* * * * *', ScheduledTasks::cronExpressions(self::getContainer())[EvaluateDueDocumentsTask::class] ?? null);
     }
 
-    public function testEachDocumentGetsOneMessage(): void
+    public function test_each_document_gets_one_message(): void
     {
         $this->trigger()->forDocuments([$this->documentId, $this->documentId->toRfc4122()]);
 
         self::assertEquals([new EvaluateDocument($this->documentId->toRfc4122())], $this->bus->messages);
     }
 
-    public function testADueRetryAsksForAnEvaluationOnlyOnceItIsDue(): void
+    public function test_a_due_retry_asks_for_an_evaluation_only_once_it_is_due(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -88,10 +88,10 @@ final class DocumentTriggersTest extends KernelTestCase
         self::assertSame(DocumentRuleOutcome::Live, $this->existingRow()->outcome);
     }
 
-    public function testTheActivationPassRunsOnceForEachRule(): void
+    public function test_the_activation_pass_runs_once_for_each_rule(): void
     {
         $other = Uuid::v7();
-        $source = $this->changesRequested([$this->documentId, $other]);
+        $source = new RecordingChangesRequestedSince([$this->documentId, $other]);
 
         self::assertSame(2, ($this->dueHandler([$source]))(new EvaluateDueWorkflowDocumentsCommand()));
         self::assertSame(0, ($this->dueHandler([$source]))(new EvaluateDueWorkflowDocumentsCommand()));
@@ -101,14 +101,14 @@ final class DocumentTriggersTest extends KernelTestCase
         self::assertEquals($this->clock->now(), $this->baseline()->activatedAt);
     }
 
-    public function testNoSourceLeavesTheRuleToActivateLater(): void
+    public function test_no_source_leaves_the_rule_to_activate_later(): void
     {
         self::assertSame(0, ($this->dueHandler([]))(new EvaluateDueWorkflowDocumentsCommand()));
 
         self::assertNull($this->baseline()->activatedAt);
     }
 
-    public function testTheSubjectHandlerKnowsOnlyTheDocumentsOfTheProject(): void
+    public function test_the_subject_handler_knows_only_the_documents_of_the_project(): void
     {
         $handler = new DocumentWorkSubjectHandler($this->directory(), $this->trigger());
 
@@ -117,7 +117,7 @@ final class DocumentTriggersTest extends KernelTestCase
         self::assertFalse($handler->subjectExists($this->project, Uuid::v7()));
     }
 
-    public function testEachEndAndEachChangeOfADocumentRequestAsksForAnEvaluation(): void
+    public function test_each_end_and_each_change_of_a_document_request_asks_for_an_evaluation(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -133,7 +133,7 @@ final class DocumentTriggersTest extends KernelTestCase
         self::assertCount(3, $this->bus->dispatched(EvaluateDocument::class));
     }
 
-    public function testTheMessageReachesThePassWhichEndsTheRowOfARemovedRule(): void
+    public function test_the_message_reaches_the_pass_which_ends_the_row_of_a_removed_rule(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -148,7 +148,7 @@ final class DocumentTriggersTest extends KernelTestCase
         self::assertSame(WorkRequestState::Cancelled, $request->state);
     }
 
-    public function testTheSwitchOnOfTheAutomationAsksForTheHeldDocuments(): void
+    public function test_the_switch_on_of_the_automation_asks_for_the_held_documents(): void
     {
         $this->em()->persist(new BoardAutomationSettings($this->project, enabled: false));
         $this->em()->flush();
@@ -172,26 +172,5 @@ final class DocumentTriggersTest extends KernelTestCase
     private function dueHandler(array $sources): EvaluateDueWorkflowDocumentsHandler
     {
         return new EvaluateDueWorkflowDocumentsHandler($this->states(), $this->service(DocumentRuleBaselineRepository::class), $this->appRules(), $this->trigger(), $this->em(), $this->clock, $this->logger, $sources);
-    }
-
-    /** @param list<Uuid> $documentIds */
-    private function changesRequested(array $documentIds): ChangesRequestedSince
-    {
-        return new class($documentIds) implements ChangesRequestedSince {
-            public ?\DateTimeImmutable $since = null;
-
-            /** @param list<Uuid> $documentIds */
-            public function __construct(private readonly array $documentIds)
-            {
-            }
-
-            #[\Override]
-            public function documentIds(\DateTimeImmutable $since): array
-            {
-                $this->since = $since;
-
-                return $this->documentIds;
-            }
-        };
     }
 }

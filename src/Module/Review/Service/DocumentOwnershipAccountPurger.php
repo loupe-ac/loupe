@@ -7,7 +7,9 @@ namespace App\Module\Review\Service;
 use App\Module\Account\Deletion\AccountDataPurgerInterface;
 use App\Module\Account\Deletion\AccountDeletionCleanup;
 use App\Module\Account\Entity\User;
+use App\Module\Workflow\Contract\WorkflowRowCleanup;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\Uid\Uuid;
 
 /**
  * Documents the user owns inside OTHER owners' projects. The schema permits
@@ -38,6 +40,7 @@ final readonly class DocumentOwnershipAccountPurger implements AccountDataPurger
 {
     public function __construct(
         private EntityManagerInterface $em,
+        private WorkflowRowCleanup $workflowRows,
     ) {
     }
 
@@ -90,6 +93,10 @@ final readonly class DocumentOwnershipAccountPurger implements AccountDataPurger
             'DELETE FROM decision_answers WHERE document_id IN (SELECT id FROM documents WHERE owner_id = :id)',
             ['id' => $id],
         );
+        $this->workflowRows->forgetDocuments(array_map(
+            static fn (mixed $documentId): Uuid => Uuid::fromString((string) $documentId),
+            $conn->fetchFirstColumn('SELECT id FROM documents WHERE owner_id = :id', ['id' => $id]),
+        ));
         $conn->executeStatement('DELETE FROM documents WHERE owner_id = :id', ['id' => $id]);
     }
 }

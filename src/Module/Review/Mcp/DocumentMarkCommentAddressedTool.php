@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Module\Review\Mcp;
 
+use App\Exception\DomainErrors;
 use App\Mcp\ResolvesBoundProject;
 use App\Module\Project\Security\AuthenticatedProjectResolver;
 use App\Module\Review\Command\MarkCommentIdsAddressedCommand;
@@ -24,6 +25,7 @@ final readonly class DocumentMarkCommentAddressedTool
     public function __construct(
         private MarkCommentIdsAddressedHandler $markCommentsAddressed,
         private AuthenticatedProjectResolver $projectResolver,
+        private ToolCallErrorMessages $errorMessages,
     ) {
     }
 
@@ -47,6 +49,8 @@ final readonly class DocumentMarkCommentAddressedTool
             $result = ($this->markCommentsAddressed)(new MarkCommentIdsAddressedCommand($project, array_values($commentIds)));
         } catch (ToolCallException $e) {
             throw $e;
+        } catch (DomainErrors $e) {
+            throw $this->errorMessages->forAgent($e);
         } catch (\Throwable $e) {
             throw new ToolCallException('The comments could not be marked as addressed. The error has been logged.', previous: $e);
         }

@@ -34,7 +34,7 @@ final class DocumentPassTest extends KernelTestCase
         parent::tearDown();
     }
 
-    public function testATrueRuleOpensOneRequestForTheVerdict(): void
+    public function test_a_true_rule_opens_one_request_for_the_verdict(): void
     {
         $review = $this->world->requestChanges();
 
@@ -54,7 +54,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertSame([], $this->ended);
     }
 
-    public function testAFalseRuleStoresNothing(): void
+    public function test_a_false_rule_stores_nothing(): void
     {
         $this->pass();
 
@@ -62,7 +62,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertSame([], $this->requests());
     }
 
-    public function testARuleWithNoBaselineActsOnNothing(): void
+    public function test_a_rule_with_no_baseline_acts_on_nothing(): void
     {
         $this->em()->getConnection()->executeStatement('DELETE FROM document_rule_baselines');
         $this->world->requestChanges();
@@ -74,7 +74,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertContains('workflow.document_rule_without_baseline', array_column($this->logger->records, 'message'));
     }
 
-    public function testAVerdictOlderThanTheBaselineStartsNothing(): void
+    public function test_a_verdict_older_than_the_baseline_starts_nothing(): void
     {
         $this->world->requestChanges('2026-10-02 10:59:59');
 
@@ -84,7 +84,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertSame([], $this->requests());
     }
 
-    public function testARuleThatCannotReadItsFactsWaits(): void
+    public function test_a_rule_that_cannot_read_its_facts_waits(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -96,7 +96,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertSame(WorkRequestState::Open, $this->rowRequest()->state);
     }
 
-    public function testANewerVerdictCancelsTheLiveRequestAndOpensAnother(): void
+    public function test_a_newer_verdict_cancels_the_live_request_and_opens_another(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -111,7 +111,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertCount(2, $this->requests());
     }
 
-    public function testACoveredVerdictCancelsTheRunAndAnUncoveredOneOpensAnother(): void
+    public function test_a_covered_verdict_cancels_the_run_and_an_uncovered_one_opens_another(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -141,7 +141,7 @@ final class DocumentPassTest extends KernelTestCase
     }
 
     #[DataProvider('replacements')]
-    public function testAReplacedVerdictStopsTheRun(VerdictReplacement $replacement): void
+    public function test_a_replaced_verdict_stops_the_run(VerdictReplacement $replacement): void
     {
         $review = $this->world->requestChanges();
         $this->pass();
@@ -167,7 +167,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertNull($this->existingRow()->stopCause);
     }
 
-    public function testADocumentWithNoBridgeEndsTheRunAndServesAgainLater(): void
+    public function test_a_document_with_no_bridge_ends_the_run_and_serves_again_later(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -186,7 +186,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertCount(2, $this->requests());
     }
 
-    public function testTheOwnVersionOfTheRunStopsNothingAndTheRowIsDoneWhateverTheEnd(): void
+    public function test_the_own_version_of_the_run_stops_nothing_and_the_row_is_done_whatever_the_end(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -207,7 +207,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertCount(1, $this->requests(), 'A run that wrote its version is never retried.');
     }
 
-    public function testADoneRequestWithNoVersionFails(): void
+    public function test_a_done_request_with_no_version_fails(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -221,7 +221,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertEquals([new DocumentRevisionFailed($this->projectId(), $this->documentId, TestDocumentRules::RULE_ID, 'no-version')], $this->ended);
     }
 
-    public function testARefusalRetriesAfterEachBackoffAndThenFails(): void
+    public function test_a_refusal_retries_after_each_backoff_and_then_fails(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -264,7 +264,7 @@ final class DocumentPassTest extends KernelTestCase
     }
 
     #[DataProvider('endsWithNoRetry')]
-    public function testOtherEndsFailAtOnce(WorkRequestState $state, ?string $reason, string $expected): void
+    public function test_other_ends_fail_at_once(WorkRequestState $state, ?string $reason, string $expected): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -285,7 +285,7 @@ final class DocumentPassTest extends KernelTestCase
     }
 
     #[DataProvider('personEnds')]
-    public function testAFailedRowEndsWithItsVerdict(VerdictReplacement $replacement): void
+    public function test_a_failed_row_ends_with_its_verdict(VerdictReplacement $replacement): void
     {
         $review = $this->world->requestChanges();
         $this->pass();
@@ -299,7 +299,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertNull($this->existingRow()->reason);
     }
 
-    public function testAFailedRowStaysAfterANewVersionOfTheOwner(): void
+    public function test_a_failed_row_stays_after_a_new_version_of_the_owner(): void
     {
         $review = $this->world->requestChanges();
         $this->pass();
@@ -312,7 +312,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertSame(DocumentRuleOutcome::Failed, $this->existingRow()->outcome);
     }
 
-    public function testAutomationOffHoldsTheVerdictAndTheSwitchOnServesIt(): void
+    public function test_automation_off_holds_the_verdict_and_the_switch_on_serves_it(): void
     {
         $settings = new BoardAutomationSettings($this->project, enabled: false);
         $this->em()->persist($settings);
@@ -338,7 +338,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertCount(1, $this->requests());
     }
 
-    public function testAutomationOffStillCancelsTheRunOfAnOlderVerdict(): void
+    public function test_automation_off_still_cancels_the_run_of_an_older_verdict(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -353,7 +353,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertSame(DocumentRuleOutcome::Held, $this->existingRow()->outcome);
     }
 
-    public function testAWorkHoldStillOpensTheRequestAndMarksIt(): void
+    public function test_a_work_hold_still_opens_the_request_and_marks_it(): void
     {
         $this->workHolds->held = true;
         $this->world->requestChanges();
@@ -364,7 +364,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertNotNull($this->rowRequest()->workHoldSince);
     }
 
-    public function testASettleOfARequestThatTheRowNoLongerNamesChangesNothing(): void
+    public function test_a_settle_of_a_request_that_the_row_no_longer_names_changes_nothing(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -382,7 +382,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertSame(DocumentRuleOutcome::Live, $this->existingRow()->outcome);
     }
 
-    public function testARemovedDocumentTakesItsRowsAndItsRequest(): void
+    public function test_a_removed_document_takes_its_rows_and_its_request(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -399,7 +399,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertSame($request->id?->toRfc4122(), $this->requests()[0]->id?->toRfc4122());
     }
 
-    public function testARetryHoldsTheFailedRowAndTheRuleDecidesAgain(): void
+    public function test_a_retry_holds_the_failed_row_and_the_rule_decides_again(): void
     {
         $this->world->requestChanges();
         $this->pass();
@@ -417,7 +417,7 @@ final class DocumentPassTest extends KernelTestCase
         self::assertCount(2, $this->requests());
     }
 
-    public function testARetryRefusesAReplacedVerdictAndARowThatDidNotFail(): void
+    public function test_a_retry_refuses_a_replaced_verdict_and_a_row_that_did_not_fail(): void
     {
         $this->world->requestChanges();
         $this->pass();

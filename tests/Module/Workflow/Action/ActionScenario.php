@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Module\Workflow\Action;
 
-use App\Module\Board\Workflow\BoardStageDocumentSelector;
 use App\Module\Board\Entity\Card;
 use App\Module\Board\Entity\CardEventKind;
 use App\Module\Board\Entity\CardPullRequest;
@@ -13,6 +12,7 @@ use App\Module\Board\Repository\CardEventRepository;
 use App\Module\Board\Repository\CardPullRequestRepository;
 use App\Module\Board\Repository\CardRepository;
 use App\Module\Board\Service\CardPullRequests;
+use App\Module\Board\Workflow\BoardStageDocumentSelector;
 use App\Module\Board\Workflow\WorkRequestContexts;
 use App\Module\Board\Workflow\WorkRequestOpener;
 use App\Module\Bridge\Command\OpenWorkRequestHandler;

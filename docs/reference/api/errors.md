@@ -212,6 +212,14 @@ A discovery run is open on this project. The answer holds `runId`, the id of tha
 
 An archived document cannot be published. Restore it first.
 
+### document_run_other_document
+
+This run revises one document, and it may change no other.
+
+### document_run_stopped
+
+This run was stopped, so it may change the document no more. End the run.
+
 ### epic_children_open
 
 This epic has open child cards. Move each of them to a terminal column first.

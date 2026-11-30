@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Module\Workflow\DocumentRules;
 
+use App\Module\Board\Workflow\Condition\CardDocumentChangesRequested;
+use App\Module\Bridge\Metric\BuiltInMetricKeys;
 use App\Module\Workflow\Action\Actions;
 use App\Module\Workflow\Action\PauseCard;
 use App\Module\Workflow\Condition\CardInSlot;
@@ -19,14 +21,12 @@ use App\Module\Workflow\Template\Template;
 use App\Module\Workflow\Template\TemplateMetricParser;
 use App\Module\Workflow\Template\TemplateParser;
 use App\Module\Workflow\Template\TemplatePrompts;
-use App\Module\Board\Workflow\Condition\CardDocumentChangesRequested;
-use App\Module\Bridge\Metric\BuiltInMetricKeys;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class DocumentRuleParserTest extends TestCase
 {
-    public function testADocumentRuleParses(): void
+    public function test_a_document_rule_parses(): void
     {
         $rules = self::parser()->parseAppDocumentRules(['documentRules' => [TestDocumentRules::rule()]]);
 
@@ -39,27 +39,27 @@ final class DocumentRuleParserTest extends TestCase
         self::assertSame([2, 3], $rules[0]->backoffMinutes);
     }
 
-    public function testTheListIsOptionalAndTheAppRulesAcceptTheKey(): void
+    public function test_the_list_is_optional_and_the_app_rules_accept_the_key(): void
     {
         self::assertSame([], self::parser()->parseAppDocumentRules([]));
         self::assertSame([], self::parser()->parseAppRules(['rules' => [], 'documentRules' => []]));
     }
 
-    public function testACardConditionInADocumentRuleFails(): void
+    public function test_a_card_condition_in_a_document_rule_fails(): void
     {
         $rule = ['when' => ['not' => ['card.in_slot' => ['slot' => '@backlog']]]] + TestDocumentRules::rule();
 
         self::assertErrors(['a document rule takes document conditions only'], static fn () => self::parser()->parseAppDocumentRules(['documentRules' => [$rule]]));
     }
 
-    public function testADocumentConditionInACardRuleFails(): void
+    public function test_a_document_condition_in_a_card_rule_fails(): void
     {
         $rule = ['id' => 'r', 'when' => ['test.document.changes_requested' => []], 'then' => ['pause' => ['reason' => 'x']]];
 
         self::assertErrors(['only a document rule takes this condition'], static fn () => self::parser()->parseAppRules(['rules' => [$rule]]));
     }
 
-    public function testRevisesDocumentTagsNamesTheRequestRulesThatRequireTheTag(): void
+    public function test_revises_document_tags_names_the_request_rules_that_require_the_tag(): void
     {
         $changes = new ConditionLeaf(new CardDocumentChangesRequested(), ['tag' => 'tech-design']);
         $request = new ActionCall('request', ['kind' => 'revise']);
@@ -80,7 +80,7 @@ final class DocumentRuleParserTest extends TestCase
      * @param array<string, mixed> $change
      */
     #[DataProvider('invalidRules')]
-    public function testAnInvalidRuleFails(array $change, string $error): void
+    public function test_an_invalid_rule_fails(array $change, string $error): void
     {
         $rule = array_merge(TestDocumentRules::rule(), $change);
 
@@ -101,7 +101,7 @@ final class DocumentRuleParserTest extends TestCase
         yield 'retries with no wait' => [['then' => ['request' => $request + ['retries' => ['on' => ['failed']]]]], 'parameter "retries"'];
     }
 
-    public function testADuplicateIdFails(): void
+    public function test_a_duplicate_id_fails(): void
     {
         self::assertErrors(['duplicate rule id'], static fn () => self::parser()->parseAppDocumentRules(['documentRules' => [TestDocumentRules::rule(), TestDocumentRules::rule()]]));
     }

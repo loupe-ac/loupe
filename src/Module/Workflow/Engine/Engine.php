@@ -18,7 +18,6 @@ use App\Module\Workflow\Contract\Actor;
 use App\Module\Workflow\Contract\BlockerHoldChanged;
 use App\Module\Workflow\Contract\CardDirectory;
 use App\Module\Workflow\Contract\CardPauses;
-use App\Module\Workflow\Contract\CardSnapshot;
 use App\Module\Workflow\Contract\DocumentEvaluations;
 use App\Module\Workflow\Contract\DocumentFacts;
 use App\Module\Workflow\Contract\Facts;

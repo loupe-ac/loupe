@@ -185,7 +185,7 @@ final readonly class TemplateParser
 
             $then = $entry['then'] ?? null;
             $request = \is_array($then) && ['request'] === array_keys($then) ? $then['request'] : null;
-            if (!\is_array($request) || !self::isMap($request)) {
+            if (!\is_array($request)) {
                 $errors[] = $where.' then: must hold one "request" map';
                 continue;
             }
@@ -236,7 +236,7 @@ final readonly class TemplateParser
             return [[], []];
         }
 
-        return [array_values($on), $backoff];
+        return [$on, $backoff];
     }
 
     /**

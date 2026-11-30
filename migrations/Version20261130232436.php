@@ -9,6 +9,7 @@ use Doctrine\Migrations\AbstractMigration;
 
 final class Version20261130232436 extends AbstractMigration
 {
+    #[\Override]
     public function getDescription(): string
     {
         return 'Let a workflow rule state belong to a document, and add the document rule baselines';
@@ -30,6 +31,7 @@ final class Version20261130232436 extends AbstractMigration
         $this->addSql('ALTER TABLE workflow_rule_states ADD CONSTRAINT chk_workflow_rule_states_subject CHECK ((card_id IS NULL) <> (document_id IS NULL))');
     }
 
+    #[\Override]
     public function down(Schema $schema): void
     {
         $this->addSql('DELETE FROM workflow_rule_states WHERE card_id IS NULL');

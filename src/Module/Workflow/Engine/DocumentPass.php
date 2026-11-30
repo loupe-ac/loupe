@@ -87,17 +87,21 @@ final readonly class DocumentPass
 
         $this->running[$key] = false;
         try {
-            /** @var list<DocumentRevisionFinished|DocumentRevisionFailed> $ended */
-            $ended = $this->em->wrapInTransaction(fn (): array => $this->evaluateLocked($documentId, $now));
-            foreach ($ended as $event) {
-                $this->events->dispatch($event);
-            }
+            $this->evaluateOnce($documentId, $now);
             $again = $this->running[$key];
         } finally {
             unset($this->running[$key]);
         }
         if ($again) {
             $this->evaluate($documentId, $now);
+        }
+    }
+
+    private function evaluateOnce(Uuid $documentId, \DateTimeImmutable $now): void
+    {
+        $ended = $this->em->wrapInTransaction(fn (): array => $this->evaluateLocked($documentId, $now));
+        foreach ($ended as $event) {
+            $this->events->dispatch($event);
         }
     }
 

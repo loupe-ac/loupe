@@ -1398,6 +1398,14 @@
                 <source>review.revise.flash.success</source>
                 <target>New version saved.</target>
             </trans-unit>
+            <trans-unit id="workflow.document_write.error.other_document">
+                <source>workflow.document_write.error.other_document</source>
+                <target>This run revises one document, and it may change no other.</target>
+            </trans-unit>
+            <trans-unit id="workflow.document_write.error.run_stopped">
+                <source>workflow.document_write.error.run_stopped</source>
+                <target>This run was stopped, so it may change the document no more.</target>
+            </trans-unit>
             <trans-unit id="review.revise.error.stale_version">
                 <source>review.revise.error.stale_version</source>
                 <target>The document has a newer version. Compare it with your draft before you save a revision.</target>

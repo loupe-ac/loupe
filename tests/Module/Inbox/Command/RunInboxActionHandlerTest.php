@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Tests\Module\Inbox\Command;
 
 use App\Exception\DomainErrors;
-use App\Module\Board\Workflow\BoardStageDocumentSelector;
 use App\Module\Board\Command\CreateCardCommand;
 use App\Module\Board\Command\CreateCardHandler;
 use App\Module\Board\Command\PauseCardCommand;
@@ -15,6 +14,7 @@ use App\Module\Board\Entity\CardPullRequest;
 use App\Module\Board\Entity\Forge;
 use App\Module\Board\Repository\CardRepository;
 use App\Module\Board\Service\BoardAutomation;
+use App\Module\Board\Workflow\BoardStageDocumentSelector;
 use App\Module\Board\Workflow\WorkRequestContexts;
 use App\Module\Board\Workflow\WorkRequestOpener;
 use App\Module\Bridge\Command\CancelBridgeCommandHandler;

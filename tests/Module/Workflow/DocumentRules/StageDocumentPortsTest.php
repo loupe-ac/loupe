@@ -24,7 +24,7 @@ final class StageDocumentPortsTest extends KernelTestCase
 {
     use WorkflowProjects;
 
-    public function testTheSelectorFiltersByTagAndStatus(): void
+    public function test_the_selector_filters_by_tag_and_status(): void
     {
         $facts = new Facts(new \DateTimeImmutable(), null, null, null, [DocumentsFacts::class => new DocumentsFacts([
             new DocumentFacts(['tech-design'], 'changes-requested', 'a'),
@@ -38,7 +38,7 @@ final class StageDocumentPortsTest extends KernelTestCase
         self::assertSame(['a', 'b'], $ids($selector->select($facts, 'tech-design', null)));
     }
 
-    public function testLiveRuleWorkNamesTheDocumentOfTheLiveRequest(): void
+    public function test_live_rule_work_names_the_document_of_the_live_request(): void
     {
         $project = $this->workflowProject('live-rule');
         $cardId = Uuid::v7();

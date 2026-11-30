@@ -12209,6 +12209,22 @@ components:
         status: 409
         code: comment_deleted
         detail: This thread is deleted. The owner must restore it first.
+    DocumentRunStopped:
+      summary: document_run_stopped
+      value:
+        type: https://loupe.ac/docs/reference/api/errors#document_run_stopped
+        title: Run stopped
+        status: 409
+        code: document_run_stopped
+        detail: This run was stopped, so it may change the document no more. End the run.
+    DocumentRunOtherDocument:
+      summary: document_run_other_document
+      value:
+        type: https://loupe.ac/docs/reference/api/errors#document_run_other_document
+        title: Other document
+        status: 409
+        code: document_run_other_document
+        detail: This run revises one document, and it may change no other.
     CommentSuperseded:
       summary: comment_superseded
       value:
@@ -13137,7 +13153,7 @@ components:
             document_archived:
               $ref: '#/components/examples/DocumentArchived'
     E409SeriesOrdinalTakenSeriesNameTakenWorkWithdrawnAnd2More:
-      description: 'Refused: `series_ordinal_taken`, `series_name_taken`, `idempotency_key_reused`, `idempotency_in_progress`.'
+      description: 'Refused: `series_ordinal_taken`, `series_name_taken`, `document_run_stopped`, `document_run_other_document`, `idempotency_key_reused`, `idempotency_in_progress`.'
       headers:
         RateLimit-Limit:
           $ref: '#/components/headers/RateLimit-Limit'
@@ -13154,6 +13170,10 @@ components:
               $ref: '#/components/examples/SeriesOrdinalTaken'
             series_name_taken:
               $ref: '#/components/examples/SeriesNameTaken'
+            document_run_stopped:
+              $ref: '#/components/examples/DocumentRunStopped'
+            document_run_other_document:
+              $ref: '#/components/examples/DocumentRunOtherDocument'
             idempotency_key_reused:
               $ref: '#/components/examples/IdempotencyKeyReused'
             idempotency_in_progress:
@@ -13325,7 +13345,7 @@ components:
             route_not_found:
               $ref: '#/components/examples/RouteNotFound'
     E409CommentVersionStaleCommentDeletedIdempotencyKeyReusedAnd1More:
-      description: 'Refused: `comment_version_stale`, `comment_deleted`, `idempotency_key_reused`, `idempotency_in_progress`.'
+      description: 'Refused: `comment_version_stale`, `comment_deleted`, `document_run_stopped`, `document_run_other_document`, `idempotency_key_reused`, `idempotency_in_progress`.'
       headers:
         RateLimit-Limit:
           $ref: '#/components/headers/RateLimit-Limit'
@@ -13342,12 +13362,16 @@ components:
               $ref: '#/components/examples/CommentVersionStale'
             comment_deleted:
               $ref: '#/components/examples/CommentDeleted'
+            document_run_stopped:
+              $ref: '#/components/examples/DocumentRunStopped'
+            document_run_other_document:
+              $ref: '#/components/examples/DocumentRunOtherDocument'
             idempotency_key_reused:
               $ref: '#/components/examples/IdempotencyKeyReused'
             idempotency_in_progress:
               $ref: '#/components/examples/IdempotencyInProgress'
     E409CommentSupersededCommentAlreadyResolvedCommentDeleted:
-      description: 'Refused: `comment_superseded`, `comment_already_resolved`, `comment_deleted`.'
+      description: 'Refused: `comment_superseded`, `comment_already_resolved`, `comment_deleted`, `document_run_stopped`, `document_run_other_document`.'
       headers:
         RateLimit-Limit:
           $ref: '#/components/headers/RateLimit-Limit'
@@ -13366,6 +13390,10 @@ components:
               $ref: '#/components/examples/CommentAlreadyResolved'
             comment_deleted:
               $ref: '#/components/examples/CommentDeleted'
+            document_run_stopped:
+              $ref: '#/components/examples/DocumentRunStopped'
+            document_run_other_document:
+              $ref: '#/components/examples/DocumentRunOtherDocument'
     E404ProjectNotFoundFeedbackNotFoundRouteNotFound:
       description: 'Refused: `project_not_found`, `feedback_not_found`, `route_not_found`.'
       headers:

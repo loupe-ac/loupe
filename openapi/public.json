@@ -19530,7 +19530,7 @@
                         }
                     },
                     "409": {
-                        "description": "Refused: `series_ordinal_taken`, `series_name_taken`, `idempotency_key_reused`, `idempotency_in_progress`.",
+                        "description": "Refused: `series_ordinal_taken`, `series_name_taken`, `document_run_stopped`, `document_run_other_document`, `idempotency_key_reused`, `idempotency_in_progress`.",
                         "headers": {
                             "RateLimit-Limit": {
                                 "$ref": "#/components/headers/RateLimit-Limit"
@@ -20294,7 +20294,7 @@
                         }
                     },
                     "409": {
-                        "description": "Refused: `comment_superseded`, `comment_already_resolved`, `comment_deleted`.",
+                        "description": "Refused: `comment_superseded`, `comment_already_resolved`, `comment_deleted`, `document_run_stopped`, `document_run_other_document`.",
                         "headers": {
                             "RateLimit-Limit": {
                                 "$ref": "#/components/headers/RateLimit-Limit"
@@ -21078,7 +21078,7 @@
                         }
                     },
                     "409": {
-                        "description": "Refused: `comment_version_stale`, `comment_deleted`, `idempotency_key_reused`, `idempotency_in_progress`.",
+                        "description": "Refused: `comment_version_stale`, `comment_deleted`, `document_run_stopped`, `document_run_other_document`, `idempotency_key_reused`, `idempotency_in_progress`.",
                         "headers": {
                             "RateLimit-Limit": {
                                 "$ref": "#/components/headers/RateLimit-Limit"
