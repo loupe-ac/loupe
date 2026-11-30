@@ -446,6 +446,36 @@ final class BridgeHeartbeatApiTest extends WebTestCase
         );
     }
 
+    public function test_the_temporary_mark_is_stored_only_when_true_and_on_the_account_of_a_failing_row_alone(): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        $owner = $this->user($em, 'heartbeat-temporary@example.com');
+        $raw = $this->agentToken($client, $owner);
+        $bridgeId = (string) Uuid::v4();
+        $projectId = (string) Uuid::v7();
+        $failed = ['projectId' => $projectId, 'reason' => 'codex plugins could not be read'];
+
+        $this->put($client, $bridgeId, $raw, ['projects' => [], 'cliVersion' => 'b4e39aa7', 'accounts' => [
+            self::account(['name' => 'slow', 'state' => 'failing', 'reason' => 'login check timed out', 'temporary' => true]),
+            self::account(['name' => 'broken', 'state' => 'failing', 'reason' => 'not logged in', 'temporary' => false]),
+            self::account(['name' => 'ready', 'temporary' => true, 'failedProjects' => [$failed + ['temporary' => true]]]),
+            self::account(['name' => 'other', 'failedProjects' => [$failed + ['temporary' => false], $failed]]),
+        ]]);
+
+        self::assertResponseStatusCodeSame(200);
+        $row = static fn (string $name, string $state, ?string $reason): array => ['name' => $name, 'harness' => 'claude-code', 'state' => $state, 'reason' => $reason, 'used' => true];
+        self::assertSame(
+            [
+                $row('slow', 'failing', 'login check timed out') + ['temporary' => true],
+                $row('broken', 'failing', 'not logged in'),
+                $row('ready', 'ready', null) + ['failedProjects' => [$failed + ['temporary' => true]]],
+                $row('other', 'ready', null) + ['failedProjects' => [$failed, $failed]],
+            ],
+            $this->bridge($owner, $bridgeId)->accounts,
+        );
+    }
+
     public function test_a_failed_project_with_a_bad_id_fails_the_heartbeat(): void
     {
         $client = static::createClient();

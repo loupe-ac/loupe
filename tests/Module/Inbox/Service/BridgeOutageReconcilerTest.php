@@ -570,6 +570,70 @@ final class BridgeOutageReconcilerTest extends KernelTestCase
         self::assertSame(1, $this->itemCount());
     }
 
+    public function test_a_timed_out_check_says_the_bridge_checks_it_again_and_a_fault_keeps_its_text(): void
+    {
+        $this->waitingRequest($this->card, '2026-10-16 11:00:00');
+        $bridge = $this->bridge(seenSecondsAgo: 10);
+        $bridge->name = 'macbookpro';
+        $this->accounts($bridge, ['home' => 'not logged in', 'work' => 'login check timed out'], temporary: ['home' => false, 'work' => true]);
+
+        $this->reconciler->reconcile($this->project);
+
+        self::assertSame(
+            self::ONLINE_INTRO."\n\n- Card 12: Ship it\n\n* ".$this->accountLine('home', 'not logged in')."\n* ".$this->timedOutLine('work', 'login check timed out'),
+            $this->bodyOf($this->onlyOutage()->item),
+        );
+    }
+
+    public function test_a_stored_failure_with_no_mark_keeps_the_text_of_a_fault(): void
+    {
+        $this->waitingRequest($this->card, '2026-10-16 11:00:00');
+        $bridge = $this->bridge(seenSecondsAgo: 10);
+        $bridge->name = 'macbookpro';
+        $this->accounts($bridge, ['work' => 'login check timed out']);
+        self::assertArrayNotHasKey('temporary', $bridge->accounts[0]['failedProjects'][0] ?? []);
+
+        $this->reconciler->reconcile($this->project);
+
+        self::assertStringEndsWith("\n\n* ".$this->accountLine('work', 'login check timed out'), $this->bodyOf($this->onlyOutage()->item));
+    }
+
+    public function test_an_open_notice_is_rewritten_when_only_the_temporary_mark_changes(): void
+    {
+        $this->waitingRequest($this->card, '2026-10-16 11:00:00');
+        $bridge = $this->bridge(seenSecondsAgo: 10);
+        $bridge->name = 'macbookpro';
+        $this->accounts($bridge, ['work' => 'login check timed out'], temporary: ['work' => true]);
+        $this->reconciler->reconcile($this->project);
+        $item = $this->onlyOutage()->item;
+        self::assertStringEndsWith("\n\n* ".$this->timedOutLine('work', 'login check timed out'), $this->bodyOf($item));
+
+        $this->clock->sleep(60);
+        $this->accounts($bridge, ['work' => 'login check timed out']);
+        $this->reconciler->reconcile($this->project);
+
+        self::assertStringEndsWith("\n\n* ".$this->accountLine('work', 'login check timed out'), $this->bodyOf($item));
+        self::assertStringNotContainsString('checks it again', $this->bodyOf($item));
+        self::assertEquals(new \DateTimeImmutable('2026-10-16 12:01:00'), $item->updatedAt);
+    }
+
+    public function test_a_fault_and_a_timeout_that_differ_in_the_mark_alone_each_get_a_line(): void
+    {
+        $this->waitingRequest($this->card, '2026-10-16 11:00:00');
+        $bridge = $this->bridge(seenSecondsAgo: 10);
+        $bridge->name = 'macbookpro';
+        $failed = ['projectId' => (string) $this->project->id, 'reason' => 'login check timed out'];
+        $bridge->accounts = [['name' => 'work', 'harness' => 'claude', 'state' => 'ready', 'reason' => null, 'kinds' => ['implement'], 'failedProjects' => [$failed, $failed + ['temporary' => true]]]];
+        $this->em->flush();
+
+        $this->reconciler->reconcile($this->project);
+
+        self::assertStringEndsWith(
+            "\n\n* ".$this->accountLine('work', 'login check timed out')."\n* ".$this->timedOutLine('work', 'login check timed out'),
+            $this->bodyOf($this->onlyOutage()->item),
+        );
+    }
+
     public function test_a_reason_cannot_break_out_of_its_line_or_hide_text_as_markup(): void
     {
         $this->waitingRequest($this->card, '2026-10-16 11:00:00');
@@ -692,8 +756,11 @@ final class BridgeOutageReconcilerTest extends KernelTestCase
         return new Crawler('<div>'.$twig->createTemplate('{{ body|inbox_markdown }}')->render(['body' => $this->bodyOf($this->onlyOutage()->item)]).'</div>');
     }
 
-    /** @param array<string, ?string> $accounts the reason each account fails the project, or null when it passes, by account name */
-    private function accounts(Bridge $bridge, array $accounts): void
+    /**
+     * @param array<string, ?string> $accounts  the reason each account fails the project, or null when it passes, by account name
+     * @param array<string, bool>    $temporary the accounts that carry the temporary mark, by account name
+     */
+    private function accounts(Bridge $bridge, array $accounts, array $temporary = []): void
     {
         $bridge->accounts = array_map(
             fn (string $name, ?string $reason): array => [
@@ -702,7 +769,7 @@ final class BridgeOutageReconcilerTest extends KernelTestCase
                 'state' => 'ready',
                 'reason' => null,
                 'kinds' => ['implement'],
-                'failedProjects' => null === $reason ? [] : [['projectId' => (string) $this->project->id, 'reason' => $reason]],
+                'failedProjects' => null === $reason ? [] : [['projectId' => (string) $this->project->id, 'reason' => $reason] + (($temporary[$name] ?? false) ? ['temporary' => true] : [])],
             ],
             array_keys($accounts),
             array_values($accounts),
@@ -713,6 +780,11 @@ final class BridgeOutageReconcilerTest extends KernelTestCase
     private function accountLine(string $account, string $reason): string
     {
         return \sprintf('The account %s on macbookpro fails its check for this project: %s. Fix the account, then run `loupe bridge reload` on that machine.', $account, $reason);
+    }
+
+    private function timedOutLine(string $account, string $reason): string
+    {
+        return \sprintf('The check of the account %s on macbookpro timed out: %s. The bridge checks it again within 5 minutes.', $account, $reason);
     }
 
     private function refuse(Bridge $bridge, WorkRequest $request, ?string $account): void

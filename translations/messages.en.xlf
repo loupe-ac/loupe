@@ -6662,6 +6662,10 @@
                 <source>inbox.bridge_outage.body.failing_account</source>
                 <target>The account %account% on %bridge% fails its check for this project: %reason%. Fix the account, then run `loupe bridge reload` on that machine.</target>
             </trans-unit>
+            <trans-unit id="inbox.bridge_outage.body.failing_account_temporary">
+                <source>inbox.bridge_outage.body.failing_account_temporary</source>
+                <target>The check of the account %account% on %bridge% timed out: %reason%. The bridge checks it again within 5 minutes.</target>
+            </trans-unit>
             <trans-unit id="inbox.bridge_outage.body.remedy_online">
                 <source>inbox.bridge_outage.body.remedy_online</source>
                 <target>Map this kind of work in the bridge rule file, or set `appPrompts: true`. Run `loupe update` if the bridge is old.</target>

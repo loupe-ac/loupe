@@ -15555,6 +15555,11 @@
                         "nullable": true,
                         "default": null,
                         "maxLength": 200
+                    },
+                    "temporary": {
+                        "type": "boolean",
+                        "nullable": true,
+                        "default": null
                     }
                 },
                 "type": "object"
@@ -15626,6 +15631,11 @@
                         "maxItems": 500
                     },
                     "appPrompts": {
+                        "type": "boolean",
+                        "nullable": true,
+                        "default": null
+                    },
+                    "temporary": {
                         "type": "boolean",
                         "nullable": true,
                         "default": null
@@ -16015,7 +16025,7 @@
                         "default": null
                     },
                     "accounts": {
-                        "title": "The account rows as the bridge row stores them. A reason is kept for a\nfailing account alone. Null when the bridge sent no report.",
+                        "title": "The account rows as the bridge row stores them. A reason and its temporary\nmark are kept for a failing account alone. Null when the bridge sent no report.",
                         "type": "array",
                         "items": {
                             "$ref": "#/components/schemas/BridgeAccountInput"

@@ -295,7 +295,7 @@ final readonly class WorkTakers
                 continue;
             }
             foreach ($bridge->projectFailures($projectId, $workKind) as $failure) {
-                $accounts[] = new FailingAccount($bridge->label, $failure['account'], $failure['reason']);
+                $accounts[] = new FailingAccount($bridge->label, $failure['account'], $failure['reason'], $failure['temporary']);
             }
         }
 
