@@ -332,6 +332,25 @@ final class ExpireSubjectWorkRequestsHandlerTest extends KernelTestCase
      *
      * @param 'login'|null $cause
      */
+    public function test_a_login_that_fails_after_the_restart_pass_still_stops_the_timeout(): void
+    {
+        self::bootKernel();
+        self::getContainer()->set('clock', new MockClock(self::NOW));
+        $em = $this->em();
+        $project = $this->project($em, $this->user($em, 'expire-late-login@example.com'), 'Expire Late Login');
+        $this->loginBridge($em, $project, Bridge::ACCOUNT_CAUSE_LOGIN);
+        $request = $this->seedWorkRequest($em, $project, createdAt: new \DateTimeImmutable('2026-10-01 08:00:00'), subject: $this->analysis());
+        $subjects = new RecordingWorkSubjectHandler();
+        // The restart pass sees no login failure, as when the bridge reports it just after the pass.
+        $beforeTheReport = self::createStub(BridgeRepository::class);
+        $beforeTheReport->method('findProjectIdsWithLoginFailingAccount')->willReturn([]);
+
+        self::assertSame(0, $this->handler($subjects, $beforeTheReport)(new ExpireSubjectWorkRequestsCommand()));
+
+        $em->clear();
+        self::assertSame(WorkRequestState::Open, $em->find(WorkRequest::class, $request->id)?->state);
+    }
+
     private function loginBridge(EntityManagerInterface $em, Project $project, ?string $cause): Bridge
     {
         $bridge = $this->seedBridge($em, $project->owner, projects: [(string) $project->id], lastSeenAt: new \DateTimeImmutable('2026-10-01 11:59:50'));
@@ -349,7 +368,7 @@ final class ExpireSubjectWorkRequestsHandlerTest extends KernelTestCase
         return new WorkSubject(RecordingWorkSubjectHandler::TYPE, Uuid::v7());
     }
 
-    private function handler(RecordingWorkSubjectHandler $subjects): ExpireSubjectWorkRequestsHandler
+    private function handler(RecordingWorkSubjectHandler $subjects, ?BridgeRepository $bridges = null): ExpireSubjectWorkRequestsHandler
     {
         $withdraw = $this->withdraw($subjects);
 
@@ -357,7 +376,7 @@ final class ExpireSubjectWorkRequestsHandlerTest extends KernelTestCase
             $this->service(WorkRequestRepository::class),
             $withdraw,
             new UntakenSubjectWork($this->service(WorkLedger::class), $withdraw),
-            $this->service(BridgeRepository::class),
+            $bridges ?? $this->service(BridgeRepository::class),
             $this->service(WorkTakers::class),
             new MockClock(self::NOW),
             120,

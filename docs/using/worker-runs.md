@@ -205,8 +205,8 @@ session.
 The bridge also reports the account as failing with an expired login. See
 [the account list of a bridge](#bridge-health). Loupe then does these things:
 
-- It keeps the work that only this account can take open. No such request times
-  out or fails because no bridge can take it. A session that you start from
+- It keeps the work that only this account can take open. While the bridge is
+  online, no such request times out or fails because no bridge can take it. A session that you start from
   Loupe is the exception: it still expires after 2 minutes.
 - It opens one [login alert](inbox.md#login-alerts-of-bridge-accounts) in each
   project that the bridge follows, while the inbox is on.
