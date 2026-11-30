@@ -298,25 +298,16 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 	set.SetAccountProblems(accountsOff(accounts))
 	set.SetProjectProblems(projectsOff(accounts))
 
-	r := &router{
-		log:          bl.log,
-		accountUsage: usage.NewCollector(),
-		reach:        bridgeReach,
-		worker:       defaultWorkerOps(),
-		bridgeID:     bridgeID,
-		control:      control,
-		source:       newReloadSource(path, defaults, cfg, b.lock),
-		update:       b,
-		hookRunner:   newHookRunner(hookList, bridgeID, bl.log),
-		cursorFile:   cursorFile,
-		outboxDir:    outboxDir,
-		agent:        cfg.AgentAccount,
-		rulesPath:    path,
-		logPath:      bl.path,
-		lastError:    bl.last,
-		onRules:      ident.update,
-		recheckSoon:  anyTemporary(accounts),
-	}
+	r := newBridgeRouter(bl, bridgeID, accounts)
+	r.control = control
+	r.source = newReloadSource(path, defaults, cfg, b.lock)
+	r.update = b
+	r.hookRunner = newHookRunner(hookList, bridgeID, bl.log)
+	r.cursorFile = cursorFile
+	r.outboxDir = outboxDir
+	r.agent = cfg.AgentAccount
+	r.rulesPath = path
+	r.onRules = ident.update
 	r.entries = newRepositoryWatch(bl.log, path, r.rules)
 	pushLogin := checkAgentAccount(cmd.Context(), cfg.AgentAccount, bl.log)
 	if control != nil {
@@ -342,6 +333,23 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 	warnAccountsOff(r.log, accounts)
 
 	return subscribe(cmd, cfg, r)
+}
+
+// newBridgeRouter is the router of a bridge that starts with the account checks
+// accounts. A test needs it, because a nil recheckKick fails no reload and
+// never wakes the recheck loop.
+func newBridgeRouter(bl *bridgeLog, bridgeID string, accounts []accountResult) *router {
+	return &router{
+		log:          bl.log,
+		accountUsage: usage.NewCollector(),
+		reach:        bridgeReach,
+		worker:       defaultWorkerOps(),
+		bridgeID:     bridgeID,
+		logPath:      bl.path,
+		lastError:    bl.last,
+		recheckSoon:  anyTemporary(accounts),
+		recheckKick:  make(chan struct{}, 1),
+	}
 }
 
 // maxWorkersFlag stays declared, so a service that still passes it starts.

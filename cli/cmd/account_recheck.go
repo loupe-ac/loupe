@@ -13,7 +13,7 @@ import (
 // accountRecheckInterval is the time between two checks of the failing accounts.
 const accountRecheckInterval = 5 * time.Minute
 
-// accountRecheckSoon is the first wait after a start check that ran out of time.
+// accountRecheckSoon is the wait after a check that had a timeout.
 const accountRecheckSoon = 30 * time.Second
 
 // anyTemporary says whether a later check can pass a problem of results.
@@ -24,24 +24,27 @@ func anyTemporary(results []accountResult) bool {
 }
 
 // recheckLoop checks the failing accounts again, until ctx ends. Each wait
-// starts after the last check ends.
+// starts after the last check ends. A kick checks nothing, and starts a new
+// wait for the answer of a reload.
 func (r *router) recheckLoop(ctx context.Context) {
 	after := r.recheckAfter
 	if after == nil {
 		after = time.After
 	}
-	wait := accountRecheckInterval
-	if r.recheckSoon {
-		wait = accountRecheckSoon
-	}
 	for {
+		r.mu.Lock()
+		wait := accountRecheckInterval
+		if r.recheckSoon {
+			wait = accountRecheckSoon
+		}
+		r.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
 		case <-after(wait):
+			r.recheckAccounts(ctx)
+		case <-r.recheckKick:
 		}
-		r.recheckAccounts(ctx)
-		wait = accountRecheckInterval
 	}
 }
 
@@ -70,6 +73,11 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	}
 	off, projects := set.AccountsOff(), set.ProjectsOff()
 	nextOff, nextProjects := healOnly(off, projects, results)
+	// A healed account is not checked again, so its timeout must not keep the
+	// short wait. This stays above the return for an unchanged state.
+	r.recheckSoon = anyTemporary(slices.DeleteFunc(slices.Clone(results), func(a accountResult) bool {
+		return nextOff[a.name] == "" && len(nextProjects[a.name]) == 0
+	}))
 	if maps.Equal(off, nextOff) && maps.EqualFunc(projects, nextProjects, maps.Equal) {
 		r.mu.Unlock()
 
