@@ -198,7 +198,7 @@ type router struct {
 	recheckKick  chan struct{}
 
 	mu sync.Mutex
-	// recheckSoon is on when the last applied account check had a timeout.
+	// recheckSoon is on when the next recheck comes after accountRecheckSoon.
 	recheckSoon bool
 	// reloading is on while a reload builds its set. reloadKills holds each
 	// slug change seen meanwhile, and reloadGone each project found gone, so

@@ -13,7 +13,7 @@ import (
 // accountRecheckInterval is the time between two checks of the failing accounts.
 const accountRecheckInterval = 5 * time.Minute
 
-// accountRecheckSoon is the wait after a check that had a timeout.
+// accountRecheckSoon is the wait while a failing account has a timeout.
 const accountRecheckSoon = 30 * time.Second
 
 // anyTemporary says whether a later check can pass a problem of results.

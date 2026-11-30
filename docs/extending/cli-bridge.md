@@ -976,6 +976,11 @@ A check of a Codex account asks these questions:
    needs no login.
 5. Does Codex see the `loupe` MCP server in each project folder? The check runs
    `codex [-p profile] mcp get loupe --json` there.
+6. Does the Codex home hold each Loupe plugin that a project needs, and is it
+   enabled? A project also fails when the skill store holds no Codex version of a
+   package that it needs. The check reads the plugin list with
+   `codex plugin list --json`. It reads no list when the old Loupe skill folders
+   of the user home stand in for the plugins.
 
 The MCP check fails in these cases:
 

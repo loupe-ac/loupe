@@ -757,9 +757,10 @@ It prints one line for each session, and then the count of pauses in three bucke
 ## `loupe status`
 
 Checks the login, the project and the MCP connection with one real call. It
-checks each agent account of the rule file too: the agent program is on the
-`PATH`, the account is logged in, and each project sees the `loupe` MCP server
-and the Loupe skills. A failing account that a rule uses fails the check.
+checks each account that the rule file declares too, as the bridge does at start.
+[Account checks](../extending/cli-bridge.md#account-checks) lists the checks of
+each agent. A failing account that a rule uses fails the check. An unused account
+does not fail it, and neither does a failure for single projects only.
 
 It prints a note, and never fails, when:
 
