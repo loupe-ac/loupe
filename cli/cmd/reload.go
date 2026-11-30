@@ -261,8 +261,14 @@ func (r *router) swap(b built, seq uint64) reloadResult {
 	r.pruneLocked(set, gone)
 	r.projects = set.Projects()
 	r.keepFlagsLocked(b.events)
+	r.recheckSoon = anyTemporary(b.accounts)
 	shutDropped := r.dispatchLocked()
 	r.mu.Unlock()
+	// A pending kick already makes the loop read the newest answer.
+	select {
+	case r.recheckKick <- struct{}{}:
+	default:
+	}
 
 	r.logDropped(dropped, "reason", "reload")
 	r.logDropped(shutDropped)

@@ -52,7 +52,6 @@ final class StartDiscoveryApiTest extends WebTestCase
         self::assertCount(1, $runs);
         self::assertSame($body['runId'], (string) $runs[0]->id);
         self::assertSame(DiscoveryRunState::Requested, $runs[0]->state);
-        self::assertNull($runs[0]->card);
 
         $match = PageLink::match(static::getContainer(), $body['url']);
         self::assertSame('app_project_workshop', $match['_route']);

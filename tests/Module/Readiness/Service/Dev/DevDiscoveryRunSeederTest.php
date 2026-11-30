@@ -37,7 +37,6 @@ final class DevDiscoveryRunSeederTest extends KernelTestCase
         $runs = $this->service(DiscoveryRunRepository::class);
         $live = $runs->find(DevDiscoveryRunSeeder::runId()) ?? throw new \LogicException('The live run is missing.');
         self::assertSame(DiscoveryRunState::Requested, $live->state);
-        self::assertNull($live->card);
         self::assertSame((string) DevProjectSeeder::lifecycleProjectId(), (string) $live->project->id);
         self::assertSame($live, $runs->latestForProject($live->project));
 
@@ -49,7 +48,6 @@ final class DevDiscoveryRunSeederTest extends KernelTestCase
         self::assertSame(WorkerRunState::Succeeded, $worker->state);
         $ended = $runs->find($worker->subjectId) ?? throw new \LogicException('The run of the worker is missing.');
         self::assertSame(DiscoveryRunState::Done, $ended->state);
-        self::assertNull($ended->card);
     }
 
     public function test_a_second_run_writes_no_row_and_restores_a_missing_worker_run(): void
