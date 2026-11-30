@@ -27,7 +27,9 @@ use App\Module\Board\Service\Dev\DevMergeQuestionMarkerSeeder;
 use App\Module\Board\Service\Dev\DevSessionStartSeeder;
 use App\Module\Board\Service\StoredCardMarkers;
 use App\Module\Board\View\CardValueView;
+use App\Module\Bridge\Entity\Bridge;
 use App\Module\Bridge\Entity\ExperimentDefinition;
+use App\Module\Bridge\Repository\BridgeRepository;
 use App\Module\Bridge\Service\Dev\DevBridgeSeeder;
 use App\Module\Inbox\Command\ReconcileRepositoryEntryChangesCommand;
 use App\Module\Inbox\Command\ReconcileRepositoryEntryChangesHandler;
@@ -240,9 +242,25 @@ final class DevSeedFirstRunTest extends DevSeedTestCase
         $cardLines = array_map(static fn (Card $card): string => \sprintf('- Card %d: %s', $card->number, MarkdownLiteral::line($card->title)), $cards);
         self::assertSame(
             "A bridge is online, but none can take the work of these cards:\n\n".implode("\n", $cardLines)
-                ."\n\n* The account codex on macbookpro fails its check for this project: codex plugins could not be read. Fix the account, then run `loupe bridge reload` on that machine.",
+                ."\n\n* The check of the account codex-docs on 00000000de01 timed out: codex plugins could not be read. The bridge checks it again within 5 minutes."
+                ."\n* The account codex-main on 00000000de01 fails its check for this project: codex is not on PATH. Fix the account, then run `loupe bridge reload` on that machine.",
             $notice->body,
         );
+
+        // The notice names the failures that the seeded main bridge reports for this project.
+        $bridge = self::getContainer()->get(BridgeRepository::class)->findOneBy(['id' => Uuid::fromString(DevBridgeSeeder::MAIN_BRIDGE)]);
+        self::assertInstanceOf(Bridge::class, $bridge);
+        self::assertSame('00000000de01', $bridge->label);
+        $projectId = DevProjectSeeder::devProjectId()->toRfc4122();
+        $failures = [];
+        foreach ($bridge->accounts ?? [] as $account) {
+            foreach ($account['failedProjects'] ?? [] as $failed) {
+                if ($failed['projectId'] === $projectId) {
+                    $failures[$account['name']] = [$failed['reason'], $failed['temporary'] ?? false];
+                }
+            }
+        }
+        self::assertEquals(['codex-docs' => ['codex plugins could not be read', true], 'codex-main' => ['codex is not on PATH', false]], $failures);
 
         // The reconciler stores its notice with no ask, and ties it to an outage that ends when the notice closes.
         self::assertSame([], self::getContainer()->get(InboxAskRepository::class)->findHolding($notice));
