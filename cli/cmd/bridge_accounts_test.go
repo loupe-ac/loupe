@@ -25,7 +25,9 @@ func runBridgeAccounts(t *testing.T, args ...string) (string, error) {
 
 func TestClaudeLoginCommand(t *testing.T) {
 	for dir, want := range map[string]string{
-		"":                          "claude auth login",
+		"":                          "env -u CLAUDE_CONFIG_DIR claude auth login",
+		"/home/me/.claude-worker/":  "CLAUDE_CONFIG_DIR=/home/me/.claude-worker/ claude auth login",
+		"/home/me//cfg":             "CLAUDE_CONFIG_DIR=/home/me//cfg claude auth login",
 		"/home/me/.claude-worker":   "CLAUDE_CONFIG_DIR=~/.claude-worker claude auth login",
 		"/home/me/cfg/worker":       "CLAUDE_CONFIG_DIR=~/cfg/worker claude auth login",
 		"/home/me/my config":        "CLAUDE_CONFIG_DIR='/home/me/my config' claude auth login",
@@ -154,7 +156,7 @@ func TestBridgeAccountsChecksTheRuleFileWithNoBridge(t *testing.T) {
 
 	out, err := runBridgeAccounts(t, "--rules", path)
 
-	if err != nil || !strings.Contains(out, "No bridge is running.") || !strings.Contains(out, "failing: not logged in\n    Fix: claude auth login\n") || !strings.Contains(out, "loupe bridge run -d") {
+	if err != nil || !strings.Contains(out, "No bridge is running.") || !strings.Contains(out, "failing: not logged in\n    Fix: env -u CLAUDE_CONFIG_DIR claude auth login\n") || !strings.Contains(out, "loupe bridge run -d") {
 		t.Fatalf("err = %v, out = %q", err, out)
 	}
 

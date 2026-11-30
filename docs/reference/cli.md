@@ -743,7 +743,8 @@ After you log in, the bridge takes the work back within 5 minutes. Run `loupe br
 A Claude Code account that waits for a login gets a `Fix:` line. A folder in
 your home reads as `~/`. Another folder, or one with a character such as a
 space, reads as the full path, in quotes when the shell needs them. An account
-with no config folder reads `claude auth login`. A Codex account gets no `Fix:`
+with no config folder reads
+`env -u CLAUDE_CONFIG_DIR claude auth login`, so the shell cannot add one. A Codex account gets no `Fix:`
 line.
 
 The bridge can hold an account whose `claude auth status` passes, as

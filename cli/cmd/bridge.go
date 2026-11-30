@@ -694,6 +694,8 @@ func subscribe(cmd *cobra.Command, cfg config.Config, r *router) error {
 		r.mu.Unlock()
 		r.hookRunner.attach(r.heartbeat)
 		r.heartbeat.start()
+		// An adopted run can hold an account before the heartbeat is attached.
+		r.publishAccounts(hb)
 		r.syncHostSampler()
 	}
 	// It starts after the heartbeat is set, so a heal reaches the server.

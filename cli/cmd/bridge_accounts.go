@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/loupe-ac/loupe/cli/internal/envallow"
-	"github.com/loupe-ac/loupe/cli/internal/envfile"
 	harn "github.com/loupe-ac/loupe/cli/internal/harness"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 	"github.com/spf13/cobra"
@@ -60,21 +60,17 @@ func (a statusAccount) needsClaudeLogin() bool {
 	return a.Cause == harn.CauseLogin && a.Harness == rules.HarnessClaudeCode
 }
 
-// claudeConfigDir is the config folder that a worker of the account gets, from
-// the account, one of its env files or the environment of the bridge.
+// claudeConfigDir is the config folder that a worker of the account gets: the
+// one of the account, else the one of the bridge. An env file cannot set it.
 func claudeConfigDir(set *rules.Set, run rules.RunSettings) string {
-	added, err := workerSpec{envFiles: run.EnvFiles, harnessName: run.Harness, configDir: run.ConfigDir}.accountEnv()
-	if err != nil {
-		return run.ConfigDir
-	}
 	dir := ""
-	for _, kv := range envfile.Overlay(envallow.EnvironWith(envallow.HarnessClaude, set.PassEnv()), added) {
+	for _, kv := range envallow.EnvironWith(envallow.HarnessClaude, set.PassEnv()) {
 		if v, found := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); found {
 			dir = v
 		}
 	}
 
-	return dir
+	return cmp.Or(run.ConfigDir, dir)
 }
 
 // plainPath is a path that a shell reads as one word with no quotes, so a ~ in
@@ -83,13 +79,16 @@ var plainPath = regexp.MustCompile(`^[A-Za-z0-9._/-]*$`)
 
 // claudeLoginCommand is the command that logs the account of configDir in. A
 // folder under home reads as ~/ when the shell can take it with no quotes.
+// Claude Code names its stored login after the exact folder text, so the
+// command never cleans a path. With no folder, it drops the one of the shell.
 func claudeLoginCommand(configDir, home string) string {
 	if configDir == "" {
-		return "claude auth login"
+		return "env -u CLAUDE_CONFIG_DIR claude auth login"
 	}
 	if home != "" {
 		rest, err := filepath.Rel(home, configDir)
-		if err == nil && rest != "." && filepath.IsLocal(rest) && plainPath.MatchString(rest) {
+		exact := err == nil && filepath.Join(home, rest) == configDir
+		if exact && rest != "." && filepath.IsLocal(rest) && plainPath.MatchString(rest) {
 			return "CLAUDE_CONFIG_DIR=~/" + rest + " claude auth login"
 		}
 	}
