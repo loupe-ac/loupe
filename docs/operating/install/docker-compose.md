@@ -72,3 +72,9 @@ also why both containers run as the image's `www-data` user: archives are
 written `0600`, so an archive that another user writes is unreadable to the web
 container's php-fpm workers. Do not set `user:` on either service.
 
+The web container listens on port 8080. If you keep a private copy of
+`prod.yaml`, map the web service to `:8080`, and point a proxy on the compose
+network at `web:8080`. Remove `su-exec www-data` from a private worker command,
+because it fails when the container does not run as root. Update the compose file
+and the image together: pull or rebuild the image when you update the file.
+

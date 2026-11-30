@@ -24,9 +24,11 @@ USER root
 # 16 to match docker/compose/prod.yaml, and therefore the serverVersion below.
 RUN apk add --no-cache postgresql16 postgresql16-client postgresql16-contrib
 
-# nginx starts as root here, so its workers run as `nginx`. The base gives this
-# folder to www-data, and then a large request body fails with a 500.
-RUN chown -R nginx:nginx /var/lib/nginx
+# nginx starts as root here, so its workers run as `nginx`. The base gives these
+# folders to www-data. A large request body then fails with a 500, and root nginx
+# loads config from a folder that www-data can write.
+RUN chown -R nginx:nginx /var/lib/nginx /var/log/nginx /run/nginx \
+ && chown -R root:root /etc/nginx/runtime
 
 COPY docker/demo/supervisord.conf /etc/supervisord-demo.conf
 COPY docker/demo/entrypoint.sh /usr/local/bin/demo-entrypoint.sh
