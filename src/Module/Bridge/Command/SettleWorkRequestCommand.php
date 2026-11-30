@@ -14,8 +14,8 @@ use Symfony\Component\Uid\Uuid;
 final readonly class SettleWorkRequestCommand
 {
     /**
-     * @param WorkRequestState                        $state    done or refused, or open when the bridge gives the request back
-     * @param string|null                             $reason   a code that matches WorkRequest::REASON_PATTERN
+     * @param WorkRequestState                                      $state    done or refused, or open when the bridge gives the request back
+     * @param string|null                                           $reason   a code that matches WorkRequest::REASON_PATTERN
      * @param UsageLimitHandBack|NetworkHandBack|LoginHandBack|null $handBack what a bridge says when it gives the request back. Required for the state open.
      */
     public function __construct(

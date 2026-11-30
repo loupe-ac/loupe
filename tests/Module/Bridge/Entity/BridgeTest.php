@@ -325,7 +325,7 @@ final class BridgeTest extends TestCase
     }
 
     /**
-     * @param list<string>     $kinds
+     * @param list<string>      $kinds
      * @param 'ready'|'failing' $state
      *
      * @return array{name: string, harness: string, state: 'ready'|'failing', reason: ?string, kinds: list<string>, cause?: 'login'}
