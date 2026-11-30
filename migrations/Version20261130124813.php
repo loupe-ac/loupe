@@ -12,11 +12,21 @@ final class Version20261130124813 extends AbstractMigration
     #[\Override]
     public function getDescription(): string
     {
-        return 'Close the discovery cards that are still open';
+        return 'Close the discovery cards that are still open, and fail each old run that has no work';
     }
 
     public function up(Schema $schema): void
     {
+        // An instance that skipped the previous release has runs that its minute task never gave new work.
+        $this->addSql(<<<'SQL'
+            UPDATE discovery_runs d SET state = 'failed', failure_reason = 'request-failed', ended_at = NOW() AT TIME ZONE 'UTC'
+            WHERE d.card_id IS NOT NULL AND d.state IN ('requested', 'revising')
+              AND NOT EXISTS (
+                SELECT 1 FROM work_requests w
+                WHERE w.subject_type = 'discovery' AND w.subject_id = d.id AND w.state IN ('open', 'claimed')
+              )
+            SQL);
+
         // A board with no terminal column keeps its cards. The previous image maps card_id, so the column stays.
         $this->addSql(<<<'SQL'
             CREATE TEMPORARY TABLE discovery_open_cards ON COMMIT DROP AS
@@ -49,6 +59,6 @@ final class Version20261130124813 extends AbstractMigration
     #[\Override]
     public function down(Schema $schema): void
     {
-        // The cards stay closed. The previous image reads no column of a discovery card.
+        // The cards stay closed and the failed runs stay failed.
     }
 }

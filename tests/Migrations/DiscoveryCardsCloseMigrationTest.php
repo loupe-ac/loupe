@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Migrations;
 
+use App\Module\Board\Entity\BoardColumn;
 use App\Module\Board\Entity\Card;
 use App\Module\Project\Entity\Project;
 use App\Module\Readiness\Entity\DiscoveryRunState;
@@ -46,12 +47,14 @@ final class DiscoveryCardsCloseMigrationTest extends KernelTestCase
             $card->position = $position;
         }
         $this->discoveryRun($this->project, $state, card: $moving);
+        $later = new BoardColumn(project: $this->project, label: 'Archive', slug: 'archive', position: 100);
+        $later->terminal = true;
+        $this->em()->persist($later);
 
         $this->migrate();
 
-        $terminal = $this->em()->getConnection()->fetchOne('SELECT slug FROM board_columns WHERE project_id = ? AND terminal ORDER BY position, id LIMIT 1', [(string) $this->project->id]);
         $row = $this->columnOf($moving);
-        self::assertSame([$terminal, 0, 1, true], [$row['slug'], $row['position'], $row['completions'], $row['left_backlog']]);
+        self::assertSame(['done', 0, 1, true], [$row['slug'], $row['position'], $row['completions'], $row['left_backlog']]);
         self::assertNotNull($row['completed_at']);
         // The column it left keeps ranks with no gaps.
         self::assertSame([0, 1], [$this->columnOf($first)['position'], $this->columnOf($last)['position']]);
@@ -68,6 +71,50 @@ final class DiscoveryCardsCloseMigrationTest extends KernelTestCase
         $this->migrate();
 
         self::assertSame($before, $this->columnOf($card));
+    }
+
+    public function test_a_board_with_no_terminal_column_keeps_its_card(): void
+    {
+        $card = $this->card($this->project);
+        $this->discoveryRun($this->project, DiscoveryRunState::Done, card: $card);
+        $this->em()->getConnection()->executeStatement('UPDATE board_columns SET terminal = FALSE WHERE project_id = ?', [(string) $this->project->id]);
+        $before = $this->columnOf($card);
+
+        $this->migrate();
+
+        self::assertSame($before, $this->columnOf($card));
+    }
+
+    /** @return iterable<string, array{DiscoveryRunState}> */
+    public static function liveStates(): iterable
+    {
+        yield 'requested' => [DiscoveryRunState::Requested];
+        yield 'revising' => [DiscoveryRunState::Revising];
+    }
+
+    #[DataProvider('liveStates')]
+    public function test_an_old_live_run_with_no_work_fails(DiscoveryRunState $state): void
+    {
+        $run = $this->discoveryRun($this->project, $state, card: $this->card($this->project));
+
+        $this->migrate();
+
+        $stored = $this->storedRun($run);
+        self::assertSame([DiscoveryRunState::Failed, 'request-failed'], [$stored->state, $stored->failureReason]);
+        self::assertNotNull($stored->endedAt);
+    }
+
+    #[DataProvider('liveStates')]
+    public function test_a_live_run_with_work_or_with_no_card_stays_live(DiscoveryRunState $state): void
+    {
+        $working = $this->discoveryRun($this->project, $state, card: $this->card($this->project));
+        $this->discoveryRequest($working);
+        $cardless = $this->discoveryRun($this->project, $state);
+
+        $this->migrate();
+
+        self::assertSame($state, $this->storedRun($working)->state);
+        self::assertSame($state, $this->storedRun($cardless)->state);
     }
 
     /** @return array{slug: string, position: int, completions: int, left_backlog: bool, completed_at: ?string} */
