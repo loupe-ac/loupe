@@ -145,7 +145,15 @@ final class PublicPagesTest extends KernelTestCase
         self::assertInstanceOf(ComparisonPages::class, $comparisons);
 
         self::assertTrue($this->publicPages('', $comparisons, blogProxyHost: 'blog.example.com')->hasBlog());
-        self::assertTrue($this->publicPages('', $comparisons, blogStatic: true)->hasBlog());
+        self::assertTrue($this->publicPages('site.example', $comparisons, blogStatic: true)->hasBlog());
+    }
+
+    public function test_the_static_blog_is_off_with_no_site_host(): void
+    {
+        $pages = $this->publicPages('', blogStatic: true);
+
+        self::assertFalse($pages->hasBlog());
+        self::assertNotContains('http://localhost/blog', $pages->sitemapUrls());
     }
 
     private function publicPages(string $host, ?ComparisonPages $comparisons = null, string $blogProxyHost = '', bool $blogStatic = false): PublicPages

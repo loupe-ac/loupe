@@ -78,7 +78,7 @@ final readonly class PublicPages
     /** nginx serves /blog from the external host or from the stamped blog, so the app never routes it. */
     public function hasBlog(): bool
     {
-        return '' !== $this->blogProxyHost || $this->blogStatic;
+        return '' !== $this->blogProxyHost || ($this->blogStatic && $this->siteHost->isSet());
     }
 
     public function isPublic(?string $route): bool
