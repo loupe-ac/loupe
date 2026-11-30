@@ -138,7 +138,25 @@ final class PublicPagesTest extends KernelTestCase
         self::assertFalse($this->publicPages('localhost')->hasAbout());
     }
 
-    private function publicPages(string $host, ?ComparisonPages $comparisons = null): PublicPages
+    public function test_the_blog_is_on_with_a_proxy_host_or_the_static_blog(): void
+    {
+        self::assertFalse($this->publicPages('')->hasBlog());
+        $comparisons = static::getContainer()->get(ComparisonPages::class);
+        self::assertInstanceOf(ComparisonPages::class, $comparisons);
+
+        self::assertTrue($this->publicPages('', $comparisons, blogProxyHost: 'blog.example.com')->hasBlog());
+        self::assertTrue($this->publicPages('site.example', $comparisons, blogStatic: true)->hasBlog());
+    }
+
+    public function test_the_static_blog_is_off_with_no_site_host(): void
+    {
+        $pages = $this->publicPages('', blogStatic: true);
+
+        self::assertFalse($pages->hasBlog());
+        self::assertNotContains('http://localhost/blog', $pages->sitemapUrls());
+    }
+
+    private function publicPages(string $host, ?ComparisonPages $comparisons = null, string $blogProxyHost = '', bool $blogStatic = false): PublicPages
     {
         self::bootKernel();
         $siteHost = new SiteHost($host, 'http://localhost');
@@ -153,6 +171,6 @@ final class PublicPagesTest extends KernelTestCase
         self::assertInstanceOf(UrlGeneratorInterface::class, $urlGenerator);
         self::assertInstanceOf(RegistrationGate::class, $gate);
 
-        return new PublicPages($urlGenerator, $siteHost, $gate, $comparisons, new FeaturePages(\dirname(__DIR__, 4).'/src/Module/Landing/Resources/features', $siteHost, 'http://localhost'), 'http://localhost', '');
+        return new PublicPages($urlGenerator, $siteHost, $gate, $comparisons, new FeaturePages(\dirname(__DIR__, 4).'/src/Module/Landing/Resources/features', $siteHost, 'http://localhost'), 'http://localhost', $blogProxyHost, $blogStatic);
     }
 }

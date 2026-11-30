@@ -38,6 +38,16 @@ output "export_bucket_name" {
   value       = var.create_export_bucket ? digitalocean_spaces_bucket.exports[0].name : null
 }
 
+output "media_bucket_name" {
+  description = "Public bucket of the blog images. Null when media_host is empty."
+  value       = local.media_enabled ? digitalocean_spaces_bucket.media[0].name : null
+}
+
+output "media_bucket_region" {
+  description = "Spaces region of the media bucket. Null when media_host is empty."
+  value       = local.media_enabled ? digitalocean_spaces_bucket.media[0].region : null
+}
+
 output "export_bucket_endpoint" {
   description = "S3 endpoint URL of the export bucket, as handed to the app as EXPORT_STORAGE_ENDPOINT."
   value       = local.export_storage_endpoint

@@ -1,0 +1,17 @@
+{
+  "name": "loupe-blog",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "node check-blog-build.mjs"
+  },
+  "dependencies": {
+    "@astrojs/markdown-satteri": "0.4.7",
+    "astro": "7.4.7",
+    "github-slugger": "2.0.0"
+  }
+}

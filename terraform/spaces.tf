@@ -72,3 +72,61 @@ resource "digitalocean_spaces_key" "exports" {
     permission = "readwrite"
   }
 }
+
+# Public images for the blog, served by the Spaces CDN at a custom host such as
+# media.loupe.ac. It shares nothing with the export bucket: export archives are
+# private, and every object in this bucket is public. The bucket itself stays
+# private, so nobody can list it; the upload marks each object public-read,
+# which is what the CDN serves. The blog build writes
+# https://<media_host>/blog/<key>, and `just blog-upload-images` fills the bucket.
+#
+# The certificate is a DigitalOcean-managed Let's Encrypt certificate, so the
+# zone that holds media_host must be served by DigitalOcean DNS. Empty
+# media_host creates none of this.
+locals {
+  media_enabled     = var.media_host != ""
+  media_bucket_name = var.media_bucket_name != "" ? var.media_bucket_name : "${local.app_name}-media"
+}
+
+resource "digitalocean_spaces_bucket" "media" {
+  count = local.media_enabled ? 1 : 0
+
+  name   = local.media_bucket_name
+  region = var.export_bucket_region
+  acl    = "private"
+
+  # The images are the only copy outside the repository history of the blog,
+  # so a destroy must not empty the bucket.
+  force_destroy = false
+}
+
+resource "digitalocean_certificate" "media" {
+  count = local.media_enabled ? 1 : 0
+
+  name    = "${local.app_name}-media"
+  type    = "lets_encrypt"
+  domains = [var.media_host]
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "digitalocean_cdn" "media" {
+  count = local.media_enabled ? 1 : 0
+
+  origin           = digitalocean_spaces_bucket.media[0].bucket_domain_name
+  custom_domain    = var.media_host
+  certificate_name = digitalocean_certificate.media[0].name
+  ttl              = 86400
+}
+
+resource "digitalocean_record" "media" {
+  count = local.media_enabled ? 1 : 0
+
+  domain = var.media_zone
+  type   = "CNAME"
+  name   = trimsuffix(var.media_host, ".${var.media_zone}")
+  value  = "${digitalocean_cdn.media[0].endpoint}."
+  ttl    = 3600
+}

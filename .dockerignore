@@ -40,6 +40,9 @@ website/node_modules/
 website/dist/
 website/.astro/
 website/.env
+blog/node_modules/
+blog/dist/
+blog/.astro/
 .vite/
 test-results/
 .agents/

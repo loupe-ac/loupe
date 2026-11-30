@@ -1,0 +1,33 @@
+---
+import { displayDate, isoDate, postUrl, readingMinutes, type Post } from '../posts';
+
+interface Props {
+  post: Post;
+  eager?: boolean;
+}
+
+const { post, eager = false } = Astro.props;
+const minutes = readingMinutes(post);
+---
+
+<article class="blog-card">
+  <a class="blog-card__media" href={postUrl(post)} tabindex="-1" aria-hidden="true">
+    <img
+      src={post.data.image.src}
+      alt=""
+      width={post.data.image.width}
+      height={post.data.image.height}
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
+    />
+  </a>
+  <div class="blog-card__body">
+    <h3 class="blog-card__title"><a href={postUrl(post)}>{post.data.title}</a></h3>
+    <p class="blog-card__excerpt">{post.data.description}</p>
+    <p class="blog-meta">
+      <time datetime={isoDate(post.data.publishedAt)}>{displayDate(post.data.publishedAt)}</time>
+      <span aria-hidden="true">·</span>
+      <span>{minutes} min read</span>
+    </p>
+  </div>
+</article>

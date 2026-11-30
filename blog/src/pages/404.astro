@@ -1,0 +1,19 @@
+---
+import Base from '../components/Base.astro';
+import { BLOG_NAME, BLOG_URL } from '../site.mjs';
+---
+
+<Base
+  title={`Page not found | ${BLOG_NAME}`}
+  description="This blog page does not exist."
+  canonical={BLOG_URL}
+  ogType="website"
+  robots="noindex"
+  jsonLd={[]}
+>
+  <header class="blog-hero">
+    <p class="blog-kicker">404</p>
+    <h1 class="blog-hero__title">This page does not exist</h1>
+    <p class="blog-hero__lead"><a href={BLOG_URL}>Read the latest articles</a></p>
+  </header>
+</Base>

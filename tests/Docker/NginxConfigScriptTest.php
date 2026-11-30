@@ -17,7 +17,7 @@ final class NginxConfigScriptTest extends TestCase
     protected function setUp(): void
     {
         $this->work = sys_get_temp_dir().'/nginx-config-'.bin2hex(random_bytes(4));
-        new Filesystem()->mkdir([$this->work.'/snippets', $this->work.'/http.d', $this->work.'/docs']);
+        new Filesystem()->mkdir([$this->work.'/snippets', $this->work.'/http.d', $this->work.'/docs', $this->work.'/blog/blog']);
         file_put_contents($this->work.'/resolv.conf', "nameserver 10.0.0.2\n");
     }
 
@@ -88,6 +88,43 @@ final class NginxConfigScriptTest extends TestCase
         self::assertFileDoesNotExist($this->work.'/http.d/site.conf');
     }
 
+    public function test_the_static_blog_serves_each_post_with_no_trailing_slash(): void
+    {
+        $this->stampedBlog();
+
+        $this->generate(['SITE_HOST' => 'loupe.ac', 'DEFAULT_URI' => 'https://app.loupe.ac', 'BLOG_STATIC' => '1']);
+
+        $blog = $this->read('snippets/site-blog.conf');
+        self::assertStringContainsString('root '.$this->work.'/blog;', $blog);
+        self::assertStringContainsString('location = /blog {', $blog);
+        self::assertStringContainsString('location = /blog/ {', $blog);
+        self::assertStringContainsString('rewrite ^(/blog/.+?)(?:/|\.html)$ $1 permanent;', $blog);
+        self::assertStringContainsString('try_files $uri $uri.html =404;', $blog);
+        self::assertStringNotContainsString('proxy_pass', $blog);
+    }
+
+    public function test_the_proxy_host_wins_over_the_static_blog(): void
+    {
+        $this->stampedBlog();
+
+        $this->generate(['SITE_HOST' => 'loupe.ac', 'DEFAULT_URI' => 'https://app.loupe.ac', 'BLOG_STATIC' => '1', 'BLOG_PROXY_HOST' => 'blog.example.com']);
+
+        self::assertStringContainsString('proxy_pass', $this->read('snippets/site-blog.conf'));
+    }
+
+    public function test_the_static_blog_needs_the_switch_a_site_host_and_a_stamped_blog(): void
+    {
+        $this->generate(['SITE_HOST' => 'loupe.ac', 'DEFAULT_URI' => 'https://app.loupe.ac', 'BLOG_STATIC' => '1']);
+        self::assertFileDoesNotExist($this->work.'/snippets/site-blog.conf');
+
+        $this->stampedBlog();
+        $this->generate(['SITE_HOST' => 'loupe.ac', 'DEFAULT_URI' => 'https://app.loupe.ac', 'BLOG_STATIC' => '']);
+        self::assertFileDoesNotExist($this->work.'/snippets/site-blog.conf');
+
+        $this->generate(['SITE_HOST' => '', 'DEFAULT_URI' => 'https://app.loupe.ac', 'BLOG_STATIC' => '1']);
+        self::assertFileDoesNotExist($this->work.'/snippets/app-blog.conf');
+    }
+
     public function test_it_refuses_a_site_host_that_is_not_a_bare_host_name(): void
     {
         $process = $this->process(['SITE_HOST' => 'loupe.ac; include /etc/passwd', 'DEFAULT_URI' => 'https://app.loupe.ac']);
@@ -100,6 +137,11 @@ final class NginxConfigScriptTest extends TestCase
     private function stampedDocs(): void
     {
         file_put_contents($this->work.'/docs/index.html', '<html></html>');
+    }
+
+    private function stampedBlog(): void
+    {
+        file_put_contents($this->work.'/blog/blog/index.html', '<html></html>');
     }
 
     /** @param array<string, string> $env */
@@ -117,7 +159,9 @@ final class NginxConfigScriptTest extends TestCase
             'NGINX_HTTP_DIR' => $this->work.'/http.d',
             'DOCS_ROOT' => $this->work.'/docs',
             'RESOLV_CONF' => $this->work.'/resolv.conf',
+            'BLOG_ROOT' => $this->work.'/blog',
             'BLOG_PROXY_HOST' => '',
+            'BLOG_STATIC' => '',
             ...$env,
         ]);
     }

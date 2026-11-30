@@ -114,6 +114,18 @@ COPY openapi/public.json /repo/openapi/public.json
 COPY --from=docs-changelog /repo/docs /repo/docs
 RUN npm run build && npm run check -- --built-only
 
+# The blog is a second Astro build, served under /blog. Like the docs it reads
+# no host name for its chrome, which the entrypoint stamps. `npm run check`
+# fails the image build on a missing page, a chrome marker, or a link into the
+# blog that names no page.
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS blog
+WORKDIR /repo/blog
+COPY blog/package.json blog/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY blog/ ./
+COPY assets/fonts /repo/assets/fonts
+RUN npm run build && npm run check
+
 # rsvg-convert reads TTF and OTF, and the repo holds WOFF2. The conversion tool
 # lives in this stage alone, so the image that serves traffic gets the fonts and
 # not the tool.
@@ -140,9 +152,10 @@ RUN printf 'memory_limit=-1\n' > /usr/local/etc/php/conf.d/zz-build.ini
 
 COPY . .
 
-# The docs build copied its inputs into the context. The image serves the built
-# output, so neither the Astro project nor the Markdown stays in the tree.
-RUN rm -rf website docs
+# The docs and blog builds copied their inputs into the context. The image
+# serves the built output, so neither Astro project nor the Markdown stays in
+# the tree.
+RUN rm -rf website docs blog
 
 COPY --from=widget /build/var/widget.min.js public/live-review/widget.js
 COPY --from=mermaid /build/out public/vendor/mermaid
@@ -244,6 +257,11 @@ RUN chown root:root /var/www/html && chmod 755 /var/www/html
 # the stamp runs as www-data.
 COPY --from=docs /repo/website/dist /var/www/docs-build
 RUN install -d -o www-data -g www-data /var/www/docs
+
+# The same for the blog. nginx serves /var/www/blog as the root of /blog, so
+# the stamped pages go one folder down, in /var/www/blog/blog.
+COPY --from=blog /repo/blog/dist /var/www/blog-build
+RUN install -d -o www-data -g www-data /var/www/blog /var/www/blog/blog
 
 # Provenance for the published package: GitHub links a container to its
 # repository through image.source, and an AGPL image should say so where a tool

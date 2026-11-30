@@ -1,0 +1,69 @@
+---
+import '../styles/blog.css';
+import { BLOG_NAME, BLOG_URL, FOOTER_MARKER, NAV_MARKER, TWITTER_SITE } from '../site.mjs';
+
+interface Props {
+  title: string;
+  description: string;
+  canonical: string;
+  ogType: 'website' | 'article' | 'profile';
+  image?: string;
+  imageAlt?: string;
+  jsonLd: object[];
+  robots?: string;
+}
+
+const {
+  title,
+  description,
+  canonical,
+  ogType,
+  image,
+  imageAlt,
+  jsonLd,
+  robots = 'index, follow, max-image-preview:large',
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    {image && <link rel="preload" as="image" href={image} fetchpriority="high" />}
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <meta name="robots" content={robots} />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/blog/favicon.svg" type="image/svg+xml" />
+    <link rel="alternate" type="application/rss+xml" title={BLOG_NAME} href={`${BLOG_URL}/rss.xml`} />
+    <meta property="og:site_name" content={BLOG_NAME} />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    {image && <meta property="og:image" content={image} />}
+    {imageAlt && <meta property="og:image:alt" content={imageAlt} />}
+    <slot name="head" />
+    <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    {image && <meta name="twitter:image" content={image} />}
+    <meta name="twitter:site" content={TWITTER_SITE} />
+    {jsonLd.map((data) => <script type="application/ld+json" set:html={JSON.stringify(data)} />)}
+    <script src="/site/docs.js" defer></script>
+  </head>
+  <body>
+    <a class="blog-skip" href="#main">Skip to content</a>
+    <site-chrome part-name="nav">
+      <template shadowrootmode="open"><Fragment set:html={NAV_MARKER} /></template>
+    </site-chrome>
+    <main id="main" class="blog-main">
+      <slot />
+    </main>
+    <site-chrome part-name="footer">
+      <template shadowrootmode="open"><Fragment set:html={FOOTER_MARKER} /></template>
+    </site-chrome>
+  </body>
+</html>

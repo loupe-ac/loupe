@@ -18,9 +18,9 @@ use Symfony\Component\Finder\Finder;
 use Twig\Environment;
 
 /**
- * Copies the built docs to the folder that nginx serves, and puts the site bar
- * and footer of the running instance, and the links of the phone menu, in place
- * of the three markers of each page.
+ * Copies the built docs or blog to the folder that nginx serves, and puts the
+ * site bar and footer of the running instance, and the links of the docs phone
+ * menu, in place of the markers of each page.
  */
 final readonly class StampDocsHandler
 {
@@ -59,24 +59,29 @@ final readonly class StampDocsHandler
         }
 
         $hosts = $this->configuredHosts();
-        $nav = $this->twig->render(self::NAV_TEMPLATE, ['docs' => true]);
-        $footer = $this->twig->render(self::FOOTER_TEMPLATE);
-        $menu = $this->twig->render(self::MENU_TEMPLATE);
-        $problems = [
-            ...ChromeLinkAudit::problems($nav, $hosts, !$this->siteHost->isSplit()),
-            ...ChromeLinkAudit::problems($footer, $hosts, !$this->siteHost->isSplit()),
-            ...ChromeLinkAudit::problems($menu, $hosts, !$this->siteHost->isSplit()),
+        // The docs replace the phone menu of the bar with their own, and the blog keeps it.
+        $chrome = [
+            SiteChrome::NAV_MARKER => $this->twig->render(self::NAV_TEMPLATE, ['docs' => !$command->blog]),
+            SiteChrome::FOOTER_MARKER => $this->twig->render(self::FOOTER_TEMPLATE),
         ];
+        if (!$command->blog) {
+            $chrome[SiteChrome::MENU_MARKER] = $this->twig->render(self::MENU_TEMPLATE);
+        }
+        $problems = [];
+        foreach ($chrome as $html) {
+            $problems = [...$problems, ...ChromeLinkAudit::problems($html, $hosts, !$this->siteHost->isSplit())];
+        }
         if ([] !== $problems) {
             return new StampDocsResult(0, $problems);
         }
 
-        $replacements = [
-            SiteChrome::NAV_MARKER => '<style>'.$this->cssExtractor->extract($stylesheet, $nav).'</style>'.$nav,
-            SiteChrome::FOOTER_MARKER => '<style>'.$this->cssExtractor->extract($stylesheet, $footer).'</style>'.$footer,
-            SiteChrome::MENU_MARKER => '<style>'.$this->cssExtractor->extract($stylesheet, $menu).'</style>'.$menu,
-            SiteChrome::OG_IMAGE_PLACEHOLDER => $this->publicPages->absoluteUrl($this->openGraphImagePath()),
-        ];
+        $replacements = [];
+        foreach ($chrome as $marker => $html) {
+            $replacements[$marker] = '<style>'.$this->cssExtractor->extract($stylesheet, $html).'</style>'.$html;
+        }
+        if (!$command->blog) {
+            $replacements[SiteChrome::OG_IMAGE_PLACEHOLDER] = $this->publicPages->absoluteUrl($this->openGraphImagePath());
+        }
 
         $this->filesystem->mirror($command->source, $command->target, null, ['override' => true, 'delete' => true]);
 
@@ -85,9 +90,9 @@ final readonly class StampDocsHandler
             $path = $file->getPathname();
             $name = $file->getRelativePathname();
             $html = (string) file_get_contents($path);
-            if (str_contains($html, 'data-pagefind-body')) {
+            if ($command->blog || str_contains($html, 'data-pagefind-body')) {
                 ++$pages;
-                foreach ([SiteChrome::NAV_MARKER, SiteChrome::FOOTER_MARKER, SiteChrome::MENU_MARKER] as $marker) {
+                foreach (array_keys($chrome) as $marker) {
                     if (!str_contains($html, $marker)) {
                         $problems[] = sprintf('%s: the page has no %s', $name, $marker);
                     }
