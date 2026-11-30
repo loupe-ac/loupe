@@ -8,12 +8,16 @@ use App\Module\Board\Entity\BoardColumn;
 use App\Module\Board\Entity\Card;
 use App\Module\Project\Entity\Project;
 use App\Module\Readiness\Entity\DiscoveryRunState;
+use App\Module\Readiness\Messenger\RequestDiscoveryRevision;
 use App\Tests\Module\Readiness\DiscoveryScenario;
 use Doctrine\DBAL\Schema\Schema;
 use DoctrineMigrations\Version20261130124813;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+use Symfony\Component\Uid\Uuid;
 
 require_once __DIR__.'/../../migrations/Version20261130124813.php';
 
@@ -115,6 +119,47 @@ final class DiscoveryCardsCloseMigrationTest extends KernelTestCase
 
         self::assertSame($state, $this->storedRun($working)->state);
         self::assertSame($state, $this->storedRun($cardless)->state);
+    }
+
+    public function test_a_revision_that_waits_in_the_queue_keeps_its_run_live(): void
+    {
+        $run = $this->discoveryRun($this->project, DiscoveryRunState::Revising, card: $this->card($this->project));
+        $this->queueRevision((string) $run->id, 'jobs');
+
+        $this->migrate();
+
+        self::assertSame(DiscoveryRunState::Revising, $this->storedRun($run)->state);
+    }
+
+    /** @return iterable<string, array{DiscoveryRunState, string, bool}> */
+    public static function messagesThatOpenNoWork(): iterable
+    {
+        yield 'the message failed for good' => [DiscoveryRunState::Revising, 'failed', true];
+        yield 'the message names another run' => [DiscoveryRunState::Revising, 'jobs', false];
+        yield 'the run waits for its first report' => [DiscoveryRunState::Requested, 'jobs', true];
+    }
+
+    #[DataProvider('messagesThatOpenNoWork')]
+    public function test_a_message_that_opens_no_work_for_the_run_does_not_keep_it_live(DiscoveryRunState $state, string $queue, bool $namesTheRun): void
+    {
+        $run = $this->discoveryRun($this->project, $state, card: $this->card($this->project));
+        $this->queueRevision($namesTheRun ? (string) $run->id : Uuid::v7()->toRfc4122(), $queue);
+
+        $this->migrate();
+
+        self::assertSame(DiscoveryRunState::Failed, $this->storedRun($run)->state);
+    }
+
+    /** Stores the row that the Doctrine transport writes for the message. */
+    private function queueRevision(string $runId, string $queue): void
+    {
+        $serializer = self::getContainer()->get('messenger.default_serializer');
+        self::assertInstanceOf(SerializerInterface::class, $serializer);
+        $encoded = $serializer->encode(new Envelope(new RequestDiscoveryRevision($runId, null)));
+        $this->em()->getConnection()->executeStatement(
+            'INSERT INTO messenger_messages (body, headers, queue_name, created_at, available_at) VALUES (?, ?, ?, NOW(), NOW())',
+            [$encoded['body'], json_encode($encoded['headers'] ?? [], \JSON_THROW_ON_ERROR), $queue],
+        );
     }
 
     /** @return array{slug: string, position: int, completions: int, left_backlog: bool, completed_at: ?string} */

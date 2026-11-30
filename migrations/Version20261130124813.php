@@ -18,6 +18,7 @@ final class Version20261130124813 extends AbstractMigration
     public function up(Schema $schema): void
     {
         // An instance that skipped the previous release has runs that its minute task never gave new work.
+        // A revision has no work while its message waits, so the queue row keeps its run live.
         $this->addSql(<<<'SQL'
             UPDATE discovery_runs d SET state = 'failed', failure_reason = 'request-failed', ended_at = NOW() AT TIME ZONE 'UTC'
             WHERE d.card_id IS NOT NULL AND d.state IN ('requested', 'revising')
@@ -25,6 +26,10 @@ final class Version20261130124813 extends AbstractMigration
                 SELECT 1 FROM work_requests w
                 WHERE w.subject_type = 'discovery' AND w.subject_id = d.id AND w.state IN ('open', 'claimed')
               )
+              AND NOT (d.state = 'revising' AND EXISTS (
+                SELECT 1 FROM messenger_messages m
+                WHERE m.queue_name = 'jobs' AND m.body LIKE '%RequestDiscoveryRevision%' AND m.body LIKE '%' || d.id || '%'
+              ))
             SQL);
 
         // A board with no terminal column keeps its cards. The previous image maps card_id, so the column stays.
