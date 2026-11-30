@@ -38,19 +38,31 @@ type statusAccount struct {
 
 // statusAccounts lists the declared accounts of set with the given problems. It
 // is never nil, so a reader can tell it from the answer of an older bridge.
-func statusAccounts(set *rules.Set, off, causes map[string]string, projectsOff map[string]map[string]string) []statusAccount {
+func statusAccounts(set *rules.Set, off map[string]rules.Failure, causes map[string]string, projectsOff map[string]map[string]rules.Failure) []statusAccount {
 	out := []statusAccount{}
 	used := set.UsedAccounts()
 	for _, name := range set.DeclaredAccounts() {
 		run, _ := set.Account(name, "")
 		a := statusAccount{
-			Name: name, Harness: harnessNameOf(run), Reason: off[name], Cause: causes[name],
-			Unused: !slices.Contains(used, name), FailedProjects: projectsOff[name],
+			Name: name, Harness: harnessNameOf(run), Reason: off[name].Reason, Cause: causes[name],
+			Unused: !slices.Contains(used, name), FailedProjects: failureReasons(projectsOff[name]),
 		}
 		if a.needsClaudeLogin() {
 			a.ConfigDir = claudeConfigDir(set, run)
 		}
 		out = append(out, a)
+	}
+
+	return out
+}
+
+func failureReasons(failures map[string]rules.Failure) map[string]string {
+	if len(failures) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(failures))
+	for key, f := range failures {
+		out[key] = f.Reason
 	}
 
 	return out

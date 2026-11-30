@@ -6662,6 +6662,10 @@
                 <source>inbox.bridge_outage.body.failing_account</source>
                 <target>The account %account% on %bridge% fails its check for this project: %reason%. Fix the account, then run `loupe bridge reload` on that machine.</target>
             </trans-unit>
+            <trans-unit id="inbox.bridge_outage.body.failing_account_temporary">
+                <source>inbox.bridge_outage.body.failing_account_temporary</source>
+                <target>The check of the account %account% on %bridge% timed out: %reason%. The bridge checks it again within 5 minutes.</target>
+            </trans-unit>
             <trans-unit id="inbox.bridge_outage.body.remedy_online">
                 <source>inbox.bridge_outage.body.remedy_online</source>
                 <target>Map this kind of work in the bridge rule file, or set `appPrompts: true`. Run `loupe update` if the bridge is old.</target>
@@ -9369,8 +9373,9 @@ workflow:
             <trans-unit id="bridge.agents.usage.unknown"><source>bridge.agents.usage.unknown</source><target>Unknown</target></trans-unit>
             <trans-unit id="bridge.agents.usage.read"><source>bridge.agents.usage.read</source><target>Read %age%</target></trans-unit>
             <trans-unit id="bridge.agents.accounts.project_failed"><source>bridge.agents.accounts.project_failed</source><target>This account fails for this project: %reason%. The work of this project waits on it.</target></trans-unit>
+            <trans-unit id="bridge.agents.accounts.project_timed_out"><source>bridge.agents.accounts.project_timed_out</source><target>The check of this account for this project timed out: %reason%. The work of this project waits on it. The bridge checks it again within 5 minutes.</target></trans-unit>
             <trans-unit id="bridge.agents.accounts.other_projects_failed"><source>bridge.agents.accounts.other_projects_failed</source><target>{0}It does not fail for another project.|{1}It also fails for one project that you cannot see here.|]1,Inf[It also fails for %count% projects that you cannot see here.</target></trans-unit>
-            <trans-unit id="bridge.agents.accounts.failing_hint"><source>bridge.agents.accounts.failing_hint</source><target>The rules that use this account stay off until it passes its check. The bridge checks it again every 5 minutes. A bridge on CLI 2.10.0 or earlier needs a reload.</target></trans-unit>
+            <trans-unit id="bridge.agents.accounts.failing_hint"><source>bridge.agents.accounts.failing_hint</source><target>The rules that use this account stay off until it passes its check. The bridge checks it again every 5 minutes, and can check sooner after a check that timed out. A bridge on CLI 2.10.0 or earlier needs a reload.</target></trans-unit>
             <trans-unit id="bridge.agents.accounts.try_now.action"><source>bridge.agents.accounts.try_now.action</source><target>Try now</target></trans-unit>
             <trans-unit id="bridge.agents.accounts.try_now.trying"><source>bridge.agents.accounts.try_now.trying</source><target>Trying now</target></trans-unit>
             <trans-unit id="bridge.agents.accounts.try_now.still_limited"><source>bridge.agents.accounts.try_now.still_limited</source><target>Still at its limit, checked %time%</target></trans-unit>
@@ -11289,7 +11294,7 @@ workflow:
             <trans-unit id="marker.no_bridge_online"><source>marker.no_bridge_online</source><target>No bridge is online to take this work.</target></trans-unit>
             <trans-unit id="marker.no_bridge_online.remedy"><source>marker.no_bridge_online.remedy</source><target>Start a bridge, or run `loupe login`.</target></trans-unit>
             <trans-unit id="marker.no_capable_bridge"><source>marker.no_capable_bridge</source><target>A bridge is online, but none can run this work.</target></trans-unit>
-            <trans-unit id="marker.no_capable_bridge.remedy"><source>marker.no_capable_bridge.remedy</source><target>Map this kind of work in the bridge rule file, or set `appPrompts: true`. Run `loupe update` if the bridge is old, because a bridge without the `waits` capability takes no work. If every account that runs it fails the check for this project, open Agents and fix that account, then run `loupe bridge reload`. If the login of an account expired, log in again on the machine of the bridge. The inbox then shows a login alert.</target></trans-unit>
+            <trans-unit id="marker.no_capable_bridge.remedy"><source>marker.no_capable_bridge.remedy</source><target>Map this kind of work in the bridge rule file, or set `appPrompts: true`. Run `loupe update` if the bridge is old, because a bridge without the `waits` capability takes no work. If every account that runs it fails the check for this project, open Agents and fix that account, then run `loupe bridge reload`. If the check only timed out, a bridge on CLI 2.10.1 or later checks it again within 5 minutes. If the login of an account expired, log in again on the machine of the bridge. The inbox then shows a login alert.</target></trans-unit>
             <trans-unit id="marker.bridge_paused"><source>marker.bridge_paused</source><target>Work waits: the bridge is paused.</target></trans-unit>
             <trans-unit id="marker.bridge_paused.remedy"><source>marker.bridge_paused.remedy</source><target>Resume the bridge on the Agents page.</target></trans-unit>
             <trans-unit id="marker.usage_limit"><source>marker.usage_limit</source><target>Work waits for the usage of an account to reset.</target></trans-unit>

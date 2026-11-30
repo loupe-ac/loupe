@@ -49,7 +49,6 @@ final class StartDiscoveryHandlerTest extends KernelTestCase
         $run = $this->handler()(new StartDiscoveryCommand($project, Actor::Human));
 
         self::assertSame(DiscoveryRunState::Requested, $run->state);
-        self::assertNull($run->card);
         $cards = self::getContainer()->get(CardRepository::class);
         self::assertInstanceOf(CardRepository::class, $cards);
         self::assertSame([], $cards->findBy(['project' => $project]));

@@ -10,7 +10,7 @@ COMPOSER_ALLOW_SUPERUSER=1 composer dump-env prod
 # holds a marker or a link to a wrong host. The worker and the release job share
 # this entrypoint and serve no docs, so they skip the stamp.
 if [ -n "${SITE_HOST:-}" ] && [ -d /var/www/docs-build ] && [[ "$*" == *"/etc/supervisord.conf" ]]; then
-    su-exec www-data bin/console app:site:stamp-docs
+    bin/console app:site:stamp-docs
 fi
 
 # The same for the blog, when this instance serves it. nginx-config.sh decides
@@ -18,7 +18,7 @@ fi
 blog_static=${BLOG_STATIC:-}
 if [ -n "${SITE_HOST:-}" ] && [ -z "${BLOG_PROXY_HOST:-}" ] && [[ "${blog_static,,}" =~ ^(1|true|yes|on)$ ]] \
     && [ -d /var/www/blog-build ] && [[ "$*" == *"/etc/supervisord.conf" ]]; then
-    su-exec www-data bin/console app:site:stamp-blog
+    bin/console app:site:stamp-blog
 fi
 
 # nginx-config.sh writes the blog forward, the docs location and, when the site

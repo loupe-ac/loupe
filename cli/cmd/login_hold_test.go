@@ -133,7 +133,7 @@ func TestAQueuedOfferOfAHeldAccountLeavesTheQueue(t *testing.T) {
 
 func TestAnAppPromptAccountKeepsItsFlagWhileHeld(t *testing.T) {
 	set, _ := loadRules(t, appPromptRules, rules.Defaults{})
-	set.SetAccountProblems(map[string]string{})
+	set.SetAccountProblems(map[string]rules.Failure{})
 	if !claudeRow(t, set).AppPrompts || !slices.Contains(set.Capabilities(), rules.CapabilityAppPrompts) {
 		t.Fatalf("row = %+v, capabilities = %v", claudeRow(t, set), set.Capabilities())
 	}
@@ -421,5 +421,40 @@ func TestARunThatHoldsItsAccountDropsTheQueuedOffers(t *testing.T) {
 	}
 	if got := f.claimed(); len(got) != 1 {
 		t.Fatalf("claims = %v", got)
+	}
+}
+
+// A held account waits for a person, so a probe that ran out of time neither
+// reads as a timeout in Loupe nor shortens the wait for the next recheck.
+func TestAHeldAccountNeverReadsAsATimeout(t *testing.T) {
+	h, f := loginHarness(t)
+	h.offer(f, workRequest(1, 87, "implement", api.WorkRequestOpen))
+	h.probes(&harn.Problem{Reason: "login probe failed", Detail: "no answer in time", Temporary: true})
+	h.router.recheckSoon = true
+	h.fakeRecheck(claudeResult())
+
+	h.router.recheckAccounts(context.Background())
+
+	row := claudeRow(t, h.router.rules())
+	if row.Cause != harn.CauseLogin || row.Temporary || h.recheckSoon() {
+		t.Fatalf("row = %+v, recheckSoon = %t", row, h.recheckSoon())
+	}
+}
+
+// A check that times out keeps the login cause of an earlier check, and the row
+// then does not read as a timeout alone. The next check still comes soon.
+func TestATimeoutAfterALoggedOutCheckKeepsTheLoginRow(t *testing.T) {
+	h, _ := loginHarness(t)
+	out := loggedOut
+	out.Cause = harn.CauseLogin
+	h.startAccounts(claudeResult(out))
+	h.router.rules().SetAccountCauses(accountCauses(claudeResult(out)))
+	h.fakeRecheck(claudeResult(loginTimedOut))
+
+	h.router.recheckAccounts(context.Background())
+
+	row := claudeRow(t, h.router.rules())
+	if row.Reason != loginTimedOut.Reason || row.Cause != harn.CauseLogin || row.Temporary || !h.recheckSoon() {
+		t.Fatalf("row = %+v, recheckSoon = %t", row, h.recheckSoon())
 	}
 }

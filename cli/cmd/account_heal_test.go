@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	harn "github.com/loupe-ac/loupe/cli/internal/harness"
+	"github.com/loupe-ac/loupe/cli/internal/rules"
 )
 
 func TestHealOnlyNeverTurnsOffAReadyPart(t *testing.T) {
@@ -16,55 +17,80 @@ func TestHealOnlyNeverTurnsOffAReadyPart(t *testing.T) {
 	result := func(problems ...harn.Problem) []accountResult {
 		return []accountResult{{name: "a", problems: problems}}
 	}
-	type projects = map[string]map[string]string
+	type failures = map[string]rules.Failure
+	type projects = map[string]failures
 	for _, tc := range []struct {
 		name            string
-		off             map[string]string
+		off             failures
 		projectsOff     projects
 		results         []accountResult
-		wantOff         map[string]string
+		wantOff         failures
 		wantProjectsOff projects
 	}{
 		{
 			name: "a whole failure that passes",
-			off:  map[string]string{"a": "not logged in"}, projectsOff: projects{"a": {"one": "old"}},
-			results: result(), wantOff: map[string]string{}, wantProjectsOff: projects{},
+			off:  failures{"a": {Reason: "not logged in"}}, projectsOff: projects{"a": {"one": {Reason: "old"}}},
+			results: result(), wantOff: failures{}, wantProjectsOff: projects{},
 		},
 		{
 			name: "a whole failure that now fails some projects takes the new ones",
-			off:  map[string]string{"a": "not logged in"}, projectsOff: projects{"a": {"one": "old"}},
-			results: result(of("two", "new")), wantOff: map[string]string{}, wantProjectsOff: projects{"a": {"two": "new"}},
+			off:  failures{"a": {Reason: "not logged in"}}, projectsOff: projects{"a": {"one": {Reason: "old"}}},
+			results: result(of("two", "new")), wantOff: failures{}, wantProjectsOff: projects{"a": {"two": {Reason: "new"}}},
 		},
 		{
 			name: "a whole failure that stays takes the new reason and keeps the projects",
-			off:  map[string]string{"a": "not logged in"}, projectsOff: projects{"a": {"one": "old"}},
+			off:  failures{"a": {Reason: "not logged in"}}, projectsOff: projects{"a": {"one": {Reason: "old"}}},
 			results: result(whole, of("two", "new")),
-			wantOff: map[string]string{"a": "login check timed out"}, wantProjectsOff: projects{"a": {"one": "old"}},
+			wantOff: failures{"a": {Reason: "login check timed out"}}, wantProjectsOff: projects{"a": {"one": {Reason: "old"}}},
+		},
+		{
+			name:    "a whole timeout that becomes a real fault with the same reason loses the mark",
+			off:     failures{"a": {Reason: "r", Temporary: true}},
+			results: result(harn.Problem{Reason: "r"}),
+			wantOff: failures{"a": {Reason: "r"}}, wantProjectsOff: projects{},
+		},
+		{
+			name:    "a real fault of the whole account that becomes a timeout takes the mark",
+			off:     failures{"a": {Reason: "r"}},
+			results: result(harn.Problem{Reason: "r", Temporary: true}),
+			wantOff: failures{"a": {Reason: "r", Temporary: true}}, wantProjectsOff: projects{},
+		},
+		{
+			name: "a project timeout that becomes a real fault with the same reason loses the mark",
+			off:  failures{}, projectsOff: projects{"a": {"one": {Reason: "r", Temporary: true}}},
+			results: result(of("one", "r")),
+			wantOff: failures{}, wantProjectsOff: projects{"a": {"one": {Reason: "r"}}},
+		},
+		{
+			name: "a real fault of a project that becomes a timeout takes the mark",
+			off:  failures{}, projectsOff: projects{"a": {"one": {Reason: "r"}}},
+			results: result(harn.Problem{Project: "one", Reason: "r", Temporary: true}),
+			wantOff: failures{}, wantProjectsOff: projects{"a": {"one": {Reason: "r", Temporary: true}}},
 		},
 		{
 			name: "a project failure keeps its state when the whole check fails",
-			off:  map[string]string{}, projectsOff: projects{"a": {"one": "old"}},
-			results: result(whole, of("one", "new")), wantOff: map[string]string{}, wantProjectsOff: projects{"a": {"one": "old"}},
+			off:  failures{}, projectsOff: projects{"a": {"one": {Reason: "old"}}},
+			results: result(whole, of("one", "new")), wantOff: failures{}, wantProjectsOff: projects{"a": {"one": {Reason: "old"}}},
 		},
 		{
 			name: "a project failure heals, changes, and turns off no ready project",
-			off:  map[string]string{}, projectsOff: projects{"a": {"one": "old", "two": "old"}},
+			off:  failures{}, projectsOff: projects{"a": {"one": {Reason: "old"}, "two": {Reason: "old"}}},
 			results: result(of("two", "new"), of("two", "more"), of("three", "new")),
-			wantOff: map[string]string{}, wantProjectsOff: projects{"a": {"two": "new; more"}},
+			wantOff: failures{}, wantProjectsOff: projects{"a": {"two": {Reason: "new; more"}}},
 		},
 		{
 			name: "the last failed project heals",
-			off:  map[string]string{}, projectsOff: projects{"a": {"one": "old"}},
-			results: result(of("three", "new")), wantOff: map[string]string{}, wantProjectsOff: projects{},
+			off:  failures{}, projectsOff: projects{"a": {"one": {Reason: "old"}}},
+			results: result(of("three", "new")), wantOff: failures{}, wantProjectsOff: projects{},
 		},
 		{
 			name:    "a ready account stays ready",
-			results: result(whole, of("one", "new")), wantOff: map[string]string{}, wantProjectsOff: projects{},
+			results: result(whole, of("one", "new")), wantOff: failures{}, wantProjectsOff: projects{},
 		},
 		{
 			name: "an account with no result stays as it is",
-			off:  map[string]string{"b": "not logged in"}, projectsOff: projects{"c": {"one": "old"}},
-			results: result(), wantOff: map[string]string{"b": "not logged in"}, wantProjectsOff: projects{"c": {"one": "old"}},
+			off:  failures{"b": {Reason: "not logged in"}}, projectsOff: projects{"c": {"one": {Reason: "old"}}},
+			results: result(), wantOff: failures{"b": {Reason: "not logged in"}}, wantProjectsOff: projects{"c": {"one": {Reason: "old"}}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

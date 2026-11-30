@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -102,7 +103,7 @@ func TestTheRecheckLoopHealsAnAccountWhoseTimeoutClears(t *testing.T) {
 	h.router.heartbeat = startHeartbeater(t, client, time.Minute).h
 	timers := &fakeTimers{}
 	h.router.recheckAfter = timers.after
-	checks := h.fakeRecheck(claudeResult(loginTimedOut), claudeResult())
+	checks := h.fakeRecheck(claudeResult(loginTimedOut), claudeResult(loginTimedOut), claudeResult())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -121,13 +122,13 @@ func TestTheRecheckLoopHealsAnAccountWhoseTimeoutClears(t *testing.T) {
 		eventually(t, "the end of the tick", func() bool { return timers.count() == n+1 })
 	}
 
-	fire(1, 30*time.Second)
-	h.wantEvents(t, map[string]int{"account_failed": 1})
-	if m := h.router.rules().MatchWork(workRequest(1, 7, "plan", api.WorkRequestOpen)); m.Skip != rules.NoRule {
-		t.Fatalf("match while the check times out = %+v", m)
+	for n := 1; n <= 3; n++ {
+		if m := h.router.rules().MatchWork(workRequest(1, 7, "plan", api.WorkRequestOpen)); m.Skip != rules.NoRule {
+			t.Fatalf("match before recheck %d = %+v", n, m)
+		}
+		h.wantEvents(t, map[string]int{"account_failed": 1})
+		fire(n, 30*time.Second)
 	}
-
-	fire(2, 5*time.Minute)
 	h.wantEvents(t, map[string]int{"account_failed": 1, "account_recovered": 1})
 	line := h.only(t, "account_recovered")
 	if str(t, line, "account") != "claude" || str(t, line, "harness") != "claude-code" || line["unused"] != false {
@@ -143,9 +144,189 @@ func TestTheRecheckLoopHealsAnAccountWhoseTimeoutClears(t *testing.T) {
 	})
 
 	// A bridge with nothing failing checks nothing.
-	fire(3, 5*time.Minute)
-	if asked := checks.calls(); len(asked) != 2 {
-		t.Fatalf("checks = %v, want 2", asked)
+	fire(4, 5*time.Minute)
+	if asked := checks.calls(); len(asked) != 3 {
+		t.Fatalf("checks = %v, want 3", asked)
+	}
+}
+
+// startRecheckLoop runs the loop on fake timers until the test ends.
+func (h *harness) startRecheckLoop(t *testing.T) *fakeTimers {
+	t.Helper()
+	timers := &fakeTimers{}
+	h.router.recheckAfter = timers.after
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); h.router.recheckLoop(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	return timers
+}
+
+// wantWait waits for the n-th wait of the loop, and checks its length.
+func wantWait(t *testing.T, timers *fakeTimers, n int, want time.Duration) chan time.Time {
+	t.Helper()
+	eventually(t, "the next wait", func() bool { return timers.count() >= n })
+	timers.mu.Lock()
+	defer timers.mu.Unlock()
+	if got := timers.delays[n-1]; got != want {
+		t.Fatalf("wait %d = %s, want %s", n, got, want)
+	}
+
+	return timers.chans[n-1]
+}
+
+// reloadChecking reloads the default rules, and the account check of the reload
+// answers results.
+func (h *harness) reloadChecking(t *testing.T, results []accountResult) {
+	t.Helper()
+	src := h.source(defaultRules)
+	src.checkAccounts = func(context.Context, *rules.Set) []accountResult { return results }
+	if res := h.router.reload(context.Background(), src); !res.OK {
+		t.Errorf("result = %+v", res)
+	}
+}
+
+func (h *harness) recheckSoon() bool {
+	h.router.mu.Lock()
+	defer h.router.mu.Unlock()
+
+	return h.router.recheckSoon
+}
+
+func TestAReloadThatTimesOutStartsASoonRecheckWait(t *testing.T) {
+	h := newHarness(t)
+	h.startAccounts(claudeResult(loggedOut))
+	h.router.recheckKick = make(chan struct{}, 1)
+	checks := h.fakeRecheck(claudeResult(loggedOut))
+	timers := h.startRecheckLoop(t)
+	wantWait(t, timers, 1, 5*time.Minute)
+
+	// A reload that fails after its check, before the swap, leaves the wait alone.
+	failed := h.source(defaultRules)
+	failed.checkAccounts = func(context.Context, *rules.Set) []accountResult { return claudeResult(loginTimedOut) }
+	failed.lock = func() (func() error, func(bool), error) {
+		return func() error { return errors.New("the lock moved") }, func(bool) {}, nil
+	}
+	if res := h.router.reload(context.Background(), failed); res.OK || res.Stage != "lock" {
+		t.Fatalf("result = %+v", res)
+	}
+	if h.recheckSoon() || len(h.router.recheckKick) != 0 || timers.count() != 1 {
+		t.Fatalf("a failed reload changed the recheck: soon %t, waits %d", h.recheckSoon(), timers.count())
+	}
+
+	h.reloadChecking(t, claudeResult(loginTimedOut))
+
+	wantWait(t, timers, 2, 30*time.Second)
+	if asked := checks.calls(); len(asked) != 0 {
+		t.Fatalf("checks = %v, want none", asked)
+	}
+}
+
+// A reload with no loop to take its kick must not block.
+func TestAReloadDoesNotBlockOnAPendingRecheckKick(t *testing.T) {
+	h := newHarness(t)
+	h.router.recheckKick = make(chan struct{}, 1)
+
+	h.reloadChecking(t, claudeResult(loginTimedOut))
+	h.reloadChecking(t, claudeResult(loginTimedOut))
+
+	if len(h.router.recheckKick) != 1 {
+		t.Fatalf("pending kicks = %d, want 1", len(h.router.recheckKick))
+	}
+}
+
+func TestAnOvertakenRecheckKeepsTheAnswerOfTheReload(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		reload, recheck []accountResult
+		want            bool
+	}{
+		{"the reload timed out", claudeResult(loginTimedOut), claudeResult(), true},
+		{"the recheck timed out", claudeResult(loggedOut), claudeResult(loginTimedOut), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.startAccounts(claudeResult(loginTimedOut))
+			h.router.recheckSoon = !tc.want
+			f := h.fakeRecheck(tc.recheck)
+			f.during = func() { h.reloadChecking(t, tc.reload) }
+
+			if h.router.recheckAccounts(context.Background()) {
+				t.Fatal("the overtaken recheck changed the state")
+			}
+
+			if got := h.recheckSoon(); got != tc.want {
+				t.Fatalf("recheckSoon = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestARecheckStaysSoonWhileATimeoutIsBesideARealFault(t *testing.T) {
+	h := newHarness(t)
+	both := claudeResult(loggedOut, loginTimedOut)
+	h.startAccounts(both)
+	h.router.recheckSoon = anyTemporary(both)
+	h.fakeRecheck(both, claudeResult(loggedOut))
+	timers := h.startRecheckLoop(t)
+
+	wantWait(t, timers, 1, 30*time.Second) <- time.Now()
+	wantWait(t, timers, 2, 30*time.Second) <- time.Now()
+	wantWait(t, timers, 3, 5*time.Minute)
+
+	// The second line is the reason without the timeout.
+	h.wantEvents(t, map[string]int{"account_failed": 2})
+}
+
+// A recheck turns off no ready account, so its timeout changes no state.
+func TestARecheckThatChangesNothingStillSetsTheNextWait(t *testing.T) {
+	h := newHarness(t)
+	project := harn.Problem{Reason: "claude is not on PATH", Project: "loupe"}
+	h.startAccounts(claudeResult(project))
+	h.fakeRecheck(claudeResult(loginTimedOut), claudeResult(project))
+
+	for _, want := range []bool{true, false} {
+		if h.router.recheckAccounts(context.Background()) {
+			t.Fatal("the recheck changed the state")
+		}
+		if got := h.recheckSoon(); got != want {
+			t.Fatalf("recheckSoon = %t, want %t", got, want)
+		}
+	}
+}
+
+// The loop checks nothing once all accounts heal, so no later check could end
+// a short wait.
+func TestAHealedAccountDoesNotKeepTheShortWait(t *testing.T) {
+	h := newHarness(t)
+	h.startAccounts(claudeResult(harn.Problem{Reason: "claude is not on PATH", Project: "loupe"}))
+	other := loginTimedOut
+	other.Project = "other"
+	h.fakeRecheck(claudeResult(other))
+
+	if !h.router.recheckAccounts(context.Background()) {
+		t.Fatal("the recheck healed nothing")
+	}
+
+	if h.recheckSoon() {
+		t.Fatal("recheckSoon is on with nothing failing")
+	}
+}
+
+func TestTheBridgeRouterCanWakeTheRecheckLoop(t *testing.T) {
+	for _, tc := range []struct {
+		results []accountResult
+		soon    bool
+	}{{claudeResult(loggedOut), false}, {claudeResult(loginTimedOut), true}} {
+		r := newBridgeRouter(&bridgeLog{log: newBridgeLogger(&syncBuffer{})}, testBridgeID, tc.results)
+
+		if cap(r.recheckKick) != 1 {
+			t.Fatalf("recheckKick has room for %d, want 1", cap(r.recheckKick))
+		}
+		if r.recheckSoon != tc.soon {
+			t.Fatalf("recheckSoon = %t, want %t", r.recheckSoon, tc.soon)
+		}
 	}
 }
 
@@ -212,8 +393,64 @@ func TestAChangedReasonLogsOnce(t *testing.T) {
 			t.Fatalf("account_failed %s = %q, want %q", key, got, want)
 		}
 	}
-	if got := h.router.rules().AccountsOff()["claude"]; got != "not logged in" {
+	if got := h.router.rules().AccountsOff()["claude"].Reason; got != "not logged in" {
 		t.Fatalf("reason = %q", got)
+	}
+}
+
+// A timeout can become a real fault with the same reason.
+func TestAChangedMarkAloneSendsAHeartbeatAndLogs(t *testing.T) {
+	const reason = "check timed out"
+	// Each of these gives the mark of the one failed part of the rows. The
+	// second result is false when that part does not hold reason.
+	whole := func(rows []api.AccountReport) (bool, bool) {
+		if len(rows) != 1 || rows[0].Reason != reason {
+			return false, false
+		}
+
+		return rows[0].Temporary, true
+	}
+	project := func(rows []api.AccountReport) (bool, bool) {
+		if len(rows) != 1 || len(rows[0].FailedProjects) != 1 || rows[0].FailedProjects[0].Reason != reason {
+			return false, false
+		}
+
+		return rows[0].FailedProjects[0].Temporary, true
+	}
+	for _, tc := range []struct {
+		name, slug, event string
+		mark              func([]api.AccountReport) (bool, bool)
+	}{
+		{"the account", "", "account_failed", whole},
+		{"a project", "loupe", "project_failed", project},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			timedOut := harn.Problem{Reason: reason, Project: tc.slug, Detail: "no answer", Temporary: true}
+			fault := harn.Problem{Reason: reason, Project: tc.slug, Detail: "a real fault"}
+			h.startAccounts(claudeResult(timedOut))
+			if mark, ok := tc.mark(accountReports(h.router.rules())); !ok || !mark {
+				t.Fatalf("start rows = %+v", accountReports(h.router.rules()))
+			}
+			client := &fakeHeartbeats{}
+			h.router.heartbeat = startHeartbeater(t, client, time.Minute).h
+			h.fakeRecheck(claudeResult(fault))
+
+			changed := []bool{h.router.recheckAccounts(context.Background()), h.router.recheckAccounts(context.Background())}
+
+			if !slices.Equal(changed, []bool{true, false}) {
+				t.Fatalf("changed = %v", changed)
+			}
+			eventually(t, "the heartbeat with no mark", func() bool {
+				mark, ok := tc.mark(lastAccounts(client))
+
+				return ok && !mark
+			})
+			h.wantEvents(t, map[string]int{tc.event: 2})
+			if got := str(t, h.events(t, tc.event)[1], "detail"); got != fault.Detail {
+				t.Fatalf("detail = %q", got)
+			}
+		})
 	}
 }
 
@@ -260,15 +497,15 @@ func TestARecheckChecksOnlyTheFailingAccounts(t *testing.T) {
 	body := "accounts:\n  a:\n    harness: claude-code\n  b:\n    harness: claude-code\n  c:\n    harness: claude-code\n  spare:\n    harness: claude-code\ndefaults:\n  account: a\nprojects:\n  loupe:\n    dir: {dir}\nwork:\n  plan:\n    prompt: go\n"
 	h := newHarnessWith(t, body, rules.Defaults{})
 	checks := h.fakeRecheck(nil)
-	h.router.rules().SetAccountProblems(map[string]string{})
+	h.router.rules().SetAccountProblems(map[string]rules.Failure{})
 
 	h.router.recheckAccounts(context.Background())
 	if asked := checks.calls(); len(asked) != 0 {
 		t.Fatalf("a ready bridge checked %v", asked)
 	}
 
-	h.router.rules().SetAccountProblems(map[string]string{"spare": "not logged in", "b": "not logged in"})
-	h.router.rules().SetProjectProblems(map[string]map[string]string{"c": {"loupe": "x"}, "b": {"loupe": "x"}})
+	h.router.rules().SetAccountProblems(map[string]rules.Failure{"spare": {Reason: "not logged in"}, "b": {Reason: "not logged in"}})
+	h.router.rules().SetProjectProblems(map[string]map[string]rules.Failure{"c": {"loupe": {Reason: "x"}}, "b": {"loupe": {Reason: "x"}}})
 	h.router.recheckAccounts(context.Background())
 	if asked := checks.calls(); len(asked) != 1 || !slices.Equal(asked[0], []string{"b", "c", "spare"}) {
 		t.Fatalf("checks = %v", asked)
@@ -282,7 +519,7 @@ func TestARecheckDropsAResultThatCameTooLate(t *testing.T) {
 	}{
 		{"the set changed", func(t *testing.T, h *harness, _ context.CancelFunc) {
 			next, _ := loadRules(t, defaultRules, rules.Defaults{})
-			next.SetAccountProblems(map[string]string{"claude": "login check timed out"})
+			next.SetAccountProblems(map[string]rules.Failure{"claude": {Reason: "login check timed out"}})
 			h.router.set.Store(next)
 		}},
 		{"a reload runs", func(_ *testing.T, h *harness, _ context.CancelFunc) {
@@ -309,7 +546,7 @@ func TestARecheckDropsAResultThatCameTooLate(t *testing.T) {
 				}
 
 				for _, set := range []*rules.Set{old, h.router.rules()} {
-					if got := set.AccountsOff()["claude"]; got != "login check timed out" {
+					if got := set.AccountsOff()["claude"].Reason; got != "login check timed out" {
 						t.Fatalf("reason = %q", got)
 					}
 				}
@@ -376,7 +613,7 @@ func TestAStaleHeartbeatBodyNeverWins(t *testing.T) {
 	h.startAccounts(claudeResult(loginTimedOut))
 	h.fakeRecheck(claudeResult())
 	next, _ := loadRules(t, defaultRules, rules.Defaults{})
-	next.SetAccountProblems(map[string]string{"claude": "not logged in"})
+	next.SetAccountProblems(map[string]rules.Failure{"claude": {Reason: "not logged in"}})
 	queue := &hookQueue{}
 	hb := newHeartbeater(context.Background(), queue, &fakeHeartbeats{}, testBridgeID, api.Heartbeat{}, time.Minute, h.router.log)
 	// The swap sent its body first, so the body of the recheck is the last one.

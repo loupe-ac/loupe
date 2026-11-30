@@ -66,7 +66,7 @@ func TestStatusAccountsReadsTheConfigFolderOfTheBridge(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "/home/me/.claude-bridge")
 	set, _ := loadRules(t, workRules, rules.Defaults{})
 
-	got := statusAccounts(set, map[string]string{"claude": "login expired"}, map[string]string{"claude": "login"}, nil)
+	got := statusAccounts(set, map[string]rules.Failure{"claude": {Reason: "login expired"}}, map[string]string{"claude": "login"}, nil)
 
 	if len(got) != 1 || got[0].ConfigDir != "/home/me/.claude-bridge" {
 		t.Fatalf("accounts = %+v", got)

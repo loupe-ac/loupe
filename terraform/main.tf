@@ -52,6 +52,9 @@ module "app" {
   image_repository = var.image_repository
   image_tag        = var.image_tag
 
+  # The one port the image listens on. The health check follows it.
+  http_port = 8080
+
   # Secrets (injected via TF_VAR_*, never committed).
   registry_credentials = var.registry_credentials
   app_secret           = var.app_secret
@@ -114,10 +117,9 @@ module "app" {
   # delivered, data exports never build, the trial-end sweep never runs, and the
   # live-review outbox never drains.
   #
-  # Supervisord runs two consumers (docker/prod/worker-supervisord.conf):
-  # scheduler_default interactive card_eval jobs, and card_sweep for the workflow sweep, so the sweep
-  # never delays a job that a person waits for. scheduler_default is first
-  # deliberately — a deep jobs backlog must not delay schedule ticks.
+  # Supervisord runs three consumers (docker/prod/worker-supervisord.conf), so
+  # the workflow sweep and Insights never delay a job that a person waits for.
+  # scheduler_default is read first: a jobs backlog must not delay schedule ticks.
   enable_worker  = true
   worker_command = "/usr/bin/supervisord -c /etc/worker-supervisord.conf"
 

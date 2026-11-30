@@ -66,18 +66,30 @@ func (a accountResult) cause() string {
 	return ""
 }
 
-// projectReasons maps each project the account failed for to the reasons of
+func (a accountResult) failure() rules.Failure {
+	return a.failureOf("", a.reason())
+}
+
+// failureOf marks reason, which joins the problems of project, as temporary
+// when each of those problems is. An empty project means the whole account.
+func (a accountResult) failureOf(project, reason string) rules.Failure {
+	lasting := slices.ContainsFunc(a.problems, func(p harn.Problem) bool { return p.Project == project && !p.Temporary })
+
+	return rules.Failure{Reason: reason, Temporary: reason != "" && !lasting}
+}
+
+// projectFailures maps each project the account failed for to the failure of
 // its problems.
-func (a accountResult) projectReasons() map[string]string {
+func (a accountResult) projectFailures() map[string]rules.Failure {
 	parts := map[string][]string{}
 	for _, p := range a.problems {
 		if p.Project != "" {
 			parts[p.Project] = append(parts[p.Project], p.Reason)
 		}
 	}
-	out := make(map[string]string, len(parts))
+	out := make(map[string]rules.Failure, len(parts))
 	for slug, reasons := range parts {
-		out[slug] = strings.Join(reasons, "; ")
+		out[slug] = a.failureOf(slug, strings.Join(reasons, "; "))
 	}
 
 	return out
@@ -165,13 +177,13 @@ func harnessNameOf(run rules.RunSettings) string {
 	return cmp.Or(run.Harness, defaultHarness().Name())
 }
 
-// accountsOff maps each failing account to its reason. An account that no rule
+// accountsOff maps each failing account to its failure. An account that no rule
 // runs on turns nothing off, so it is safe to list it for the heartbeat.
-func accountsOff(results []accountResult) map[string]string {
-	off := map[string]string{}
+func accountsOff(results []accountResult) map[string]rules.Failure {
+	off := map[string]rules.Failure{}
 	for _, a := range results {
-		if reason := a.reason(); reason != "" {
-			off[a.name] = reason
+		if failure := a.failure(); failure.Reason != "" {
+			off[a.name] = failure
 		}
 	}
 
@@ -193,7 +205,7 @@ func accountCauses(results []accountResult) map[string]string {
 // nextCauses is the cause of each account of off after a recheck. A check that
 // ran out of time says nothing new, so it keeps the cause, as does an account
 // with no result.
-func nextCauses(causes, off map[string]string, results []accountResult) map[string]string {
+func nextCauses(causes map[string]string, off map[string]rules.Failure, results []accountResult) map[string]string {
 	next := map[string]string{}
 	for name := range off {
 		cause := causes[name]
@@ -212,11 +224,11 @@ func nextCauses(causes, off map[string]string, results []accountResult) map[stri
 }
 
 // projectsOff maps each account to the projects it failed for, and each of
-// them to the reason. An account with no failed project has no entry.
-func projectsOff(results []accountResult) map[string]map[string]string {
-	off := map[string]map[string]string{}
+// them to the failure. An account with no failed project has no entry.
+func projectsOff(results []accountResult) map[string]map[string]rules.Failure {
+	off := map[string]map[string]rules.Failure{}
 	for _, a := range results {
-		if projects := a.projectReasons(); len(projects) > 0 {
+		if projects := a.projectFailures(); len(projects) > 0 {
 			off[a.name] = projects
 		}
 	}
@@ -228,26 +240,27 @@ func projectsOff(results []accountResult) map[string]map[string]string {
 // updates failing parts, and never turns off a ready one. A check stops at a
 // problem of the whole account, so such a result says nothing about a project. An
 // account with no result keeps its state.
-func healOnly(off map[string]string, projectsOff map[string]map[string]string, results []accountResult) (map[string]string, map[string]map[string]string) {
-	nextOff := map[string]string{}
+func healOnly(off map[string]rules.Failure, projectsOff map[string]map[string]rules.Failure, results []accountResult) (map[string]rules.Failure, map[string]map[string]rules.Failure) {
+	nextOff := map[string]rules.Failure{}
 	maps.Copy(nextOff, off)
-	nextProjects := map[string]map[string]string{}
+	nextProjects := map[string]map[string]rules.Failure{}
 	for account, projects := range projectsOff {
 		nextProjects[account] = maps.Clone(projects)
 	}
 	for _, a := range results {
-		reason, found := a.reason(), a.projectReasons()
+		failure, found := a.failure(), a.projectFailures()
+		wasOff, fails := off[a.name].Reason != "", failure.Reason != ""
 		switch {
-		case off[a.name] != "" && reason != "":
-			nextOff[a.name] = reason
+		case wasOff && fails:
+			nextOff[a.name] = failure
 
 			continue
-		case off[a.name] != "":
+		case wasOff:
 			delete(nextOff, a.name)
-		case reason != "":
+		case fails:
 			continue
 		default:
-			maps.DeleteFunc(found, func(slug, _ string) bool { return projectsOff[a.name][slug] == "" })
+			maps.DeleteFunc(found, func(slug string, _ rules.Failure) bool { return projectsOff[a.name][slug].Reason == "" })
 		}
 		delete(nextProjects, a.name)
 		if len(found) > 0 {
@@ -284,8 +297,11 @@ func accountReports(set *rules.Set) []api.AccountReport {
 	for _, name := range set.DeclaredAccounts() {
 		run, _ := set.Account(name, "")
 		row := api.AccountReport{Name: name, Harness: harnessNameOf(run), State: api.AccountReady, Used: slices.Contains(used, name), Kinds: nonNil(set.AccountKinds(name)), StopAt: set.StopAt(name), AppPrompts: set.RunsAppPrompts(name)}
-		if reason := off[name]; reason != "" {
-			row.State, row.Reason, row.Cause = api.AccountFailing, cutReason(reason), causes[name]
+		if failure := off[name]; failure.Reason != "" {
+			row.State, row.Reason, row.Cause = api.AccountFailing, cutReason(failure.Reason), causes[name]
+			// A cause says what a person must do, so the row never reads as a
+			// timeout that a later check can pass.
+			row.Temporary = failure.Temporary && row.Cause == ""
 		}
 		row.FailedProjects = failedProjects(set, projectsOff[name])
 		reports = append(reports, row)
@@ -294,13 +310,13 @@ func accountReports(set *rules.Set) []api.AccountReport {
 	return reports
 }
 
-// failedProjects lists the projects of m, which maps a slug to a reason, by
+// failedProjects lists the projects of m, which maps a slug to a failure, by
 // project id, in slug order. A slug without an id leaves the list.
-func failedProjects(set *rules.Set, m map[string]string) []api.FailedProject {
+func failedProjects(set *rules.Set, m map[string]rules.Failure) []api.FailedProject {
 	var out []api.FailedProject
 	for _, slug := range slices.Sorted(maps.Keys(m)) {
 		if id := set.ProjectID(slug); id != "" {
-			out = append(out, api.FailedProject{ProjectID: id, Reason: cutReason(m[slug])})
+			out = append(out, api.FailedProject{ProjectID: id, Reason: cutReason(m[slug].Reason), Temporary: m[slug].Temporary})
 		}
 	}
 

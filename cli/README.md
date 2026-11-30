@@ -776,13 +776,23 @@ See [Setups and builds](#setups-and-builds).
 The `Claude Code:` line is a note, and it never fails the check. An agent other
 than Claude Code, such as Codex, keeps its own configuration.
 
-Then it checks each account that the rule file uses, as the bridge does at
-start. The account's claude must be on PATH and logged in, and each project
-must see the `loupe` MCP server and the Loupe skills. A failing account fails
-the check, and the next line says how to fix it. With no rule file at the
-default path, it checks no account. A `--rules` path with no file fails. The bridge runs no work on a failing account until a check finds it ready. A
-running bridge checks it again every 5 minutes, and a reload or a restart
-checks it at once. CLI 2.10.0 and earlier have no timed recheck.
+Then it checks each account that the rule file declares, as the bridge does at
+start. For a Claude Code account, `claude` must be on the `PATH` of the account,
+and `claude auth status` must pass. A Codex account has other checks, which
+[Account checks](../docs/extending/cli-bridge.md#account-checks) lists. A failing
+account that a rule uses fails the check. An unused account does not fail it, and
+neither does a failure for single projects only.
+
+The lines below a failing `Account:` line give the details. With no rule file at
+the default path, the command checks no account. A `--rules` path with no file
+fails. The bridge runs no work on a failing account until a check finds it ready.
+
+A running bridge checks a failing account again after a wait of 5 minutes. The
+wait is 30 seconds when a command in the last check of any failing account did
+not answer in time. [Rechecks](../docs/extending/cli-bridge.md#rechecks) gives
+the rules. A reload or a restart checks the account at once. CLI 2.10.0 and
+earlier have no timed recheck. CLI 2.10.1 to 2.10.3 use the 30-second wait only
+after the check at the start.
 
 The `Rules:` lines are notes too. When the rule file exists, the check notes a
 file that sets no permission default, one that has no `appPrompts` and no `work`

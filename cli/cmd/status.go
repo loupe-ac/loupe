@@ -53,10 +53,12 @@ func newStatusCmd() *cobra.Command {
 			"project that `loupe mcp` uses in this directory. It does not read the command an " +
 			"agent is configured to start.\n\n" +
 			"Then it checks each account that the rule file of the bridge declares, as the bridge " +
-			"does at start: the agent program is on PATH, the account is logged in, and each project sees " +
-			"the `" + mcpjson.ServerKey + "` MCP server and, for Claude Code, the Loupe skills. " +
+			"does at start. A Claude Code account needs `claude` on PATH and a login. A Codex account " +
+			"needs `codex` on PATH, its login or API key, and in each project the `" + mcpjson.ServerKey + "` " +
+			"MCP server and the Loupe plugins. " +
 			"An account that no rule runs on is labelled `unused`. A failing account that a rule runs on " +
-			"fails the check. A failing unused account is printed and does not fail it. " +
+			"fails the check. A failing unused account, or a failure for single projects only, is printed " +
+			"and does not fail it. " +
 			"With no rule file, it checks no account. It also notes what the rule file lacks to run work " +
 			"in this directory: a permission default, a prompt source, or a project that maps this " +
 			"directory. A note never fails the check, and `loupe init` fixes it.\n\n" +
@@ -148,7 +150,7 @@ func checkStatus(ctx context.Context, out io.Writer, projectID string, notes io.
 	return current, nil
 }
 
-// checkStatusAccounts checks each account that the rule file uses, and prints
+// checkStatusAccounts checks each account that the rule file declares, and prints
 // one line for each. A missing default rule file checks nothing, and a
 // missing --rules file fails.
 func checkStatusAccounts(ctx context.Context, out io.Writer, rulesPath string) error {

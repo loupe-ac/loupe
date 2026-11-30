@@ -120,7 +120,7 @@ func (r *router) settleHoldsLocked(set *rules.Set, seen map[string]uint64) {
 	for name, seq := range r.loginHolds {
 		checked, ok := seen[name]
 		switch {
-		case !slices.Contains(declared, name), ok && checked == seq && off[name] == "":
+		case !slices.Contains(declared, name), ok && checked == seq && off[name].Reason == "":
 			delete(r.loginHolds, name)
 		case !ok || checked != seq:
 			set.TurnAccountOff(name, claude.ReasonLoginExpired, harn.CauseLogin)

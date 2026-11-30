@@ -440,7 +440,7 @@ func (o runStart) settings(set *rules.Set, r rules.RunSettings) (rules.RunSettin
 	if o.Harness != "" && a.Harness != o.Harness {
 		return r, fmt.Sprintf(accountHarness, o.Account, a.Harness, o.Harness)
 	}
-	if reason := set.AccountsOff()[o.Account]; reason != "" {
+	if reason := set.AccountsOff()[o.Account].Reason; reason != "" {
 		return r, fmt.Sprintf(accountFailing, o.Account, reason)
 	}
 	a.Model = cmp.Or(o.Model, a.Model)

@@ -57,7 +57,7 @@ loupe-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ45ZR/m+TS0VjF4rHIbtWD5JcIcbq
 # END release_keys
 EOF
 # The first key line is the active key. ssh-keygen -Y sign wants it without the principal.
-grep -v '^#' "$work/allowed_signers" | head -n 1 | cut -d ' ' -f 2- > "$work/active.pub"
+grep -m 1 -v '^#' "$work/allowed_signers" | cut -d ' ' -f 2- > "$work/active.pub"
 
 draft="$(gh release view "$tag" --repo "$repo" --json isDraft,assets --jq '[.isDraft, ([.assets[].name] | index("checksums.txt.sig") != null)] | @tsv')"
 [ "${draft%$'\t'*}" = true ] || { echo "$tag is not a draft release" >&2; exit 1; }

@@ -1019,7 +1019,7 @@ push-demo:
 # Loopback-bound: the demo has no TLS and discards mail, so a demo on a laptop
 # must not be reachable from the rest of the network.
 demo port="8080": build-demo
-    docker run --rm -it -p 127.0.0.1:{{port}}:80 -e DEFAULT_URI=http://localhost:{{port}} {{demo_image}}
+    docker run --rm -it -p 127.0.0.1:{{port}}:8080 -e DEFAULT_URI=http://localhost:{{port}} {{demo_image}}
 
 # Demo first: its build covers two architectures and `deploy` then blocks on the
 # rollout, so the slow half starts earliest. The dirty-tree refusal is because

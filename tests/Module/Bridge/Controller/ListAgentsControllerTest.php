@@ -321,6 +321,35 @@ final class ListAgentsControllerTest extends WebTestCase
         self::assertSame('It also fails for one project that you cannot see here.', trim($account->filter('[data-agent-account-other-projects]')->text()));
     }
 
+    public function test_a_connection_says_the_bridge_checks_a_timed_out_project_check_again(): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        $owner = $this->user($em, 'agents-project-timeout@example.com');
+        $project = $this->project($em, $owner, 'Project timeout');
+        $failed = static fn (string $reason, bool $temporary): array => ['projectId' => (string) $project->id, 'reason' => $reason] + ($temporary ? ['temporary' => true] : []);
+        $bridge = $this->seedBridge($em, $owner, projects: [(string) $project->id], accounts: [
+            ['name' => 'slow', 'harness' => 'codex', 'state' => 'ready', 'reason' => null, 'failedProjects' => [$failed('codex plugins could not be read', true)]],
+            ['name' => 'broken', 'harness' => 'codex', 'state' => 'ready', 'reason' => null, 'failedProjects' => [$failed('no repository access', false)]],
+        ], accountsReportedAt: new \DateTimeImmutable('2026-09-14 16:05:00'));
+        $em->clear();
+
+        $client->loginUser($owner);
+        $crawler = $client->request(Request::METHOD_GET, '/projects/'.$project->id.'/agents');
+
+        self::assertResponseIsSuccessful();
+        $card = $crawler->filter('[data-agent-connection-id="'.$bridge->id.'"]');
+        $slow = $card->filter('[data-agent-account="slow"]');
+        self::assertSame(
+            'The check of this account for this project timed out: codex plugins could not be read. The work of this project waits on it. The bridge checks it again within 5 minutes.',
+            trim($slow->filter('[data-agent-account-project-timed-out]')->text()),
+        );
+        self::assertCount(0, $slow->filter('[data-agent-account-project-failure]'));
+        $broken = $card->filter('[data-agent-account="broken"]');
+        self::assertSame('This account fails for this project: no repository access. The work of this project waits on it.', trim($broken->filter('[data-agent-account-project-failure]')->text()));
+        self::assertCount(0, $broken->filter('[data-agent-account-project-timed-out]'));
+    }
+
     public function test_a_connection_shows_each_account_and_marks_a_failing_one(): void
     {
         $client = static::createClient();
