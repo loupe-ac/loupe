@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -92,7 +93,7 @@ func TestCheckAccountsChecksEachUsedAccount(t *testing.T) {
 	if got[2].reason() != "not logged in" || !strings.Contains(got[2].detail(), "claude auth login") {
 		t.Fatalf("out = %+v", got[2])
 	}
-	if off := accountsOff(got); len(off) != 2 || off["broken"] == "" || off["out"] == "" {
+	if off := accountsOff(got); len(off) != 2 || off["broken"].Reason == "" || off["out"].Reason == "" {
 		t.Fatalf("accountsOff = %v", off)
 	}
 }
@@ -257,7 +258,7 @@ func TestTheHeartbeatReportsTheStopValueOfAnAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set.SetAccountProblems(map[string]string{})
+	set.SetAccountProblems(map[string]rules.Failure{})
 	rows := accountReports(set)
 	if len(rows) != 1 || rows[0].StopAt != 80 || !slices.Equal(rows[0].Kinds, []string{"plan"}) {
 		t.Fatalf("rows = %+v", rows)
@@ -271,7 +272,7 @@ func TestTheHeartbeatMarksTheAccountOfTheAppPrompts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set.SetAccountProblems(map[string]string{})
+	set.SetAccountProblems(map[string]rules.Failure{})
 	rows := accountReports(set)
 	if len(rows) != 2 || rows[0].Name != "claude" || !rows[0].AppPrompts || rows[1].AppPrompts {
 		t.Fatalf("rows = %+v", rows)
@@ -287,7 +288,7 @@ func TestAProjectProblemFailsOnlyThatProject(t *testing.T) {
 	if off := accountsOff(results); len(off) != 0 {
 		t.Fatalf("accountsOff = %v, want none", off)
 	}
-	if got, want := projectsOff(results), map[string]map[string]string{"a": {"other": "claude is not on PATH"}}; !reflect.DeepEqual(got, want) {
+	if got, want := projectsOff(results), map[string]map[string]rules.Failure{"a": {"other": {Reason: "claude is not on PATH"}}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("projectsOff = %v, want %v", got, want)
 	}
 	if reason := results[0].reason(); reason != "" {
@@ -300,6 +301,102 @@ func TestAProjectProblemFailsOnlyThatProject(t *testing.T) {
 	}}
 	if got := mixed.reason(); got != "not logged in" {
 		t.Fatalf("reason = %q, want the account problem alone", got)
+	}
+}
+
+// A joined reason is temporary only when each of its problems is.
+func TestAJoinedReasonIsTemporaryOnlyWhenEachProblemIs(t *testing.T) {
+	timeout := func(project, reason string) harn.Problem {
+		return harn.Problem{Project: project, Reason: reason, Temporary: true}
+	}
+	fault := func(project, reason string) harn.Problem { return harn.Problem{Project: project, Reason: reason} }
+	for _, tc := range []struct {
+		name     string
+		problems []harn.Problem
+		whole    rules.Failure
+		projects map[string]rules.Failure
+	}{
+		{name: "no problem", projects: map[string]rules.Failure{}},
+		{
+			name: "one timeout", problems: []harn.Problem{timeout("", "a")},
+			whole: rules.Failure{Reason: "a", Temporary: true}, projects: map[string]rules.Failure{},
+		},
+		{
+			name: "two timeouts", problems: []harn.Problem{timeout("", "a"), timeout("", "b")},
+			whole: rules.Failure{Reason: "a; b", Temporary: true}, projects: map[string]rules.Failure{},
+		},
+		{
+			name: "a timeout before a fault", problems: []harn.Problem{timeout("", "a"), fault("", "b")},
+			whole: rules.Failure{Reason: "a; b"}, projects: map[string]rules.Failure{},
+		},
+		{
+			name: "a fault before a timeout", problems: []harn.Problem{fault("", "a"), timeout("", "b")},
+			whole: rules.Failure{Reason: "a; b"}, projects: map[string]rules.Failure{},
+		},
+		{
+			name:     "a project timeout alone gives the account no mark",
+			problems: []harn.Problem{timeout("one", "a")},
+			projects: map[string]rules.Failure{"one": {Reason: "a", Temporary: true}},
+		},
+		{
+			name:     "each project and the account take their own mark",
+			problems: []harn.Problem{fault("", "w"), timeout("one", "a"), timeout("two", "a"), fault("two", "b"), fault("three", "a"), timeout("three", "b"), timeout("one", "c")},
+			whole:    rules.Failure{Reason: "w"},
+			projects: map[string]rules.Failure{"one": {Reason: "a; c", Temporary: true}, "two": {Reason: "a; b"}, "three": {Reason: "a; b"}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			results := []accountResult{{name: "x", problems: tc.problems}}
+			if got := accountsOff(results)["x"]; got != tc.whole {
+				t.Errorf("accountsOff = %+v, want %+v", got, tc.whole)
+			}
+			if got := results[0].failure(); got != tc.whole {
+				t.Errorf("failure = %+v, want %+v", got, tc.whole)
+			}
+			got := projectsOff(results)["x"]
+			if !maps.Equal(got, tc.projects) {
+				t.Errorf("projectsOff = %+v, want %+v", got, tc.projects)
+			}
+		})
+	}
+}
+
+// The heartbeat sends the temporary key only when it is true.
+func TestTheHeartbeatSendsTheTemporaryKeyOnlyWhenTrue(t *testing.T) {
+	h := newHarness(t)
+	set := h.router.rules()
+	id := set.ProjectID("loupe")
+	project := harn.Problem{Reason: "p", Project: "loupe"}
+	temporaryProject := project
+	temporaryProject.Temporary = true
+	row := func(state, rest string) string {
+		return `[{"name":"claude","harness":"claude-code",` + state + `"used":true,` + rest + `"kinds":["plan"],"stopAt":95}]`
+	}
+	failed := func(mark string) string {
+		return `"failedProjects":[{"projectId":"` + id + `","reason":"p"` + mark + `}],`
+	}
+	for _, tc := range []struct {
+		name     string
+		problems []harn.Problem
+		want     string
+	}{
+		{"a ready account", nil, row(`"state":"ready",`, "")},
+		{"a timeout", []harn.Problem{loginTimedOut}, row(`"state":"failing","reason":"login check timed out","temporary":true,`, "")},
+		{"a real fault", []harn.Problem{loggedOut}, row(`"state":"failing","reason":"not logged in",`, "")},
+		{"a project timeout", []harn.Problem{temporaryProject}, row(`"state":"ready",`, failed(`,"temporary":true`))},
+		{"a project fault", []harn.Problem{project}, row(`"state":"ready",`, failed(""))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			results := claudeResult(tc.problems...)
+			set.SetAccountProblems(accountsOff(results))
+			set.SetProjectProblems(projectsOff(results))
+
+			got, err := json.Marshal(accountReports(set))
+
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("rows = %s, %v, want %s", got, err, tc.want)
+			}
+		})
 	}
 }
 

@@ -418,13 +418,20 @@ type Set struct {
 	// other caller.
 	mu       sync.RWMutex
 	deadWork map[string]string
-	// accountsOff maps each account that failed its check to the reason. It
+	// accountsOff maps each account that failed its check to the failure. It
 	// is nil until a check ran, and mu guards it.
-	accountsOff map[string]string
+	accountsOff map[string]Failure
 	// projectsOff maps an account to the projects it failed its check for,
-	// and each project to the reason. A failed project turns off the work of
+	// and each project to the failure. A failed project turns off the work of
 	// that project on the account, and no other work.
-	projectsOff map[string]map[string]string
+	projectsOff map[string]map[string]Failure
+}
+
+// Failure is why a check failed. An empty Reason is no failure.
+type Failure struct {
+	Reason string
+	// Temporary says the checks only ran out of time, so a later one can pass.
+	Temporary bool
 }
 
 // ErrMissing marks a rule file that does not exist.
@@ -906,19 +913,19 @@ func (s *Set) DeclaredAccounts() []string {
 }
 
 // SetAccountProblems turns off each entry that runs on an account of m, which
-// maps the account to the reason its check failed. A nil m turns none off.
-func (s *Set) SetAccountProblems(m map[string]string) {
+// maps the account to the failure of its check. A nil m turns none off.
+func (s *Set) SetAccountProblems(m map[string]Failure) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.accountsOff = maps.Clone(m)
 	if s.accountsOff == nil {
-		s.accountsOff = map[string]string{}
+		s.accountsOff = map[string]Failure{}
 	}
 }
 
-// AccountsOff maps each account that failed its check to the reason. It is
+// AccountsOff maps each account that failed its check to the failure. It is
 // nil until SetAccountProblems ran.
-func (s *Set) AccountsOff() map[string]string {
+func (s *Set) AccountsOff() map[string]Failure {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -927,22 +934,22 @@ func (s *Set) AccountsOff() map[string]string {
 
 // SetProjectProblems turns off the work of one project on an account, for each
 // project of m, which maps an account to its failed projects and their
-// reasons. A nil m turns none off.
-func (s *Set) SetProjectProblems(m map[string]map[string]string) {
+// failures. A nil m turns none off.
+func (s *Set) SetProjectProblems(m map[string]map[string]Failure) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.projectsOff = map[string]map[string]string{}
+	s.projectsOff = map[string]map[string]Failure{}
 	for account, projects := range m {
 		s.projectsOff[account] = maps.Clone(projects)
 	}
 }
 
 // ProjectsOff maps an account to the projects it failed its check for, and
-// each project slug to the reason. It is empty until SetProjectProblems ran.
-func (s *Set) ProjectsOff() map[string]map[string]string {
+// each project slug to the failure. It is empty until SetProjectProblems ran.
+func (s *Set) ProjectsOff() map[string]map[string]Failure {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := map[string]map[string]string{}
+	out := map[string]map[string]Failure{}
 	for account, projects := range s.projectsOff {
 		out[account] = maps.Clone(projects)
 	}
@@ -955,7 +962,7 @@ func (s *Set) ProjectsOff() map[string]map[string]string {
 // account alone. The caller holds mu.
 func (s *Set) offLocked(runs []RunSettings, slug string) bool {
 	return slices.ContainsFunc(runs, func(r RunSettings) bool {
-		return s.accountsOff[r.Account] != "" || slug != "" && s.projectsOff[r.Account][slug] != ""
+		return s.accountsOff[r.Account].Reason != "" || slug != "" && s.projectsOff[r.Account][slug].Reason != ""
 	})
 }
 

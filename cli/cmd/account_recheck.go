@@ -8,6 +8,7 @@ import (
 	"time"
 
 	harn "github.com/loupe-ac/loupe/cli/internal/harness"
+	"github.com/loupe-ac/loupe/cli/internal/rules"
 )
 
 // accountRecheckInterval is the time between two checks of the failing accounts.
@@ -95,16 +96,16 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	return true
 }
 
-// logRecheck logs each part that healed, and each part whose reason changed.
-func logRecheck(log *slog.Logger, results []accountResult, off map[string]string, projects map[string]map[string]string, nextOff map[string]string, nextProjects map[string]map[string]string) {
+// logRecheck logs each part that healed, and each part whose failure changed.
+func logRecheck(log *slog.Logger, results []accountResult, off map[string]rules.Failure, projects map[string]map[string]rules.Failure, nextOff map[string]rules.Failure, nextProjects map[string]map[string]rules.Failure) {
 	var changed []accountResult
 	for _, a := range results {
 		attrs := []any{"account", a.name, "harness", a.harness, "unused", !a.used}
-		if off[a.name] != "" && nextOff[a.name] == "" {
+		if off[a.name].Reason != "" && nextOff[a.name].Reason == "" {
 			log.Info("account_recovered", attrs...)
 		}
 		for _, slug := range slices.Sorted(maps.Keys(projects[a.name])) {
-			if nextProjects[a.name][slug] == "" {
+			if nextProjects[a.name][slug].Reason == "" {
 				log.Info("project_recovered", append(slices.Clone(attrs), "project", slug)...)
 			}
 		}
@@ -114,7 +115,7 @@ func logRecheck(log *slog.Logger, results []accountResult, off map[string]string
 				before, after = projects[a.name][p.Project], nextProjects[a.name][p.Project]
 			}
 
-			return after == "" || after == before
+			return after.Reason == "" || after == before
 		})
 		changed = append(changed, a)
 	}
