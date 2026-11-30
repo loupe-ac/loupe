@@ -75,7 +75,9 @@ resource "digitalocean_spaces_key" "exports" {
 
 # Public images for the blog, served by the Spaces CDN at a custom host such as
 # media.loupe.ac. It shares nothing with the export bucket: export archives are
-# private, and everything in this bucket is public. The blog build writes
+# private, and every object in this bucket is public. The bucket itself stays
+# private, so nobody can list it; the upload marks each object public-read,
+# which is what the CDN serves. The blog build writes
 # https://<media_host>/blog/<key>, and `just blog-upload-images` fills the bucket.
 #
 # The certificate is a DigitalOcean-managed Let's Encrypt certificate, so the
@@ -91,7 +93,7 @@ resource "digitalocean_spaces_bucket" "media" {
 
   name   = local.media_bucket_name
   region = var.export_bucket_region
-  acl    = "public-read"
+  acl    = "private"
 
   # The images are the only copy outside the repository history of the blog,
   # so a destroy must not empty the bucket.
