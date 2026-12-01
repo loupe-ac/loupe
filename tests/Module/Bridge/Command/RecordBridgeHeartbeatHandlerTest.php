@@ -1522,6 +1522,10 @@ final class RecordBridgeHeartbeatHandlerTest extends KernelTestCase
         yield 'a new row' => [[$ready], [$ready, self::accountRow('spare', 'ready')], true];
         yield 'a removed login-failing row' => [[$ready, self::accountRow('spare', 'failing', 'login')], [$ready], true];
         yield 'no report keeps the rows' => [[$expired], null, false];
+        yield 'a first expiry date' => [[$ready], [self::datedRow('2026-12-19T18:17:58+00:00')], true];
+        yield 'a moved expiry date' => [[self::datedRow('2026-12-19T18:17:58+00:00')], [self::datedRow('2027-01-19T18:17:58+00:00')], true];
+        yield 'a removed expiry date' => [[self::datedRow('2026-12-19T18:17:58+00:00')], [$ready], true];
+        yield 'the same expiry date' => [[self::datedRow('2026-12-19T18:17:58+00:00')], [self::datedRow('2026-12-19T18:17:58+00:00')], false];
     }
 
     /**
@@ -1556,6 +1560,8 @@ final class RecordBridgeHeartbeatHandlerTest extends KernelTestCase
         yield 'a login-failing row with no new report' => [[$expired], null, true];
         yield 'ready rows alone' => [[$ready], [$ready], false];
         yield 'a failing row with no cause' => [[self::accountRow('work', 'failing')], null, false];
+        yield 'a ready row with an expiry date' => [[self::datedRow('2026-12-19T18:17:58+00:00')], null, true];
+        yield 'a row whose expiry date goes away' => [[self::datedRow('2026-12-19T18:17:58+00:00')], [$ready], true];
     }
 
     /**
@@ -1577,6 +1583,12 @@ final class RecordBridgeHeartbeatHandlerTest extends KernelTestCase
         $this->handler()(new RecordBridgeHeartbeatCommand($owner, $bridgeId, [$joined], 'b4e39aa7', accounts: $second));
 
         self::assertSame($announces ? [[$left, $joined]] : [], array_map(static fn (BridgeAccountsChanged $event): array => $event->projectIds, $announced->events()));
+    }
+
+    /** @return array{name: string, harness: string, state: 'ready', reason: null, loginExpiresAt: string} */
+    private static function datedRow(string $loginExpiresAt): array
+    {
+        return ['name' => 'work', 'harness' => 'claude-code', 'state' => 'ready', 'reason' => null, 'loginExpiresAt' => $loginExpiresAt];
     }
 
     /** @return array{name: string, harness: string, state: 'ready'|'failing', reason: ?string, cause?: 'login'} */

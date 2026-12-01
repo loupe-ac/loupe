@@ -445,8 +445,8 @@ final readonly class RecordBridgeHeartbeatHandler
     }
 
     /**
-     * Whether a row changed its state or its cause, or whether a bridge with an expired login, before or now, follows
-     * another set of projects.
+     * Whether a row changed its state, its cause or its expiry date, or whether a bridge with an expired login or an
+     * expiry date, before or now, follows another set of projects.
      *
      * @param list<AccountRow> $before
      * @param list<AccountRow> $after
@@ -460,17 +460,18 @@ final readonly class RecordBridgeHeartbeatHandler
         }
 
         return self::sorted($followedBefore) !== self::sorted($followed)
-            && array_any([...$before, ...$after], static fn (array $row): bool => 'failing' === $row['state'] && Bridge::ACCOUNT_CAUSE_LOGIN === ($row['cause'] ?? null));
+            && array_any([...$before, ...$after], static fn (array $row): bool => isset($row['loginExpiresAt'])
+                || ('failing' === $row['state'] && Bridge::ACCOUNT_CAUSE_LOGIN === ($row['cause'] ?? null)));
     }
 
     /**
      * @param list<AccountRow> $rows
      *
-     * @return list<string> the name, the state and the cause of each row, in no order of the report
+     * @return list<string> the name, the state, the cause and the expiry date of each row, in no order of the report
      */
     private static function accountStates(array $rows): array
     {
-        return self::sorted(array_map(static fn (array $row): string => json_encode([$row['name'], $row['state'], $row['cause'] ?? null], \JSON_THROW_ON_ERROR), $rows));
+        return self::sorted(array_map(static fn (array $row): string => json_encode([$row['name'], $row['state'], $row['cause'] ?? null, $row['loginExpiresAt'] ?? null], \JSON_THROW_ON_ERROR), $rows));
     }
 
     /**

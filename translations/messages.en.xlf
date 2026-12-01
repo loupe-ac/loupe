@@ -6706,6 +6706,30 @@
                 <source>inbox.account_login.body.no_cards</source>
                 <target>No card waits for this account yet.</target>
             </trans-unit>
+            <trans-unit id="inbox.account_login_expiry.title.upcoming">
+                <source>inbox.account_login_expiry.title.upcoming</source>
+                <target>The login of %account% on bridge %bridge% expires on %date%</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login_expiry.title.past">
+                <source>inbox.account_login_expiry.title.past</source>
+                <target>The login of %account% on bridge %bridge% expired on %date%</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login_expiry.body.intro.upcoming">
+                <source>inbox.account_login_expiry.body.intro.upcoming</source>
+                <target>The login of the account %account% on bridge %bridge% expires on %date% at %time% UTC. After that time, the account takes no work until you log in again.</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login_expiry.body.intro.past">
+                <source>inbox.account_login_expiry.body.intro.past</source>
+                <target>The login of the account %account% on bridge %bridge% expired on %date% at %time% UTC. Work on the account can fail until you log in again.</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login_expiry.body.remedy">
+                <source>inbox.account_login_expiry.body.remedy</source>
+                <target>On the machine of bridge %bridge%, run `loupe bridge accounts` and follow its fix line. Then run `loupe bridge reload`. Without the reload, the bridge reads a new date only once a day.</target>
+            </trans-unit>
+            <trans-unit id="inbox.account_login_expiry.body.closes">
+                <source>inbox.account_login_expiry.body.closes</source>
+                <target>This notice closes when a new login moves the date.</target>
+            </trans-unit>
             <trans-unit id="inbox.account_limit.title">
                 <source>inbox.account_limit.title</source>
                 <target>{0}%account% on %bridge% is at its %window% limit · no cards wait · resets %resets%|{1}%account% on %bridge% is at its %window% limit · 1 card waits · resets %resets%|]1,Inf[%account% on %bridge% is at its %window% limit · %count% cards wait · resets %resets%</target>

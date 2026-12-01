@@ -38,4 +38,31 @@ final class BridgeRepositoryTest extends KernelTestCase
         sort($found);
         self::assertSame($expected, $found);
     }
+
+    public function test_it_names_each_project_once_that_a_bridge_with_a_login_expiring_by_the_moment_follows(): void
+    {
+        self::bootKernel();
+        $em = $this->em();
+        $owner = $this->user($em, 'login-expiring-projects@example.com');
+        [$first, $second, $past, $later, $undated, $none] = array_map(static fn (): string => (string) Uuid::v7(), range(1, 6));
+        $row = static fn (string $date): array => ['name' => 'work', 'harness' => 'claude', 'state' => 'ready', 'reason' => null, 'loginExpiresAt' => $date];
+        $undatedRow = ['name' => 'spare', 'harness' => 'claude', 'state' => 'ready', 'reason' => null];
+        $this->seedBridge($em, $owner, projects: [$first, $second], accounts: [$undatedRow, $row('2026-12-04T12:00:00+00:00')]);
+        $this->seedBridge($em, $owner, projects: [$second], accounts: [$row('2026-12-02T00:00:00+00:00')]);
+        $this->seedBridge($em, $owner, projects: [$past], accounts: [$row('2025-01-01T00:00:00+00:00')]);
+        $this->seedBridge($em, $owner, projects: [$later], accounts: [$row('2026-12-04T12:00:01+00:00')]);
+        $this->seedBridge($em, $owner, projects: [$undated], accounts: [$undatedRow]);
+        $this->seedBridge($em, $owner, projects: [$none]);
+        $this->seedBridge($em, $owner, projects: [], accounts: [$row('2026-12-02T00:00:00+00:00')]);
+
+        $repository = self::getContainer()->get(BridgeRepository::class);
+        self::assertInstanceOf(BridgeRepository::class, $repository);
+
+        $expected = [$first, $second, $past];
+        sort($expected);
+        // A moment with another offset names the same instant as the stored UTC form.
+        $found = $repository->findProjectIdsWithAccountLoginExpiringBy(new \DateTimeImmutable('2026-12-04T07:00:00-05:00'));
+        sort($found);
+        self::assertSame($expected, $found);
+    }
 }

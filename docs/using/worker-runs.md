@@ -218,6 +218,11 @@ on the machine of the bridge, and follow its fix line.
 Only a CLI newer than 2.10.3 does any of this. With an older version, the run
 fails as any other run does.
 
+A bridge with a CLI newer than 2.10.3 also reports when the login of a Claude
+Code account expires. While the inbox is on, Loupe opens a
+[login expiry notice](inbox.md#a-login-near-its-expiry) 3 days before that
+date, so you can log in before a run fails.
+
 ## Stop, resume and cancel
 
 The project owner can control a run from the runs section of a card page and

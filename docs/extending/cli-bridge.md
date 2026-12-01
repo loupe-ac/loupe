@@ -964,8 +964,10 @@ questions:
 A CLI newer than 2.10.3 also keeps the `loginExpiresAt` of each Claude Code
 account. It reads the date from the same `claude auth status` call, and reads no
 other new field. The heartbeat sends the date as `loginExpiresAt`, in UTC with
-no fraction, such as `2026-12-19T18:17:58Z`. A Codex account has no date. These
-rules apply to the date:
+no fraction, such as `2026-12-19T18:17:58Z`. A Codex account has no date. 3 days
+before the date, Loupe opens a
+[login expiry notice](../using/inbox.md#a-login-near-its-expiry) in the inbox of
+each project that the bridge follows. These rules apply to the date:
 
 - A check that reads no status keeps the last date. That is a check with no
   `claude`, or an `auth status` that fails or does not answer in time. It is

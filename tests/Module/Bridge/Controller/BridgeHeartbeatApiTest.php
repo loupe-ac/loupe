@@ -442,6 +442,66 @@ final class BridgeHeartbeatApiTest extends WebTestCase
         self::assertSame(0, $this->countBridges());
     }
 
+    public function test_the_login_expiry_date_is_stored_in_one_utc_form(): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        $owner = $this->user($em, 'heartbeat-accounts-expiry@example.com');
+        $raw = $this->agentToken($client, $owner);
+        $bridgeId = (string) Uuid::v4();
+
+        $this->put($client, $bridgeId, $raw, ['projects' => [], 'cliVersion' => 'b4e39aa7', 'accounts' => [
+            self::account(['name' => 'bridge-form', 'loginExpiresAt' => '2026-12-19T18:17:58Z']),
+            self::account(['name' => 'fraction', 'loginExpiresAt' => '2026-12-19T18:17:58.123456789Z']),
+            self::account(['name' => 'offset', 'state' => 'failing', 'loginExpiresAt' => '2026-12-19T13:17:58.5-05:00']),
+            self::account(['name' => 'lower', 'loginExpiresAt' => '2026-12-19t18:17:58z']),
+            self::account(['name' => 'blank', 'loginExpiresAt' => '']),
+            self::account(['name' => 'null', 'loginExpiresAt' => null]),
+            self::account(['name' => 'absent']),
+            self::account(['name' => 'past-year-9999', 'loginExpiresAt' => '9999-12-31T23:00:00-05:00']),
+        ]]);
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame([
+            'bridge-form' => '2026-12-19T18:17:58+00:00',
+            'fraction' => '2026-12-19T18:17:58+00:00',
+            'offset' => '2026-12-19T18:17:58+00:00',
+            'lower' => '2026-12-19T18:17:58+00:00',
+            'blank' => 'no key',
+            'null' => 'no key',
+            'absent' => 'no key',
+            'past-year-9999' => 'no key',
+        ], array_column(array_map(
+            static fn (array $row): array => ['name' => $row['name'], 'date' => $row['loginExpiresAt'] ?? 'no key'],
+            $this->bridge($owner, $bridgeId)->accounts ?? [],
+        ), 'date', 'name'));
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function badLoginExpiryDates(): iterable
+    {
+        yield 'no time' => ['2026-12-19'];
+        yield 'no offset' => ['2026-12-19T18:17:58'];
+        yield 'a day the month lacks' => ['2026-02-31T18:17:58Z'];
+        yield 'words' => ['tomorrow'];
+    }
+
+    #[DataProvider('badLoginExpiryDates')]
+    public function test_a_bad_login_expiry_date_fails_the_heartbeat(mixed $date): void
+    {
+        $client = static::createClient();
+        $em = $this->em();
+        $owner = $this->user($em, 'heartbeat-accounts-bad-expiry@example.com');
+        $raw = $this->agentToken($client, $owner);
+
+        $this->put($client, (string) Uuid::v4(), $raw, ['projects' => [], 'cliVersion' => 'b4e39aa7', 'accounts' => [
+            self::account(['loginExpiresAt' => $date]),
+        ]]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(0, $this->countBridges());
+    }
+
     public function test_the_failed_projects_of_a_ready_account_are_stored(): void
     {
         $client = static::createClient();

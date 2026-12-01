@@ -26,7 +26,7 @@ use Symfony\Component\Uid\Uuid;
  * @phpstan-type SkillRow array{package: string, version: string, state: 'current'|'failed', reason: ?string}
  * @phpstan-type WorkerPoolRow array{name: string, size: int, inUse: int, queued: int}
  * @phpstan-type FailedProjectRow array{projectId: string, reason: string, temporary?: bool}
- * @phpstan-type AccountRow array{name: string, harness: string, state: 'ready'|'failing', reason: ?string, used?: bool, kinds?: list<string>, stopAt?: int, failedProjects?: list<FailedProjectRow>, appPrompts?: bool, cause?: 'login', temporary?: bool}
+ * @phpstan-type AccountRow array{name: string, harness: string, state: 'ready'|'failing', reason: ?string, used?: bool, kinds?: list<string>, stopAt?: int, failedProjects?: list<FailedProjectRow>, appPrompts?: bool, cause?: 'login', temporary?: bool, loginExpiresAt?: string}
  * @phpstan-type CommandParamRow array{name: string, pattern: string, description: ?string}
  * @phpstan-type CommandEntryRow array{name: string, description: ?string, params: list<CommandParamRow>, run: list<string>, timeout: string, projectId?: ?string, exceptProjects?: list<string>}
  * @phpstan-type ProjectCommandEntryRow array{name: string, description: ?string, params: list<CommandParamRow>, run: list<string>, timeout: string}
