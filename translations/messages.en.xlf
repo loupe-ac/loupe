@@ -6716,7 +6716,7 @@
             </trans-unit>
             <trans-unit id="inbox.account_login_expiry.body.intro.upcoming">
                 <source>inbox.account_login_expiry.body.intro.upcoming</source>
-                <target>The login of the account %account% on bridge %bridge% expires on %date% at %time% UTC. After that time, the account takes no work until you log in again.</target>
+                <target>The login of the account %account% on bridge %bridge% expires on %date% at %time% UTC. After that time, work on the account can fail until you log in again.</target>
             </trans-unit>
             <trans-unit id="inbox.account_login_expiry.body.intro.past">
                 <source>inbox.account_login_expiry.body.intro.past</source>

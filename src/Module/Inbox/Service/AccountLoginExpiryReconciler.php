@@ -85,7 +85,7 @@ final readonly class AccountLoginExpiryReconciler
             $reindex = [];
 
             foreach ($episodes as $key => $episode) {
-                if (isset($expiring[$key])) {
+                if (isset($expiring[$key]) || ($enabled && self::hasUnreadLogin($episode, $followers))) {
                     continue;
                 }
                 $this->close($episode, $enabled, $followers, $until, $now);
@@ -152,6 +152,25 @@ final readonly class AccountLoginExpiryReconciler
         ksort($expiring);
 
         return $expiring;
+    }
+
+    /**
+     * Whether a following bridge reports the account as failing, for another cause than the login, with no date. A
+     * restarted bridge has no date until a check reads the login, so such a row says nothing about the date.
+     *
+     * @param array<string, Bridge> $followers
+     */
+    private static function hasUnreadLogin(InboxAccountLoginExpiry $episode, array $followers): bool
+    {
+        $bridge = $followers[$episode->bridgeId->toRfc4122()] ?? null;
+
+        return array_any(
+            $bridge->accounts ?? [],
+            static fn (array $row): bool => $row['name'] === $episode->account
+                && 'failing' === $row['state']
+                && Bridge::ACCOUNT_CAUSE_LOGIN !== ($row['cause'] ?? null)
+                && !isset($row['loginExpiresAt']),
+        );
     }
 
     private function open(Project $project, Bridge $bridge, string $account, \DateTimeImmutable $expiresAt, \DateTimeImmutable $now): InboxItem

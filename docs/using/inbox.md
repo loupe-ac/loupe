@@ -993,11 +993,16 @@ The text of the notice changes when the date changes. When the date passes and
 the notice is still open, the text says that the login expired on that date. A
 bridge that goes quiet keeps its notice open.
 
+A check of an account can fail before it reads the date, such as just after the
+bridge restarts. The bridge then reports the account as failing with no date.
+Loupe leaves the notice as it is, open or dismissed, until the bridge reports a
+date again or one of the cases below occurs. Such a report opens no new notice.
+
 Loupe closes the notice as **resolved** when the bridge reports a date more
 than 3 days ahead. It closes it as **cancelled** in these cases:
 
 - The login failed, and the [login alert](#login-alerts-of-bridge-accounts) takes the place of the notice.
-- The bridge reports no date for the account, or no longer reports the account.
+- The bridge reports no date for an account that does not fail, or no longer reports the account.
 - The bridge no longer follows the project.
 - You switch the inbox off.
 
