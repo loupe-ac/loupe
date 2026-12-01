@@ -9,6 +9,7 @@ use App\Api\Problem\ApiProblemException;
 use App\Exception\DomainErrors;
 use App\Module\Review\Entity\Document;
 use App\Module\Review\Mcp\ToolCallErrorMessages;
+use App\Module\Workflow\Contract\DocumentWriteGuard;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /** Turns what a document handler refuses with into the coded problems of the public API. */
@@ -31,6 +32,9 @@ final readonly class DocumentApiProblems
         'review.decision.error.unknown' => [404, 'decision_not_found', 'Decision not found', 'This version of the document holds no decision with that id.'],
         'comment.error.not_found' => [404, 'comment_not_found', 'Comment not found', 'This document has no such comment.'],
         'review.document.comment.error.stale_version' => [409, 'comment_version_stale', 'Comment version stale', 'This comment belongs to an older version. Read the review for the current comment ids.'],
+        DocumentWriteGuard::OTHER_DOCUMENT => [409, 'document_run_other_document', 'Other document', 'This run revises one document, and it may change no other.'],
+        DocumentWriteGuard::RUN_UNVERIFIED => [409, 'document_run_unverified', 'Run not verified', 'Loupe cannot check this run now, so it wrote nothing. Call again. With an Idempotency-Key, send a new key.'],
+        DocumentWriteGuard::RUN_STOPPED => [409, 'document_run_stopped', 'Run stopped', 'This run was stopped, so it may change the document no more. End the run.'],
         'comment.error.deleted' => [409, 'comment_deleted', 'Comment deleted', 'This thread is deleted. The owner must restore it first.'],
     ];
 

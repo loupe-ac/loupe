@@ -11,6 +11,7 @@ use App\Module\Review\Entity\Series;
 use App\Module\Review\Event\DocumentStatusChanged;
 use App\Module\Review\Event\DocumentVersionPublished;
 use App\Module\Review\Repository\CommentRepository;
+use App\Module\Review\Repository\DocumentRepository;
 use App\Module\Review\Repository\DocumentVersionRepository;
 use App\Module\Review\Service\DocumentReferenceValidator;
 use App\Module\Review\Service\DocumentSeriesApplier;
@@ -18,8 +19,8 @@ use App\Module\Review\Service\DocumentWorkLinksInterface;
 use App\Module\Review\Service\MarkdownRenderer;
 use App\Module\Review\Service\ReanchoringService;
 use App\Module\Review\Service\SeriesConflictErrors;
+use App\Module\Workflow\Contract\DocumentWriteGuard;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Ubermuda\AuditBundle\Auditor;
@@ -43,6 +44,8 @@ final readonly class ReviseDocumentHandler
         private Auditor $auditor,
         private DocumentWorkLinksInterface $workLinks,
         private EventDispatcherInterface $events,
+        private DocumentWriteGuard $documentWriteGuard,
+        private DocumentRepository $documents,
     ) {
     }
 
@@ -96,17 +99,20 @@ final readonly class ReviseDocumentHandler
         $newVersionNumber = 0;
 
         $summary = $this->em->wrapInTransaction(function () use ($document, $command, $description, $title, $references, $placesInSeries, &$newVersionNumber): array|DomainErrors {
-            // Card edits lock the project first. Revisions use the same order,
-            // including agent revisions that can write project-scoped series.
-            $this->em->lock($document->project, LockMode::PESSIMISTIC_WRITE);
-            // Locks the documents row before the number below is read, so two
-            // concurrent revisions serialize here rather than both deriving the
-            // same next version number.
-            $this->em->lock($document, LockMode::PESSIMISTIC_WRITE);
+            // Card edits lock the project first, and revisions use the same order. FOR UPDATE on the project would
+            // deadlock with a verdict undo, which holds the document and then takes a key share on the project.
+            // The document lock comes before the number below is read, so two concurrent revisions serialize here.
+            $this->documents->lockForRevision($document);
 
             $previousVersion = $this->documentVersions->findLatest($document);
             if (null !== $command->versionNumber && $previousVersion->versionNumber !== $command->versionNumber) {
                 return new DomainErrors(['versionNumber' => 'review.revise.error.stale_version']);
+            }
+            // Under the two locks above, which the document pass also takes before it cancels a run.
+            $documentId = $document->id ?? throw new \LogicException('A persisted document has an id.');
+            $refusal = $this->documentWriteGuard->admit($documentId, null);
+            if (null !== $refusal) {
+                return new DomainErrors(['document' => $refusal]);
             }
             if (null !== $command->workLinkIds) {
                 try {
@@ -114,6 +120,13 @@ final readonly class ReviseDocumentHandler
                 } catch (DomainErrors $errors) {
                     return $errors;
                 }
+            }
+
+            // Stores the number as the answer of a document run, after the last refusal that returns without a rollback,
+            // and before the new version exists, because the guard compares with the versions as they are.
+            $refusal = $this->documentWriteGuard->admit($documentId, $previousVersion->versionNumber + 1);
+            if (null !== $refusal) {
+                throw new DomainErrors(['document' => $refusal]);
             }
 
             $newVersion = $document->addVersion(

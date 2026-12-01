@@ -50,6 +50,17 @@ class DocumentRepository extends ServiceEntityRepository
         $connection->executeQuery('SELECT id FROM documents WHERE id = ? '.self::VERDICT_LOCK, [(string) $document->id]);
     }
 
+    /**
+     * The order of lockForVerdict(), with FOR UPDATE on the document row. A revision can change the series place,
+     * which a unique index covers, so a weaker lock would be raised during the write.
+     */
+    public function lockForRevision(Document $document): void
+    {
+        $connection = $this->getEntityManager()->getConnection();
+        $connection->executeQuery('SELECT id FROM projects WHERE id = ? '.self::VERDICT_LOCK, [(string) $document->project->id]);
+        $connection->executeQuery('SELECT id FROM documents WHERE id = ? FOR UPDATE', [(string) $document->id]);
+    }
+
     /** @return list<Document> */
     public function findByProject(Project $project): array
     {

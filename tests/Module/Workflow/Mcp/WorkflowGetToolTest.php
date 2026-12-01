@@ -16,8 +16,10 @@ use App\Module\Workflow\Repository\WorkflowSettingOverrideRepository;
 use App\Module\Workflow\Service\ProjectTemplates;
 use App\Module\Workflow\Service\SettingValues;
 use App\Module\Workflow\Service\WorkflowSettingsWriter;
+use App\Module\Workflow\Template\AppRules;
 use App\Module\Workflow\Template\ShippedTemplates;
 use App\Module\Workflow\Template\TemplateVersion;
+use App\Tests\Module\Workflow\DocumentRules\TestDocumentRules;
 use App\Tests\Module\Workflow\WorkflowProjects;
 use App\Tests\Support\McpTokenScenario;
 use Mcp\Exception\ToolCallException;
@@ -120,6 +122,24 @@ final class WorkflowGetToolTest extends KernelTestCase
             ['kind' => 'discovery-revise', 'origin' => 'app', 'rules' => ['discovery-revise'], 'checks' => [self::DISCOVERY_CHECK, self::DISCOVERY_REVISE_BRIDGE_CHECK]],
         ], $answer['kinds']);
         self::assertSame([null], array_values(array_unique(array_column($answer['columns'], 'slot'))));
+    }
+
+    public function test_the_kind_of_a_document_rule_is_listed_as_one_the_app_adds(): void
+    {
+        $directory = TestDocumentRules::directory();
+        try {
+            self::getContainer()->set(AppRules::class, TestDocumentRules::appRules(self::getContainer(), $directory));
+            $project = $this->workflowProject('workflow-get-document-rules');
+            $this->bindHandler()(new BindWorkflowTemplateCommand($project, 'simple', []));
+            $this->actAsMcpTokenBoundTo($project);
+
+            self::assertSame([
+                ['kind' => 'teardown', 'origin' => 'template', 'rules' => ['teardown'], 'checks' => []],
+                ['kind' => TestDocumentRules::KIND, 'origin' => 'app', 'rules' => [TestDocumentRules::RULE_ID], 'checks' => ['The skill is installed']],
+            ], $this->tool()()['kinds']);
+        } finally {
+            TestDocumentRules::remove($directory);
+        }
     }
 
     public function test_it_returns_the_approval_rule_a_project_changed(): void

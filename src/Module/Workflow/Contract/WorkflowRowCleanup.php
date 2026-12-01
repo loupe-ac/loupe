@@ -15,6 +15,13 @@ interface WorkflowRowCleanup
     /** Deletes them again after the card delete has committed, once an evaluation of the card that was in flight has ended. */
     public function sweepCard(Uuid $cardId): void;
 
+    /**
+     * Deletes the document rule states of documents that are gone. One statement, so it joins a caller's transaction.
+     *
+     * @param list<Uuid> $documentIds
+     */
+    public function forgetDocuments(array $documentIds): void;
+
     /** Clears the column of every slot link that held it, so the slot shows as unlinked. */
     public function forgetColumn(Uuid $columnId): void;
 }

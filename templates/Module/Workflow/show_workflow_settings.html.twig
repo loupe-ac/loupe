@@ -11,6 +11,6 @@
 {% block body %}
 {% do mercure_subscribe(board_topic(project)) %}
 <twig:Ds:Workspace class="lp-orchestration-page lp-redesign-secondary" data-live-content>
-    {% include '@Workflow/_workflow_settings_frame.html.twig' with {project: project, template: template} only %}
+    {% include '@Workflow/_workflow_settings_frame.html.twig' with {project: project, template: template, documentRules: documentRules} only %}
 </twig:Ds:Workspace>
 {% endblock %}

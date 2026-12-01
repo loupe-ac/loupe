@@ -18,7 +18,8 @@ use App\Module\Workflow\Contract\Actor;
 use App\Module\Workflow\Contract\BlockerHoldChanged;
 use App\Module\Workflow\Contract\CardDirectory;
 use App\Module\Workflow\Contract\CardPauses;
-use App\Module\Workflow\Contract\CardSnapshot;
+use App\Module\Workflow\Contract\DocumentEvaluations;
+use App\Module\Workflow\Contract\DocumentFacts;
 use App\Module\Workflow\Contract\Facts;
 use App\Module\Workflow\Contract\PauseKind;
 use App\Module\Workflow\Contract\PauseView;
@@ -30,8 +31,6 @@ use App\Module\Workflow\Contract\RetriesWhileTrue;
 use App\Module\Workflow\Contract\RuleAsks;
 use App\Module\Workflow\Contract\RunView;
 use App\Module\Workflow\Contract\SetupFailure;
-use App\Module\Workflow\Contract\Unreadable;
-use App\Module\Workflow\Contract\UnreadableKind;
 use App\Module\Workflow\Contract\WithdrawKind;
 use App\Module\Workflow\Contract\WorkHolds;
 use App\Module\Workflow\Contract\WorkLedger;
@@ -44,8 +43,8 @@ use App\Module\Workflow\Repository\WorkflowCardChangeRepository;
 use App\Module\Workflow\Repository\WorkflowPendingBaselineRepository;
 use App\Module\Workflow\Repository\WorkflowRuleStateRepository;
 use App\Module\Workflow\Service\ActionContexts;
+use App\Module\Workflow\Service\CardFactsReader;
 use App\Module\Workflow\Service\FactFingerprint;
-use App\Module\Workflow\Service\FactsBuilder;
 use App\Module\Workflow\Service\WorkflowAutomation;
 use App\Module\Workflow\Template\Rule;
 use App\Module\Workflow\Template\TemplateMissing;
@@ -93,7 +92,7 @@ final readonly class Engine
         private CardDirectory $cards,
         private ProjectRepository $projects,
         private TemplateSource $templates,
-        private FactsBuilder $factsBuilder,
+        private CardFactsReader $cardFacts,
         private FactFingerprint $fingerprint,
         private WorkflowRuleStateRepository $workflowRuleStates,
         private WorkLedger $ledger,
@@ -113,10 +112,18 @@ final readonly class Engine
         private HandledMessage $handled,
         private ClockInterface $clock,
         private WorkflowCardChangeRepository $workflowCardChanges,
+        private DocumentPass $documentPass,
+        private DocumentEvaluations $documentEvaluations,
     ) {
         /** @var \ArrayObject<string, bool> $running */
         $running = new \ArrayObject();
         $this->running = $running;
+    }
+
+    /** Evaluates the document rules of the app on one document. */
+    public function evaluateDocument(Uuid $documentId, \DateTimeImmutable $now): void
+    {
+        $this->documentPass->evaluate($documentId, $now);
     }
 
     /**
@@ -280,7 +287,7 @@ final readonly class Engine
             return null;
         }
 
-        $facts = $this->facts($card, $now);
+        $facts = $this->cardFacts->read($card, $now);
         $states = $automated ? $this->workflowRuleStates->findForCard($cardId) : [];
         // A sweep check reads its snapshot, so this mark agrees with every fact the check reads, the rebuild of runMarkers() too.
         $markedAfterClear = $reportMiss && $this->workflowCardChanges->isMarked($cardId);
@@ -334,10 +341,30 @@ final readonly class Engine
         // Runs with the automation on or off, and before the marker pass reads the facts.
         ($this->waitStep)($run);
         if ($run->factsStale) {
-            $run->facts = $this->facts($run->card, $run->now, $run->facts);
+            $run->facts = $this->cardFacts->read($run->card, $run->now, $run->facts);
             $run->factsStale = false;
         }
         $this->markers->run($run);
+        $this->evaluateRevisedDocuments($run);
+    }
+
+    /**
+     * A document rule asks whether a card rule revises its document now. Any fact of the card rule can change that
+     * answer, so each pass of a card whose slot has such a rule asks for the documents with its tags.
+     */
+    private function evaluateRevisedDocuments(Evaluation $run): void
+    {
+        if (!$this->documentEvaluations->isOn()) {
+            return;
+        }
+        $tags = array_merge(...array_values($run->template->revisesDocumentTags($run->facts->slot)));
+        if ([] === $tags) {
+            return;
+        }
+        $this->documentEvaluations->forDocuments(array_values(array_map(
+            static fn (DocumentFacts $document): string => $document->id,
+            array_filter($run->facts->documents(), static fn (DocumentFacts $document): bool => [] !== array_intersect($tags, $document->tags)),
+        )));
     }
 
     /** Doctrine compares a Uuid by identity, so assigning an equal id would write the row again. */
@@ -609,7 +636,7 @@ final readonly class Engine
                     $run->recovering[$rule->id] = true;
                     $this->logger->info('workflow.recovery_requested', ['cardId' => $run->card->id->toRfc4122(), 'ruleId' => $rule->id, 'code' => $code]);
                     // The rules after this one read the new request.
-                    $run->facts = $this->facts($run->card, $run->now, $run->facts);
+                    $run->facts = $this->cardFacts->read($run->card, $run->now, $run->facts);
 
                     return;
                 }
@@ -678,7 +705,7 @@ final readonly class Engine
 
         if ($withdrawn) {
             // The first build of the pass logged its failed sources already.
-            $run->facts = $this->facts($run->card, $run->now, $run->facts);
+            $run->facts = $this->cardFacts->read($run->card, $run->now, $run->facts);
         }
     }
 
@@ -886,7 +913,7 @@ final readonly class Engine
             if (null !== $tracked && $tracked->kind === $run->template->onWorkFailed?->recoveryKind
                 && $this->ledger->withdraw($state->workRequestId, WithdrawKind::Cancelled)) {
                 // The rules after this one read the cancelled request.
-                $run->facts = $this->facts($run->card, $run->now, $run->facts);
+                $run->facts = $this->cardFacts->read($run->card, $run->now, $run->facts);
             }
             $this->withdrawAsk($state, self::NO_LONGER_HOLDS);
             $state->truth = false;
@@ -953,7 +980,7 @@ final readonly class Engine
                 break;
             }
             if ($call->traits->refreshesFacts && $key !== $lastKey) {
-                $run->facts = $this->facts($run->card, $run->now, $run->facts);
+                $run->facts = $this->cardFacts->read($run->card, $run->now, $run->facts);
                 $facts = $this->ruleSubject->bind($rule, $run->facts)->facts;
             }
         }
@@ -1012,7 +1039,7 @@ final readonly class Engine
                 }
                 // The rules after this one read the new request.
                 if ($refreshesFacts && !$outcome->alreadyLive) {
-                    $run->facts = $this->facts($run->card, $run->now, $run->facts);
+                    $run->facts = $this->cardFacts->read($run->card, $run->now, $run->facts);
                 }
 
                 // The move queues the next evaluation, and the rules after it would read the old slot.
@@ -1051,24 +1078,6 @@ final readonly class Engine
 
                 return false;
         }
-    }
-
-    /** Logs each source that failed, unless it had already failed in the previous build of this evaluation. A source that is off is not an error. */
-    private function facts(CardSnapshot $card, \DateTimeImmutable $now, ?Facts $previous = null): Facts
-    {
-        $facts = $this->factsBuilder->build($card, $now);
-        foreach ($facts->provided as $class => $provided) {
-            if ($provided instanceof Unreadable && UnreadableKind::Failed === $provided->kind
-                && UnreadableKind::Failed !== $previous?->unreadable($class)?->kind) {
-                $this->logger->error('workflow.fact_source_failed', [
-                    'cardId' => $card->id->toRfc4122(),
-                    'source' => $provided->source,
-                    'exception' => $provided->cause,
-                ]);
-            }
-        }
-
-        return $facts;
     }
 
     /** Answers whether the refill of the rule holds on its stored subject. A rule with no refill, or no readable subject, never refills. */

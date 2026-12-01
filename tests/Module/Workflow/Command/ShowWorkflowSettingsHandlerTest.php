@@ -29,6 +29,7 @@ use App\Module\Workflow\Template\ShippedTemplates;
 use App\Module\Workflow\Template\TemplateParser;
 use App\Module\Workflow\Template\TemplateVersion;
 use App\Observability\HandledMessage;
+use App\Tests\Module\Workflow\DocumentRules\TestDocumentRules;
 use App\Tests\Module\Workflow\Template\AppRulesTest;
 use App\Tests\Module\Workflow\WorkflowProjects;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -52,6 +53,54 @@ final class ShowWorkflowSettingsHandlerTest extends KernelTestCase
 
         self::assertSame($project->id?->toRfc4122(), $view->project->id?->toRfc4122());
         self::assertNull($view->template);
+    }
+
+    public function test_an_app_rules_file_with_no_document_rule_lists_none(): void
+    {
+        self::getContainer()->set(AppRules::class, new AppRules($this->service(TemplateParser::class), AppRulesTest::FIXTURE));
+        $bound = $this->workflowProject('workflow-settings-no-document-rules');
+        $this->bindLifecycle($bound);
+        $unbound = $this->workflowProject('workflow-settings-no-document-rules-unbound');
+        $this->em()->clear();
+
+        self::assertSame([], $this->show($bound)->documentRules);
+        self::assertSame([], $this->show($unbound)->documentRules);
+    }
+
+    public function test_the_document_rules_are_listed_with_or_without_a_template(): void
+    {
+        $directory = TestDocumentRules::directory();
+        try {
+            self::getContainer()->set(AppRules::class, TestDocumentRules::appRules(self::getContainer(), $directory));
+            $bound = $this->workflowProject('workflow-settings-document-rules');
+            $this->bindLifecycle($bound);
+            $unbound = $this->workflowProject('workflow-settings-document-rules-unbound');
+            $this->em()->clear();
+            $expected = [new WorkflowRuleView(
+                TestDocumentRules::RULE_ID,
+                'workflow.settings.where.document',
+                [new WorkflowRuleActionView('workflow.settings.action.request', null, TestDocumentRules::KIND)],
+                [new WorkflowConditionGroupView('workflow.source.board', [
+                    new WorkflowConditionView('test.document.changes_requested', false, ''),
+                    new WorkflowConditionView('test.document.covered', true, ''),
+                    new WorkflowConditionView('test.document.bridge_registered', false, ''),
+                ])],
+                [],
+                [],
+                [],
+            )];
+
+            $withTemplate = $this->show($bound);
+            $withNone = $this->show($unbound);
+
+            self::assertEquals($expected, $withTemplate->documentRules);
+            self::assertInstanceOf(BoundWorkflowView::class, $withTemplate->template);
+            self::assertNotContains(TestDocumentRules::RULE_ID, array_map(static fn (WorkflowRuleView $rule): string => $rule->id, [...$withTemplate->template->rules, ...$withTemplate->template->appRules]));
+            self::assertEquals($expected, $withNone->documentRules);
+            self::assertNull($withNone->template);
+        } finally {
+            TestDocumentRules::remove($directory);
+        }
     }
 
     public function test_a_lifecycle_project_shows_its_slots_rules_moves_and_timings(): void
@@ -178,10 +227,12 @@ final class ShowWorkflowSettingsHandlerTest extends KernelTestCase
         $this->em()->clear();
         $parser = $this->service(TemplateParser::class);
         $bindings = $this->service(WorkflowBindingRepository::class);
+        $appRules = new AppRules($parser, AppRulesTest::FIXTURE);
         $handler = new ShowWorkflowSettingsHandler(
             $bindings,
             $this->service(WorkflowSlotLinkRepository::class),
-            new ProjectTemplateCopy($bindings, $parser, new AppRules($parser, AppRulesTest::FIXTURE), new SweepRowMemo(new HandledMessage(), new MockClock())),
+            new ProjectTemplateCopy($bindings, $parser, $appRules, new SweepRowMemo(new HandledMessage(), new MockClock())),
+            $appRules,
             $this->service(Actions::class),
             $this->service(TranslatorInterface::class),
         );

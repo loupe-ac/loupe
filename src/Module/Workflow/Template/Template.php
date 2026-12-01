@@ -37,6 +37,8 @@ final readonly class Template
 
     private const string REQUEST_ACTION = 'request';
 
+    private const string CHANGES_REQUESTED_CONDITION = 'card.document.changes_requested';
+
     private const string DESIGN_REVIEW_ROLE = 'design-review';
 
     /** The severities of an agent review finding, in their order. */
@@ -217,6 +219,37 @@ final readonly class Template
         }
 
         return array_any($expressions, static fn (Expression $expression): bool => \in_array($factsClass, $expression->reads(), true));
+    }
+
+    /**
+     * The rules of the slot that ask for work while a document with a tag requests changes. A rule that reads the
+     * tag only under `not:` or in one branch of an `any:` is left out.
+     *
+     * @return array<string, list<string>> the document tags of each such rule, keyed by rule id
+     */
+    public function revisesDocumentTags(?string $slot): array
+    {
+        $revising = [];
+        foreach ($this->rulesFor($slot) as $rule) {
+            if (!array_any($rule->then, static fn (ActionCall $call): bool => self::REQUEST_ACTION === $call->key)) {
+                continue;
+            }
+            $tags = [];
+            foreach ($rule->when->requiredLeaves() as $leaf) {
+                // The Board condition, which the engine may not import.
+                if (self::CHANGES_REQUESTED_CONDITION === $leaf->condition::key() && $leaf->condition instanceof ReadsDocumentTag) {
+                    $tag = $leaf->condition->documentTag($leaf->params);
+                    if (null !== $tag) {
+                        $tags[] = $tag;
+                    }
+                }
+            }
+            if ([] !== $tags) {
+                $revising[$rule->id] = array_values(array_unique($tags));
+            }
+        }
+
+        return $revising;
     }
 
     /** @return list<string> the document tags that the rules of the slot read, each once */

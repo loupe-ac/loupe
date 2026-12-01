@@ -9,7 +9,7 @@ final readonly class WorkflowView
 {
     /**
      * @param list<WorkflowColumnView>  $columns      in board order
-     * @param list<WorkflowKindView>    $kinds        in the order of their first rule, template rules first
+     * @param list<WorkflowKindView>    $kinds        template rules first, then app card rules, document rules and app requests
      * @param ?string                   $epicBranch   the epic branch pattern of the template with {number} for the card number, or null when the template has none
      * @param list<string>              $requirements the written requirements of the workflow, in template order
      * @param ?string                   $githubAppId  the id of the Loupe GitHub App, or null when the instance has none
