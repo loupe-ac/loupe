@@ -259,14 +259,16 @@ final class CardListToolTest extends KernelTestCase
 
     public function test_a_row_is_a_summary_by_default(): void
     {
-        $this->boardWith('card-list-summary');
+        $project = $this->boardWith('card-list-summary');
 
         $row = ($this->tool)()['cards'][0];
 
         self::assertSame(
-            ['cardId', 'number', 'title', 'type', 'status', 'reporter', 'parentCardId', 'updatedAt', 'state'],
+            ['cardId', 'url', 'number', 'title', 'type', 'status', 'reporter', 'parentCardId', 'updatedAt', 'state'],
             array_keys($row),
         );
+        self::assertStringEndsWith('/projects/'.$project->id.'/board/cards/'.$row['cardId'], $row['url']);
+        self::assertStringStartsWith('http', $row['url']);
     }
 
     public function test_a_summary_row_names_the_parent_by_id(): void

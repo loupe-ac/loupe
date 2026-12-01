@@ -195,7 +195,7 @@ A pull request into an epic branch is not a stacked pull request. Write `Child o
 
 A branch that holds the commits of another open pull request stacks on it. The test is `git merge-base --is-ancestor origin/<parent branch> HEAD`, which exits 0, while that pull request is open. Then create the pull request with `<base>` set to the parent's head branch, never the default branch. Write `Stacks on #<parent>. Merge #<parent> first.` in the body.
 
-Put the card URL in the body. The card page route is `/projects/{projectId}/board/cards/{cardId}`, so the URL is `<instance>/projects/<projectId>/board/cards/<cardId>`. Take the instance from the prompt line `Loupe instance <url>.`, and the project id from the prompt. When the prompt lacks either, write `Loupe card <number>` instead.
+Put the card URL in the body. Take it from the `url` of `card_get` or `card_create`.
 
 Then, when the instruction files name a changelog entry, write it and run its check. Commit and push as "Push without force" says.
 

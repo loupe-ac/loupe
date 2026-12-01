@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Module\Board\Mcp;
 
 use App\Api\Fields\FieldSelection;
+use App\Api\PageLinks;
 use App\Module\Board\Command\CardView;
 use App\Module\Board\Command\RelatedCard;
 use App\Module\Board\Entity\Card;
@@ -54,8 +55,8 @@ use Symfony\Component\Uid\Uuid;
  * @phpstan-type CardStateSummary array{kind: string, code: string, since: string, reason: string, others: list<CardStateReasonSummary>}
  * @phpstan-type CardListStateSummary array{kind: string, code: string, since: string}
  * @phpstan-type CardValueSummary array{key: string, type: string, visibility: string, value: mixed, writer: ?array{kind: string, name: ?string}, updatedAt: ?string}
- * @phpstan-type CardSummary array{cardId: string, number: int, title: string, body: string, type: string, status: string, reporter: string, position: int, completedAt: ?string, createdAt: string, updatedAt: string, pullRequests: list<CardPullRequestSummary>, documents: list<CardDocumentSummary>, artifacts: list<CardArtifactSummary>, siteReviewComments: list<FeedbackSummary>, relatedCards: list<CardRelatedCardSummary>, parent: ?CardRefSummary, laneEnabled: bool, requiresHumanReview: bool, values: list<CardValueSummary>, children: list<CardRefSummary>, progress: ?array{done: int, total: int}, pause: ?CardPauseSummary, state: ?CardStateSummary}
- * @phpstan-type CardListSummary array{cardId: string, number: int, title: string, type: string, status: string, reporter: string, parentCardId: ?string, updatedAt: string, state: ?CardListStateSummary}
+ * @phpstan-type CardSummary array{cardId: string, url: string, number: int, title: string, body: string, type: string, status: string, reporter: string, position: int, completedAt: ?string, createdAt: string, updatedAt: string, pullRequests: list<CardPullRequestSummary>, documents: list<CardDocumentSummary>, artifacts: list<CardArtifactSummary>, siteReviewComments: list<FeedbackSummary>, relatedCards: list<CardRelatedCardSummary>, parent: ?CardRefSummary, laneEnabled: bool, requiresHumanReview: bool, values: list<CardValueSummary>, children: list<CardRefSummary>, progress: ?array{done: int, total: int}, pause: ?CardPauseSummary, state: ?CardStateSummary}
+ * @phpstan-type CardListSummary array{cardId: string, url: string, number: int, title: string, type: string, status: string, reporter: string, parentCardId: ?string, updatedAt: string, state: ?CardListStateSummary}
  */
 final readonly class CardPayload
 {
@@ -71,6 +72,7 @@ final readonly class CardPayload
         private CardArtifactRepository $cardArtifacts,
         private SiteReviewScreenshotRepository $siteReviewScreenshots,
         private CardValueReader $cardValues,
+        private PageLinks $pageLinks,
     ) {
     }
 
@@ -237,6 +239,7 @@ final readonly class CardPayload
         return array_map(
             fn (Card $card): array => [
                 'cardId' => (string) $card->id,
+                'url' => $this->cardUrl($card),
                 'number' => $card->number,
                 'title' => $card->title,
                 'type' => $card->type,
@@ -253,6 +256,12 @@ final readonly class CardPayload
             ],
             $cards,
         );
+    }
+
+    /** A project proxy holds its id, so this loads nothing. */
+    private function cardUrl(Card $card): string
+    {
+        return $this->pageLinks->card((string) $card->project->requireId(), (string) $card->id);
     }
 
     /** The marker that gives the card its mark, or null for a card with none, a card in a terminal column and a card with only chips. */
@@ -288,6 +297,7 @@ final readonly class CardPayload
     {
         $fields = [
             'cardId' => static fn (): string => (string) $card->id,
+            'url' => fn (): string => $this->cardUrl($card),
             // The short per-project label a person says out loud. Not the id.
             'number' => static fn (): int => $card->number,
             'title' => static fn (): string => $card->title,

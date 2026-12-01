@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Module\Board\Mcp;
 
+use App\Api\PageLinks;
 use App\Module\Account\Entity\User;
 use App\Module\Board\Entity\BoardColumn;
 use App\Module\Board\Entity\Card;
@@ -38,7 +39,7 @@ use Symfony\Component\Uid\Uuid;
 
 final class CardPayloadTest extends KernelTestCase
 {
-    public function test_the_list_shape_carries_the_eight_summary_keys_and_the_state_and_reads_nothing_else(): void
+    public function test_the_list_shape_carries_the_summary_keys_and_the_state_and_reads_nothing_else(): void
     {
         $comments = $this->createMock(CardSiteReviewCommentRepository::class);
         $comments->expects($this->never())->method('findForCards');
@@ -52,13 +53,16 @@ final class CardPayloadTest extends KernelTestCase
         $pauses = $this->createMock(CardPauseRepository::class);
         $pauses->expects($this->never())->method('findActiveForCardIds');
 
-        $rows = new CardPayload($comments, $links, $cards, $states, $pauses, new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values())->forCardList([$this->card()]);
+        $card = $this->card();
+
+        $rows = new CardPayload($comments, $links, $cards, $states, $pauses, new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values(), $this->pageLinks())->forCardList([$card]);
 
         self::assertCount(1, $rows);
         self::assertSame(
-            ['cardId', 'number', 'title', 'type', 'status', 'reporter', 'parentCardId', 'updatedAt', 'state'],
+            ['cardId', 'url', 'number', 'title', 'type', 'status', 'reporter', 'parentCardId', 'updatedAt', 'state'],
             array_keys($rows[0]),
         );
+        $this->assertCardUrl($card, $rows[0]);
         self::assertSame('Drag ordering', $rows[0]['title']);
     }
 
@@ -79,9 +83,11 @@ final class CardPayloadTest extends KernelTestCase
         $pauses = $this->createMock(CardPauseRepository::class);
         $pauses->expects($this->once())->method('findActiveForCardIds')->willReturn([]);
 
-        $rows = new CardPayload($comments, $links, $cards, $this->states(), $pauses, new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values())->forCards([$feature, $epic, $otherEpic]);
+        $rows = new CardPayload($comments, $links, $cards, $this->states(), $pauses, new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values(), $this->pageLinks())->forCards([$feature, $epic, $otherEpic]);
 
         self::assertArrayHasKey('body', $rows[0]);
+        self::assertSame(['cardId', 'url', 'number'], \array_slice(array_keys($rows[0]), 0, 3));
+        $this->assertCardUrl($feature, $rows[0]);
         self::assertSame([], $rows[0]['siteReviewComments']);
         self::assertSame([], $rows[0]['relatedCards']);
         self::assertNull($rows[0]['progress']);
@@ -93,7 +99,7 @@ final class CardPayloadTest extends KernelTestCase
         $cards = $this->createMock(CardRepository::class);
         $cards->expects($this->never())->method('findChildrenOfCards');
 
-        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $cards, $this->states(), $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values())->forCards([$this->card()]);
+        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $cards, $this->states(), $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values(), $this->pageLinks())->forCards([$this->card()]);
 
         self::assertSame([], $rows[0]['children']);
     }
@@ -123,7 +129,7 @@ final class CardPayloadTest extends KernelTestCase
             )],
         ));
 
-        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $states, $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values())->forCards([$card]);
+        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $states, $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values(), $this->pageLinks())->forCards([$card]);
 
         self::assertSame([
             'state' => 'open',
@@ -157,7 +163,7 @@ final class CardPayloadTest extends KernelTestCase
             null,
         )]));
 
-        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $states, $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values())->forCards([$card]);
+        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $states, $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values(), $this->pageLinks())->forCards([$card]);
 
         self::assertNull($rows[0]['pullRequests'][0]['state']);
     }
@@ -174,7 +180,7 @@ final class CardPayloadTest extends KernelTestCase
         // One read for the whole page, never one per card.
         $pauses->expects($this->once())->method('findActiveForCardIds')->with([$paused->id, $free->id])->willReturn([(string) $paused->id => $pause]);
 
-        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $this->states(), $pauses, new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values())->forCards([$paused, $free]);
+        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $this->states(), $pauses, new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values(), $this->pageLinks())->forCards([$paused, $free]);
 
         self::assertSame([
             'pauseId' => (string) $pause->id,
@@ -191,7 +197,7 @@ final class CardPayloadTest extends KernelTestCase
     {
         $card = $this->cardWithPullRequest();
 
-        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $this->states(), $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values())->forCards([$card]);
+        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $this->states(), $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values(), $this->pageLinks())->forCards([$card]);
 
         self::assertArrayHasKey('agentReview', $rows[0]['pullRequests'][0]);
         self::assertNull($rows[0]['pullRequests'][0]['agentReview']);
@@ -217,7 +223,7 @@ final class CardPayloadTest extends KernelTestCase
         $reviews = $this->createMock(CardAgentReviews::class);
         $reviews->expects($this->once())->method('forCards')->with([$card])->willReturn([(string) $link->id => $review]);
 
-        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $this->states(), $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $reviews, $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values())->forCards([$card]);
+        $rows = new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $this->states(), $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $reviews, $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values(), $this->pageLinks())->forCards([$card]);
 
         self::assertSame($review, $rows[0]['pullRequests'][0]['agentReview']);
     }
@@ -272,9 +278,17 @@ final class CardPayloadTest extends KernelTestCase
         self::assertNull($payload->forCardList([$done])[0]['state']);
     }
 
+    /** @param array<string, mixed> $row */
+    private function assertCardUrl(Card $card, array $row): void
+    {
+        $projectId = (string) $card->project->id;
+        self::assertSame($this->pageLinks()->card($projectId, (string) $card->id), $row['url'] ?? null);
+        self::assertStringEndsWith('/projects/'.$projectId.'/board/cards/'.$card->id, $row['url']);
+    }
+
     private function payload(): CardPayload
     {
-        return new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $this->states(), $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values());
+        return new CardPayload($this->createStub(CardSiteReviewCommentRepository::class), $this->createStub(CardLinkRepository::class), $this->createStub(CardRepository::class), $this->states(), $this->createStub(CardPauseRepository::class), new ShippedCardTypes(), $this->createStub(CardAgentReviews::class), $this->markerText(), $this->createStub(CardArtifactRepository::class), $this->createStub(SiteReviewScreenshotRepository::class), $this->values(), $this->pageLinks());
     }
 
     /**
@@ -301,6 +315,11 @@ final class CardPayloadTest extends KernelTestCase
     private function values(): CardValueReader
     {
         return new CardValueReader($this->createStub(CardValueKeys::class), $this->createStub(CardValueRepository::class));
+    }
+
+    private function pageLinks(): PageLinks
+    {
+        return self::getContainer()->get(PageLinks::class);
     }
 
     private function markerText(): CardMarkerText

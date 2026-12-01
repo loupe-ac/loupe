@@ -73,14 +73,15 @@ final class CardGetToolTest extends KernelTestCase
         self::assertSame(7, $card['pullRequests'][0]['number']);
     }
 
-    public function test_a_card_answer_holds_no_app_link_and_keeps_the_path_of_its_artifacts(): void
+    public function test_a_card_answer_links_its_card_page_and_keeps_the_path_of_its_artifacts(): void
     {
-        $this->actAsMcpTokenBoundTo($this->makeProject('card-get-no-url'));
+        $project = $this->makeProject('card-get-url');
+        $this->actAsMcpTokenBoundTo($project);
         $created = ($this->createTool)('Ship it', 'Body', 'feature');
 
         $card = $this->call($created['cardId']);
 
-        self::assertArrayNotHasKey('url', $card);
+        self::assertStringEndsWith('/projects/'.$project->id.'/board/cards/'.$created['cardId'], $card['url']);
         self::assertArrayHasKey('siteReviewComments', $card);
         self::assertSame([], $card['artifacts']);
     }

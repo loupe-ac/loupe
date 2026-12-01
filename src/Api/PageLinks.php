@@ -8,7 +8,8 @@ use App\Routing\PinnedUrlGenerator;
 
 /**
  * The absolute link to the app page of each resource, on the configured public
- * address. It is the one place in the public API that names the page routes.
+ * address. The public API names the page routes here and nowhere else. The MCP
+ * card payload reads its card link here too.
  */
 final readonly class PageLinks
 {

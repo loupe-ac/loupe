@@ -322,15 +322,15 @@ Roughly in the order an agent uses them:
 | `agent_review_submit` | Submit the review of a pull request of a card, with findings on file lines. A finding has the category `code` (the default) or `spec`, a gap between the pull request and the approved design. Only a `spec` finding can leave out the file and the lines. A `spec` finding can set `needsPerson` when a worker cannot settle it from the design and the code alone. The fix worker then asks the owner. Only a running worker of the card with the `code-review` role can call it. Loupe stores the review against the commit it names, and the `agent-review-check` forge write shows it as a check on the pull request. The result field `current` says whether that commit matches the last head commit that Loupe read from the forge |
 | `document_review_submit` | Submit the review of a draft design document of a card, with findings that name no file. A finding can set `needsPerson` for a gap that only the owner can settle, and such a finding does not fail the review. Only a running worker of the card with the `design-review` role can call it, and only for a draft that the card links. Loupe stores the review against the version number it names. The result field `current` says whether that version is still the newest |
 | `document_review_answer` | Answer each finding of the latest agent review that the card got for a draft design document as `fixed`, `not-changed` with a reason, or `to-owner`. Only a running worker of the card with the `design-revise` role can call it, once for each review, with one answer for every finding |
-| `card_create` | Put a card on the project board (off with the board, see below) |
-| `card_list` | Read a page of the board, filtered by status, type, reporter, parent, pause or state, with the board's columns |
+| `card_create` | Put a card on the project board, and return it with its `url`, the link to the card page (off with the board, see below) |
+| `card_list` | Read a page of the board, filtered by status, type, reporter, parent, pause or state, with the board's columns. Each card has its `url`, the link to the card page |
 | `board_columns` | List the board's columns, each with its slug, label, terminal flag, default flag and backlog flag, and the card types of the project |
-| `card_search` | Search every card's title and body by part of a word, finished ones included |
-| `card_get` | Read one card, with the pull requests and their stored state, the latest agent review of each pull request as `agentReview`, and the feedback linked to it. The `carriedTo` list of `agentReview` names each later head that Loupe made a carried check for. Its `postedAt` is null while that check is not posted yet |
+| `card_search` | Search every card's title and body by part of a word, finished ones included. Each card has its `url`, the link to the card page |
+| `card_get` | Read one card, with the pull requests and their stored state, the latest agent review of each pull request as `agentReview`, and the feedback linked to it. The `carriedTo` list of `agentReview` names each later head that Loupe made a carried check for. Its `postedAt` is null while that check is not posted yet. The answer holds the card and its `url`, the link to the card page |
 | `card_get_history` | Read a page of one card's history, newest first: its creation, its moves and the automation's actions |
-| `card_update` | Change a card, move it to another column, or give it a rank in its column with `position`, `beforeCard` or `afterCard` |
+| `card_update` | Change a card, move it to another column, or give it a rank in its column with `position`, `beforeCard` or `afterCard`. The answer holds the card and its `url`, the link to the card page |
 | `card_reorder` | Place a block of cards inside one column, at the top or bottom, or just above or below a card, in one call. See [How cards are ordered](board.md#how-cards-are-ordered) |
-| `card_run_open` | Record an open interactive session on a card, and optionally move the card in the same step. On a Lifecycle board, pass the Implementation slug to start the work yourself with no worker. An older Lifecycle template refuses that move with a message that says the card is managed, so call the tool again with no `status`. A message that starts `worker:` means a worker holds the card, so make no edit. See [Work a card in a session](workflows.md#work-a-card-in-a-session) |
+| `card_run_open` | Record an open interactive session on a card, and optionally move the card in the same step. On a Lifecycle board, pass the Implementation slug to start the work yourself with no worker. An older Lifecycle template refuses that move with a message that says the card is managed, so call the tool again with no `status`. A message that starts `worker:` means a worker holds the card, so make no edit. The answer holds the card and its `url`, the link to the card page. See [Work a card in a session](workflows.md#work-a-card-in-a-session) |
 | `card_run_close` | Close the interactive run a session opened on a card, and ask the bridges for the usage of the run |
 | `artifact_list` | List the stored design artifacts of the project, newest first (off with `artifacts.enabled`, see [Artifact tools](../extending/artifact-tools.md)) |
 | `artifact_get` | Describe one artifact: its versions, and the files of one version |
@@ -700,9 +700,9 @@ after it. Two projects each have a card 1. `card_get` and `card_update` take
 either `cardId` or `number`, never both. A number resolves only inside the
 project that the connection is bound to. The other tools take no number.
 
-A `card_list` or `card_search` row is a summary with nine fields: `cardId`,
-`number`, `title`, `type`, `status`, `reporter`, `parentCardId`, `updatedAt` and
-`state`. `parentCardId` is null for a card with no parent. `state` is null, or
+A `card_list` or `card_search` row is a summary with ten fields: `cardId`,
+`url`, `number`, `title`, `type`, `status`, `reporter`, `parentCardId`,
+`updatedAt` and `state`. `parentCardId` is null for a card with no parent. `state` is null, or
 holds `kind`, `code` and `since`: what the card needs now on the board, which is
 `stuck`, `needs-you`, `working` or `waiting`. `code` is the key of a workflow
 marker. The codes `session-open`, `waiting-on-checks` and `nothing-happened`
