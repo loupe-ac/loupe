@@ -55,8 +55,9 @@ final class ShowWorkflowSettingsHandlerTest extends KernelTestCase
         self::assertNull($view->template);
     }
 
-    public function test_the_shipped_app_rules_hold_no_document_rule(): void
+    public function test_an_app_rules_file_with_no_document_rule_lists_none(): void
     {
+        self::getContainer()->set(AppRules::class, new AppRules($this->service(TemplateParser::class), AppRulesTest::FIXTURE));
         $bound = $this->workflowProject('workflow-settings-no-document-rules');
         $this->bindLifecycle($bound);
         $unbound = $this->workflowProject('workflow-settings-no-document-rules-unbound');

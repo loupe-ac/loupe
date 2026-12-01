@@ -367,6 +367,9 @@ final class ShowWorkflowSettingsControllerTest extends WebTestCase
 
     public function test_an_app_with_no_document_rule_shows_no_section_for_them(): void
     {
+        $parser = self::getContainer()->get(TemplateParser::class);
+        self::assertInstanceOf(TemplateParser::class, $parser);
+        self::getContainer()->set(AppRules::class, new AppRules($parser, AppRulesTest::FIXTURE));
         $project = $this->workflowProject('workflow-page-no-document-rules');
         $this->bindLifecycle($project);
         $owner = $this->stampedOwner($project);

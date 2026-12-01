@@ -1693,7 +1693,8 @@ The **Workflow** page lists these rules in a **Document rules** group, below
 **Rules the app adds**. The group shows only when the app has at least one
 document rule. A project with no template shows the group too. The
 `workflow_get` MCP tool lists the kind of each document rule with the origin
-`app`, the id of the rule and its `checks`. The tool refuses a project with no
+`app`, the id of the rule and its `checks`. The workflow API and
+`loupe workflow show` give the same list. The tool refuses a project with no
 template.
 
 Loupe ships no document rule at this time.
