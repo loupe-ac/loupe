@@ -4,6 +4,15 @@ declare(strict_types=1);
 
 namespace App\Tests\Module\Workflow\DocumentRules;
 
+use App\Module\Bridge\Metric\BuiltInMetricKeys;
+use App\Module\Workflow\Action\Actions;
+use App\Module\Workflow\Condition\Conditions;
+use App\Module\Workflow\Template\AppRules;
+use App\Module\Workflow\Template\TemplateMetricParser;
+use App\Module\Workflow\Template\TemplateParser;
+use App\Module\Workflow\Template\TemplatePrompts;
+use Psr\Container\ContainerInterface;
+
 /** The rules.yaml of a test app directory, with one document rule over the test conditions. */
 final class TestDocumentRules
 {
@@ -32,12 +41,33 @@ final class TestDocumentRules
         ];
     }
 
-    /** Writes a temporary app directory. The caller removes it. */
-    public static function directory(): string
+    /** The app rules of a test directory, read by a parser that knows the test conditions. */
+    public static function appRules(ContainerInterface $container, string $directory): AppRules
+    {
+        $actions = $container->get(Actions::class);
+        $prompts = $container->get(TemplatePrompts::class);
+        if (!$actions instanceof Actions || !$prompts instanceof TemplatePrompts) {
+            throw new \LogicException('The container holds the parts of the parser.');
+        }
+
+        return new AppRules(new TemplateParser(
+            new Conditions([new TestChangesRequested(), new TestCovered(), new TestBridgeRegistered()]),
+            $actions,
+            $prompts,
+            new TemplateMetricParser(new BuiltInMetricKeys()),
+        ), $directory);
+    }
+
+    /**
+     * Writes a temporary app directory. The caller removes it.
+     *
+     * @param list<array<string, mixed>> $cardRules
+     */
+    public static function directory(array $cardRules = []): string
     {
         $directory = sys_get_temp_dir().'/document-rules-'.bin2hex(random_bytes(6));
         mkdir($directory.'/prompts', recursive: true);
-        file_put_contents($directory.'/rules.yaml', json_encode(['rules' => [], 'documentRules' => [self::rule()]], \JSON_THROW_ON_ERROR));
+        file_put_contents($directory.'/rules.yaml', json_encode(['rules' => $cardRules, 'documentRules' => [self::rule()]], \JSON_THROW_ON_ERROR));
         file_put_contents($directory.'/prompts/test-revise.md', self::PROMPT_TEXT);
 
         return $directory;

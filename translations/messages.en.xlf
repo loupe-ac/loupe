@@ -10828,9 +10828,12 @@ workflow:
             <trans-unit id="workflow.settings.rules.missing_action"><source>workflow.settings.rules.missing_action</source><target>Action not known to this version: %action%</target></trans-unit>
             <trans-unit id="workflow.settings.app_rules.heading"><source>workflow.settings.app_rules.heading</source><target>Rules the app adds</target></trans-unit>
             <trans-unit id="workflow.settings.app_rules.description"><source>workflow.settings.app_rules.description</source><target>The app adds these rules to the workflow of every project, after the rules of its template.</target></trans-unit>
+            <trans-unit id="workflow.settings.document_rules.heading"><source>workflow.settings.document_rules.heading</source><target>Document rules</target></trans-unit>
+            <trans-unit id="workflow.settings.document_rules.description"><source>workflow.settings.document_rules.description</source><target>The app adds these rules to every project, with or without a template. Each of these rules acts on one document, not on a card.</target></trans-unit>
             <trans-unit id="workflow.settings.where.backlog"><source>workflow.settings.where.backlog</source><target>the Backlog</target></trans-unit>
             <trans-unit id="workflow.settings.where.any_terminal"><source>workflow.settings.where.any_terminal</source><target>a terminal column</target></trans-unit>
             <trans-unit id="workflow.settings.where.any"><source>workflow.settings.where.any</source><target>any column</target></trans-unit>
+            <trans-unit id="workflow.settings.where.document"><source>workflow.settings.where.document</source><target>a document</target></trans-unit>
             <trans-unit id="workflow.settings.action.move"><source>workflow.settings.action.move</source><target>Move the card to %target%</target></trans-unit>
             <trans-unit id="workflow.settings.action.request"><source>workflow.settings.action.request</source><target>Request work: %kind%</target></trans-unit>
             <trans-unit id="workflow.settings.action.approve_document"><source>workflow.settings.action.approve_document</source><target>Approve the documents that passed the entry check</target></trans-unit>

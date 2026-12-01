@@ -36,6 +36,7 @@ final class ShowWorkflowSettingsFrameController extends AppController
         return $this->render('@Workflow/_workflow_settings_frame.html.twig', [
             'project' => $view->project,
             'template' => $view->template,
+            'documentRules' => $view->documentRules,
         ]);
     }
 }

@@ -21,6 +21,8 @@ use App\Module\Workflow\Expression\Not;
 use App\Module\Workflow\Repository\WorkflowBindingRepository;
 use App\Module\Workflow\Repository\WorkflowSlotLinkRepository;
 use App\Module\Workflow\Template\ActionCall;
+use App\Module\Workflow\Template\AppRules;
+use App\Module\Workflow\Template\DocumentRule;
 use App\Module\Workflow\Template\ManualMove;
 use App\Module\Workflow\Template\ManualMoveActor;
 use App\Module\Workflow\Template\Rule;
@@ -38,6 +40,7 @@ final readonly class ShowWorkflowSettingsHandler
         private WorkflowBindingRepository $workflowBindings,
         private WorkflowSlotLinkRepository $workflowSlotLinks,
         private TemplateSource $templates,
+        private AppRules $appRules,
         private Actions $actions,
         private TranslatorInterface $translator,
     ) {
@@ -47,9 +50,10 @@ final readonly class ShowWorkflowSettingsHandler
     {
         $project = $command->project;
         $projectId = $project->id ?? throw new \LogicException('The project is not persisted.');
+        $documentRules = array_map(self::documentRule(...), $this->appRules->documentRules());
         $binding = $this->workflowBindings->findOneByProjectId($projectId);
         if (null === $binding) {
-            return new WorkflowSettingsView($project, null);
+            return new WorkflowSettingsView($project, null, $documentRules);
         }
 
         $template = $this->templates->forProject($projectId);
@@ -91,7 +95,20 @@ final readonly class ShowWorkflowSettingsHandler
             metrics: array_map(fn (TemplateMetric $metric): WorkflowMetricView => $this->metric($template, $metric), $template->metrics),
             backoffMinutes: $template->backoffMinutes,
             workFailedBackoffMinutes: $template->onWorkFailed?->backoffMinutes,
-        ));
+        ), $documentRules);
+    }
+
+    private static function documentRule(DocumentRule $rule): WorkflowRuleView
+    {
+        return new WorkflowRuleView(
+            id: $rule->id,
+            appliesToKey: 'workflow.settings.where.document',
+            actions: [new WorkflowRuleActionView('workflow.settings.action.request', null, $rule->kind)],
+            whenGroups: self::groups($rule->when),
+            untilGroups: [],
+            refillGroups: [],
+            missingConditions: [],
+        );
     }
 
     private function metric(Template $template, TemplateMetric $metric): WorkflowMetricView

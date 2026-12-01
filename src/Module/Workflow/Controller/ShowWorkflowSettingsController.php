@@ -33,6 +33,7 @@ final class ShowWorkflowSettingsController extends AppController
         return $this->render('@Workflow/show_workflow_settings.html.twig', [
             'project' => $view->project,
             'template' => $view->template,
+            'documentRules' => $view->documentRules,
         ]);
     }
 }

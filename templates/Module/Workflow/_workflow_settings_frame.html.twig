@@ -1,4 +1,4 @@
-{#- The live part of the workflow settings page. Props: project (Project), template (the bound workflow template, or null). -#}
+{#- The live part of the workflow settings page. Props: project (Project), template (the bound workflow template, or null), documentRules (list<WorkflowRuleView>). -#}
 <turbo-frame id="workflow-live" target="_top"
     data-controller="live-region"
     data-live-region-types-value="{{ ['board.columns_changed']|json_encode }}"
@@ -10,6 +10,7 @@
     </div>
 </header>
 <twig:Ds:EmptyState icon="lucide:workflow" :body="'workflow.settings.unbound'|trans" data-workflow-unbound />
+{% include '@Workflow/_document_rules.html.twig' with {rules: documentRules} only %}
 {% else %}
 <header class="lp-orchestration-header" data-workflow-template="{{ template.key }}">
     <div>
@@ -144,6 +145,8 @@
     {% include '@Workflow/_rule_table.html.twig' with {rules: template.appRules} only %}
 </section>
 {% endif %}
+
+{% include '@Workflow/_document_rules.html.twig' with {rules: documentRules} only %}
 
 <section class="lp-workflow-section">
     <twig:Ds:SectionHeading>{{ 'workflow.settings.moves.heading'|trans }}</twig:Ds:SectionHeading>

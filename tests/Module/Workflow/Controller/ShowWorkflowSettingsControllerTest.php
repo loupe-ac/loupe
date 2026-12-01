@@ -12,6 +12,7 @@ use App\Module\Workflow\Entity\WorkflowBinding;
 use App\Module\Workflow\Template\AppRules;
 use App\Module\Workflow\Template\ShippedTemplates;
 use App\Module\Workflow\Template\TemplateParser;
+use App\Tests\Module\Workflow\DocumentRules\TestDocumentRules;
 use App\Tests\Module\Workflow\Template\AppRulesTest;
 use App\Tests\Module\Workflow\Template\TemplateParserTest;
 use App\Tests\Module\Workflow\WorkflowProjects;
@@ -28,9 +29,21 @@ final class ShowWorkflowSettingsControllerTest extends WebTestCase
 
     private KernelBrowser $client;
 
+    private ?string $rulesDirectory = null;
+
     protected function setUp(): void
     {
         $this->client = self::createClient();
+    }
+
+    #[\Override]
+    protected function tearDown(): void
+    {
+        if (null !== $this->rulesDirectory) {
+            TestDocumentRules::remove($this->rulesDirectory);
+            $this->rulesDirectory = null;
+        }
+        parent::tearDown();
     }
 
     public function test_a_lifecycle_project_shows_its_template_slots_and_rules(): void
@@ -303,6 +316,69 @@ final class ShowWorkflowSettingsControllerTest extends WebTestCase
         self::assertSelectorExists('[data-workflow-template-rules] [data-rule-id="implement"]');
     }
 
+    public function test_the_document_rules_show_in_a_section_after_the_rules_the_app_adds(): void
+    {
+        $this->useDocumentRules([['id' => 'app-write', 'when' => ['all' => []], 'then' => ['forge-write' => ['write' => 'post-review']]]]);
+        $project = $this->workflowProject('workflow-page-document-rules');
+        $this->bindLifecycle($project);
+        $owner = $this->stampedOwner($project);
+
+        $this->client->loginUser($owner);
+        $crawler = $this->client->request(Request::METHOD_GET, '/projects/'.$project->id.'/workflow');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('[data-workflow-document-rules] h2', 'Document rules');
+        self::assertSelectorTextContains('[data-workflow-document-rules]', 'Each of these rules acts on one document, not on a card.');
+        $row = '[data-workflow-document-rules] #rule-'.TestDocumentRules::RULE_ID;
+        self::assertSelectorTextContains($row, 'a document');
+        self::assertSelectorTextContains($row.' [data-rule-action]', 'Request work: '.TestDocumentRules::KIND);
+        self::assertSelectorTextContains($row.' [data-condition-source="workflow.source.board"]', 'Board: test.document.changes_requested, not test.document.covered, test.document.bridge_registered');
+        self::assertCount(1, $crawler->filter('[data-rule-id="'.TestDocumentRules::RULE_ID.'"]'));
+        self::assertCount(1, $crawler->filter('[data-workflow-app-rules] + [data-workflow-document-rules]'));
+    }
+
+    public function test_an_unbound_project_still_lists_the_document_rules(): void
+    {
+        $this->useDocumentRules();
+        $project = $this->workflowProject('workflow-page-document-rules-unbound');
+        $owner = $this->stampedOwner($project);
+        $this->client->loginUser($owner);
+
+        $this->client->request(Request::METHOD_GET, '/projects/'.$project->id.'/workflow');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('[data-workflow-unbound]');
+        self::assertSelectorExists('[data-workflow-document-rules] [data-rule-id="'.TestDocumentRules::RULE_ID.'"]');
+    }
+
+    public function test_the_frame_route_lists_the_document_rules(): void
+    {
+        $this->useDocumentRules();
+        $project = $this->workflowProject('workflow-frame-document-rules');
+        $this->bindLifecycle($project);
+        $owner = $this->stampedOwner($project);
+        $this->client->loginUser($owner);
+
+        $this->client->request(Request::METHOD_GET, '/projects/'.$project->id.'/workflow/frame');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('turbo-frame#workflow-live [data-workflow-document-rules] [data-rule-id="'.TestDocumentRules::RULE_ID.'"]');
+    }
+
+    public function test_an_app_with_no_document_rule_shows_no_section_for_them(): void
+    {
+        $project = $this->workflowProject('workflow-page-no-document-rules');
+        $this->bindLifecycle($project);
+        $owner = $this->stampedOwner($project);
+        $this->client->loginUser($owner);
+
+        $this->client->request(Request::METHOD_GET, '/projects/'.$project->id.'/workflow');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('[data-workflow-app-rules]');
+        self::assertSelectorNotExists('[data-workflow-document-rules]');
+    }
+
     public function test_an_unbound_project_says_it_runs_no_template(): void
     {
         $project = $this->workflowProject('workflow-page-unbound');
@@ -356,6 +432,13 @@ final class ShowWorkflowSettingsControllerTest extends WebTestCase
         $this->client->request(Request::METHOD_GET, '/projects/'.$project->id.'/documents');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains($link, 'Workflow');
+    }
+
+    /** @param list<array<string, mixed>> $cardRules */
+    private function useDocumentRules(array $cardRules = []): void
+    {
+        $this->rulesDirectory = TestDocumentRules::directory($cardRules);
+        self::getContainer()->set(AppRules::class, TestDocumentRules::appRules(self::getContainer(), $this->rulesDirectory));
     }
 
     private function stampedOwner(Project $project): User

@@ -7,7 +7,6 @@ namespace App\Tests\Module\Workflow\DocumentRules;
 use App\Module\Bridge\Command\OpenWorkRequestHandler;
 use App\Module\Bridge\Command\WithdrawWorkRequestHandler;
 use App\Module\Bridge\Entity\WorkRequest;
-use App\Module\Bridge\Metric\BuiltInMetricKeys;
 use App\Module\Bridge\Repository\BridgeRepository;
 use App\Module\Bridge\Repository\WorkerRunRepository;
 use App\Module\Bridge\Repository\WorkRequestRepository;
@@ -24,8 +23,6 @@ use App\Module\Project\Repository\ProjectRepository;
 use App\Module\Review\Entity\Document;
 use App\Module\Review\Repository\DocumentRepository;
 use App\Module\Review\Service\ReviewDocumentDirectory;
-use App\Module\Workflow\Action\Actions;
-use App\Module\Workflow\Condition\Conditions;
 use App\Module\Workflow\Contract\DocumentDirectory;
 use App\Module\Workflow\Contract\DocumentRevisionFailed;
 use App\Module\Workflow\Contract\DocumentRevisionFinished;
@@ -38,9 +35,6 @@ use App\Module\Workflow\Service\DocumentEvaluationTrigger;
 use App\Module\Workflow\Service\DocumentFactsReader;
 use App\Module\Workflow\Service\WorkflowAutomation;
 use App\Module\Workflow\Template\AppRules;
-use App\Module\Workflow\Template\TemplateMetricParser;
-use App\Module\Workflow\Template\TemplateParser;
-use App\Module\Workflow\Template\TemplatePrompts;
 use App\Outbox\OutboxWriter;
 use App\Tests\Module\Workflow\FakeWorkHolds;
 use App\Tests\Module\Workflow\WorkflowProjects;
@@ -150,12 +144,7 @@ trait DocumentRuleScenario
 
     private function appRules(): AppRules
     {
-        return new AppRules(new TemplateParser(
-            new Conditions([new TestChangesRequested(), new TestCovered(), new TestBridgeRegistered()]),
-            $this->service(Actions::class),
-            $this->service(TemplatePrompts::class),
-            new TemplateMetricParser(new BuiltInMetricKeys()),
-        ), $this->rulesDirectory);
+        return TestDocumentRules::appRules(self::getContainer(), $this->rulesDirectory);
     }
 
     private function trigger(): DocumentEvaluationTrigger

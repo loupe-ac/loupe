@@ -8,10 +8,14 @@ use App\Module\Project\Entity\Project;
 
 final readonly class WorkflowSettingsView
 {
-    /** @param ?BoundWorkflowView $template null when the project is bound to no template */
+    /**
+     * @param ?BoundWorkflowView     $template      null when the project is bound to no template
+     * @param list<WorkflowRuleView> $documentRules the app rules that act on a document, which need no template
+     */
     public function __construct(
         public Project $project,
         public ?BoundWorkflowView $template,
+        public array $documentRules,
     ) {
     }
 }

@@ -1630,9 +1630,9 @@ in its column. A person or an agent moves it.
 
 Loupe adds its own rules to the rules of every template. The **Workflow** page
 lists them in their own group, **Rules the app adds**, below the rules of the
-template. The group shows only when the app adds at least one rule. Each app
-rule watches every column, because each template names its own slots. No
-template rule can take the id of an app rule.
+template. The group shows only when the app adds at least one rule. Each of
+these rules acts on a card. It watches every column, because each template names
+its own slots. No template rule can take the id of one of these rules.
 
 A request that the app adds can carry a prompt that ships with Loupe. A bridge that
 sets `appPrompts: true` runs it for a kind that its `work:` map does not hold.
@@ -1682,6 +1682,21 @@ Both rules need the engine to read the facts of the Board module. When it
 cannot read them, only these two rules wait. Every other rule of the card runs.
 Neither rule can be removed from a project, but each write stays off until its
 opt-in is on.
+
+### Document rules
+
+The app can also add a document rule. A document rule acts on one document, not
+on a card, so it names no slot and no column. When its condition turns true, it
+asks a bridge for work on that document. It needs no workflow template.
+
+The **Workflow** page lists these rules in a **Document rules** group, below
+**Rules the app adds**. The group shows only when the app has at least one
+document rule. A project with no template shows the group too. The
+`workflow_get` MCP tool lists the kind of each document rule with the origin
+`app`, the id of the rule and its `checks`. The tool refuses a project with no
+template.
+
+Loupe ships no document rule at this time.
 
 ## Kinds of work
 
