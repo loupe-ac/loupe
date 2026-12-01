@@ -749,8 +749,9 @@ line.
 
 The command also warns of a login that ends soon. A Claude Code account whose
 login ends within 3 days, or has ended, gets its expiry date in UTC and the same
-`Fix:` line. This also needs a CLI newer than 2.10.3. An account that already
-has a `Fix:` line for a login gets no date line.
+`Fix:` line. This also needs a CLI newer than 2.10.3. An account that waits for a
+login gets the date line too, when its date is that near or past. It keeps the
+footer of an account that waits for a login.
 
 ```text
 laptop

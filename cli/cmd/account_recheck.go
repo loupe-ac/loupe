@@ -24,42 +24,39 @@ func anyTemporary(results []accountResult) bool {
 	})
 }
 
-// recheckLoop checks the failing accounts again, and reads the end of each
-// login once a day, until ctx ends. One goroutine runs both, so an older answer
-// never replaces a newer one. Each wait starts after the last check of its kind
-// ends. A kick checks nothing, and starts a new recheck wait for the answer of
-// a reload.
+// recheckLoop checks the failing accounts again, until ctx ends. Each wait
+// starts after the last check ends. A kick checks nothing, and starts a new
+// wait for the answer of a reload. The end of a wait also reads the end of each
+// login when that read is due, and a dropped read stays due. One goroutine runs
+// both, so an older answer never replaces a newer one.
 func (r *router) recheckLoop(ctx context.Context) {
-	after, expiryAfter := r.recheckAfter, r.expiryAfter
+	after, now := r.recheckAfter, r.expiryNow
 	if after == nil {
 		after = time.After
 	}
-	if expiryAfter == nil {
-		expiryAfter = time.After
+	if now == nil {
+		now = time.Now
 	}
-	daily := expiryAfter(loginExpiryInterval)
-	var due <-chan time.Time
+	// The check at the start just read each end.
+	readAt := now()
 	for {
-		if due == nil {
-			r.mu.Lock()
-			wait := accountRecheckInterval
-			if r.recheckSoon {
-				wait = accountRecheckSoon
-			}
-			r.mu.Unlock()
-			due = after(wait)
+		r.mu.Lock()
+		wait := accountRecheckInterval
+		if r.recheckSoon {
+			wait = accountRecheckSoon
 		}
+		r.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
-		case <-due:
-			due = nil
+		case <-after(wait):
 			r.recheckAccounts(ctx)
+			if loginReadDue(readAt, now()) {
+				if kept, _ := r.refreshLoginExpiries(ctx); kept {
+					readAt = now()
+				}
+			}
 		case <-r.recheckKick:
-			due = nil
-		case <-daily:
-			r.refreshLoginExpiries(ctx)
-			daily = expiryAfter(loginExpiryInterval)
 		}
 	}
 }

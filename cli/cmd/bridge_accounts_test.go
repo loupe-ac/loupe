@@ -190,7 +190,9 @@ func TestPrintAccountsWarnsOfALoginThatEndsWithinThreeDays(t *testing.T) {
 		"past":              {statusAccount{LoginExpiresAt: now.Add(-time.Hour)}, "    Login expiry date: 2026-12-01T11:00:00Z\n" + fix, false, true},
 		"no date":           {statusAccount{}, "", false, false},
 		"codex":             {statusAccount{Harness: "codex", LoginExpiresAt: now}, "", false, false},
-		"waits for a login": {statusAccount{Reason: "login expired", Cause: "login", LoginExpiresAt: now}, fix, true, false},
+		"waits, date past":  {statusAccount{Reason: "login expired", Cause: "login", LoginExpiresAt: now}, "    Login expiry date: 2026-12-01T12:00:00Z\n" + fix, true, false},
+		"waits, date later": {statusAccount{Reason: "login expired", Cause: "login", LoginExpiresAt: now.Add(96 * time.Hour)}, fix, true, false},
+		"waits, no date":    {statusAccount{Reason: "login expired", Cause: "login"}, fix, true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := tc.account

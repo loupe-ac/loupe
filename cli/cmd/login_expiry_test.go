@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -222,8 +223,8 @@ func TestTheDailyCheckChangesDatesAlone(t *testing.T) {
 			checks := h.fakeRecheck(tc.answer)
 			logged := h.log.String()
 
-			if changed := h.router.refreshLoginExpiries(context.Background()); changed != tc.changed {
-				t.Fatalf("changed = %v", changed)
+			if kept, changed := h.router.refreshLoginExpiries(context.Background()); !kept || changed != tc.changed {
+				t.Fatalf("kept = %v, changed = %v", kept, changed)
 			}
 
 			if asked := checks.calls(); len(asked) != 1 || asked[0] != nil {
@@ -295,8 +296,8 @@ func TestTheDailyCheckDropsAResultThatCameTooLate(t *testing.T) {
 			f := h.fakeRecheck(claudeExpiry(newExpiry))
 			f.during = func() { during(t, h, cancel) }
 
-			if h.router.refreshLoginExpiries(ctx) {
-				t.Fatal("the late result changed the state")
+			if kept, changed := h.router.refreshLoginExpiries(ctx); kept || changed {
+				t.Fatalf("a late result: kept = %v, changed = %v", kept, changed)
 			}
 
 			wantExpiry(t, old, oldExpiry)
@@ -305,36 +306,147 @@ func TestTheDailyCheckDropsAResultThatCameTooLate(t *testing.T) {
 	}
 }
 
-// The daily wait starts again only after a daily check, so the rechecks of a
-// failing account never push it back.
-func TestTheRecheckLoopChecksTheDatesEachDay(t *testing.T) {
-	h := newHarness(t)
-	h.startExpiry(claudeExpiry(oldExpiry, loggedOut))
-	h.router.recheckKick = make(chan struct{}, 1)
-	daily := &fakeTimers{}
-	h.router.expiryAfter = daily.after
-	checks := h.fakeRecheck(claudeExpiry(oldExpiry, loggedOut), claudeExpiry(newExpiry, loggedOut))
+func TestTheDailyReadIsDueByTheWallClock(t *testing.T) {
+	last := oldExpiry
+	for elapsed, want := range map[time.Duration]bool{
+		0:                          false,
+		24*time.Hour - time.Second: false,
+		24 * time.Hour:             true,
+		72 * time.Hour:             true,
+		// A clock set back must not hold the read for longer than a day.
+		-time.Second: true,
+	} {
+		if got := loginReadDue(last, last.Add(elapsed)); got != want {
+			t.Errorf("loginReadDue after %s = %v, want %v", elapsed, got, want)
+		}
+	}
+}
+
+// dailyLoop runs the recheck loop on a fake clock with a ready account, so each
+// check it asks for is a daily one. tick moves the clock and ends one wait.
+func (h *harness) dailyLoop(t *testing.T) (clock *fakeClock, tick func(time.Duration)) {
+	t.Helper()
+	clock = &fakeClock{t: oldExpiry}
+	h.router.expiryNow = clock.now
 	timers := h.startRecheckLoop(t)
+	n := 1
+	wantWait(t, timers, n, 5*time.Minute)
 
-	wantWait(t, daily, 1, 24*time.Hour)
-	wantWait(t, timers, 1, 5*time.Minute) <- time.Now()
-	wantWait(t, timers, 2, 5*time.Minute)
-	h.router.recheckKick <- struct{}{}
-	wantWait(t, timers, 3, 5*time.Minute)
-	if daily.count() != 1 {
-		t.Fatalf("daily waits = %d, want 1", daily.count())
+	return clock, func(d time.Duration) {
+		t.Helper()
+		clock.advance(d)
+		wantWait(t, timers, n, 5*time.Minute) <- time.Now()
+		n++
+		wantWait(t, timers, n, 5*time.Minute)
 	}
+}
 
-	daily.at(0) <- time.Now()
-	wantWait(t, daily, 2, 24*time.Hour)
-
-	if asked := checks.calls(); len(asked) != 2 || asked[1] != nil {
-		t.Fatalf("checks = %v", asked)
+func wantDailyChecks(t *testing.T, f *fakeRecheck, want int) {
+	t.Helper()
+	asked := f.calls()
+	if len(asked) != want || slices.ContainsFunc(asked, func(names []string) bool { return names != nil }) {
+		t.Fatalf("checks = %v, want %d of every account", asked, want)
 	}
+}
+
+// A machine that sleeps stops the timers, so the wall clock says when the read
+// of the dates is due, at the next wake of the recheck.
+func TestTheRecheckLoopReadsTheDatesOnceADay(t *testing.T) {
+	h := newHarness(t)
+	h.startExpiry(claudeExpiry(oldExpiry))
+	checks := h.fakeRecheck(claudeExpiry(newExpiry))
+	_, tick := h.dailyLoop(t)
+
+	tick(5 * time.Minute)
+	tick(24*time.Hour - 5*time.Minute - time.Second)
+	wantDailyChecks(t, checks, 0)
+	tick(time.Second)
+	wantDailyChecks(t, checks, 1)
 	wantExpiry(t, h.router.rules(), newExpiry)
-	// The daily check leaves the wait for the next recheck as it is.
-	if timers.count() != 3 {
-		t.Fatalf("recheck waits = %d, want 3", timers.count())
+
+	tick(5 * time.Minute)
+	tick(23 * time.Hour)
+	wantDailyChecks(t, checks, 1)
+	// A sleep of three days gives one read at the next wake, and no more.
+	tick(72 * time.Hour)
+	tick(5 * time.Minute)
+	wantDailyChecks(t, checks, 2)
+}
+
+func TestADroppedDailyReadStaysDue(t *testing.T) {
+	for name, tc := range map[string]struct {
+		drop, mend func(t *testing.T, h *harness)
+	}{
+		"a reload runs": {
+			func(_ *testing.T, h *harness) { h.setReloading(true) },
+			func(_ *testing.T, h *harness) { h.setReloading(false) },
+		},
+		"the set changed": {
+			func(t *testing.T, h *harness) {
+				next, _ := loadRules(t, defaultRules, rules.Defaults{})
+				next.SetAccountProblems(map[string]rules.Failure{})
+				h.router.set.Store(next)
+			},
+			func(*testing.T, *harness) {},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.startExpiry(claudeExpiry(oldExpiry))
+			checks := h.fakeRecheck(claudeExpiry(newExpiry))
+			var once sync.Once
+			checks.during = func() { once.Do(func() { tc.drop(t, h) }) }
+			_, tick := h.dailyLoop(t)
+
+			tick(24 * time.Hour)
+			wantDailyChecks(t, checks, 1)
+			if got := h.router.rules().LoginExpiries()["claude"]; got.Equal(newExpiry) {
+				t.Fatal("the dropped result changed the date")
+			}
+			tc.mend(t, h)
+
+			tick(5 * time.Minute)
+			wantDailyChecks(t, checks, 2)
+			wantExpiry(t, h.router.rules(), newExpiry)
+			tick(5 * time.Minute)
+			wantDailyChecks(t, checks, 2)
+		})
+	}
+}
+
+func (h *harness) setReloading(on bool) {
+	h.router.mu.Lock()
+	defer h.router.mu.Unlock()
+	h.router.reloading = on
+}
+
+func TestTheStartCheckStoresTheLoginDate(t *testing.T) {
+	loggedInClaude(t)
+	bin := t.TempDir()
+	body := "#!/bin/sh\necho '{\"loggedIn\":true,\"loginExpiresAt\":\"2999-01-02T03:04:05.678Z\"}'\n"
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	set, _ := loadRules(t, defaultRules, rules.Defaults{})
+
+	if got := checkAtStart(context.Background(), set); len(got) != 1 {
+		t.Fatalf("checkAtStart = %+v", got)
+	}
+
+	if row := claudeRow(t, set); row.State != api.AccountReady || row.LoginExpiresAt != "2999-01-02T03:04:05Z" {
+		t.Fatalf("row = %+v", row)
+	}
+}
+
+func TestTheStatusOfABridgeCarriesTheLoginDate(t *testing.T) {
+	h := newHarness(t)
+	h.startExpiry(claudeExpiry(oldExpiry))
+
+	got := h.router.status().Accounts
+
+	if len(got) != 1 || !got[0].LoginExpiresAt.Equal(oldExpiry) {
+		t.Fatalf("accounts = %+v", got)
 	}
 }
 

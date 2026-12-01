@@ -17,6 +17,15 @@ const loginExpiryInterval = 24 * time.Hour
 // `loupe bridge accounts` prints its fix.
 const loginExpiryWarning = 72 * time.Hour
 
+// loginReadDue says whether the daily read of the ends is due. It compares wall
+// clock times, because a machine that sleeps stops the monotonic clock. A clock
+// that went back makes it due, so the read never waits more than a day.
+func loginReadDue(last, now time.Time) bool {
+	elapsed := now.Round(0).Sub(last.Round(0))
+
+	return elapsed < 0 || elapsed >= loginExpiryInterval
+}
+
 func formatLoginExpiry(at time.Time) string {
 	return at.UTC().Format(time.RFC3339)
 }
@@ -62,11 +71,12 @@ func carriedExpiries(old, next *rules.Set) map[string]time.Time {
 	return out
 }
 
-// refreshLoginExpiries reads the end of the login of every declared account,
-// and reports a change. It turns no account on or off, and logs no problem,
-// because the set keeps the reasons it logged. It drops a late result as
-// recheckAccounts does. The recheck loop calls it, so no recheck runs beside it.
-func (r *router) refreshLoginExpiries(ctx context.Context) bool {
+// refreshLoginExpiries reads the end of the login of every declared account. It
+// turns no account on or off, and logs no problem, because the set keeps the
+// reasons it logged. kept is false for a late result, which it drops as
+// recheckAccounts does. changed says an end changed. The recheck loop calls it,
+// so no recheck runs beside it.
+func (r *router) refreshLoginExpiries(ctx context.Context) (kept, changed bool) {
 	set := r.rules()
 	check := r.recheck
 	if check == nil {
@@ -78,14 +88,14 @@ func (r *router) refreshLoginExpiries(ctx context.Context) bool {
 	if ctx.Err() != nil || r.shut() || r.reloading || r.rules() != set {
 		r.mu.Unlock()
 
-		return false
+		return false, false
 	}
 	prev := set.LoginExpiries()
 	next := nextExpiries(prev, set.DeclaredAccounts(), results)
 	if sameExpiries(prev, next) {
 		r.mu.Unlock()
 
-		return false
+		return true, false
 	}
 	set.SetLoginExpiries(next)
 	heartbeat := r.heartbeat
@@ -93,5 +103,5 @@ func (r *router) refreshLoginExpiries(ctx context.Context) bool {
 
 	r.publishAccounts(heartbeat)
 
-	return true
+	return true, true
 }

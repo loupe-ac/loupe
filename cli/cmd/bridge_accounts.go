@@ -144,15 +144,15 @@ func printAccounts(out io.Writer, accounts []statusAccount, home string, now tim
 		for _, slug := range slices.Sorted(maps.Keys(a.FailedProjects)) {
 			fmt.Fprintf(out, "    project %s: %s\n", escapedLine(slug), escapedLine(a.FailedProjects[slug]))
 		}
-		switch {
-		case a.needsClaudeLogin():
-			held = true
-		case a.loginEndsSoon(now):
-			soon = true
-			fmt.Fprintf(out, "    Login expiry date: %s\n", formatLoginExpiry(a.LoginExpiresAt))
-		default:
+		waits, ending := a.needsClaudeLogin(), a.loginEndsSoon(now)
+		if !waits && !ending {
 			continue
 		}
+		if ending {
+			fmt.Fprintf(out, "    Login expiry date: %s\n", formatLoginExpiry(a.LoginExpiresAt))
+		}
+		// An account that waits for a login takes the footer of a held one.
+		held, soon = held || waits, soon || !waits
 		fmt.Fprintf(out, "    Fix: %s\n", escapedLine(claudeLoginCommand(a.ConfigDir, home)))
 	}
 

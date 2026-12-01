@@ -1045,12 +1045,17 @@ A CLI newer than 2.10.3 also checks every declared account once a day, to read
 the `loginExpiresAt` of each login. A new login moves that date, and no recheck
 looks at a ready account. This daily check changes dates only. It turns no
 account on or off, changes no reason, runs no probe and logs no failure. The
-bridge sends a heartbeat at once when a date changed. The first daily check
-comes 24 hours after the bridge starts, and each next one 24 hours after the
-last one ends. A recheck and the daily check never run at the same time. The
-bridge drops the result of a daily check that ends while a reload runs. It also
-drops the result when a reload applied during the check. `loupe bridge reload`
-reads each date at once.
+bridge sends a heartbeat at once when a date changed.
+
+The daily check is due 24 hours after the bridge starts, and then 24 hours after
+the last one that the bridge kept. The bridge reads the wall clock for this, at
+the end of each recheck wait, also when no account fails. So the time that a
+machine sleeps counts, and the check runs soon after the machine wakes. A clock
+that goes back also makes it due. A recheck and the daily check never run at the
+same time. The bridge drops the result of a daily check that ends while a reload
+runs. It also drops the result when a reload applied during the check. A dropped
+check stays due, so the bridge runs it again at the end of the next recheck
+wait. `loupe bridge reload` reads each date at once.
 
 A check command that does not answer in time is often a temporary fault. Each of
 these account checks sets the wait for the next recheck:
@@ -1178,7 +1183,8 @@ Run that command. The bridge takes the work back within 5 minutes, or at once
 after `loupe bridge reload`.
 
 The command also prints this line for a Claude Code login that ends within 3
-days, or that has ended, together with the expiry date. After you log in to a
+days, or that has ended. It prints the expiry date above the line, also for an
+account that waits for a login. After you log in to a
 ready account, run `loupe bridge reload`. Without it, the new date can wait for
 the daily check. [The CLI reference](../reference/cli.md#loupe-bridge-accounts)
 describes the command.
