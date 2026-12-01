@@ -52,10 +52,11 @@ final readonly class DocumentRetry implements DocumentRuleRetry
             $state->answeredVersion = null;
             $state->reason = null;
             $state->workRequestId = null;
-            $state->dueAt = null;
+            $state->documentDueAt = null;
             $state->updatedAt = $now;
-            $this->evaluations->forDocuments([$documentId]);
+            // First, because a transport that handles the message inline reads the row again.
             $this->em->flush();
+            $this->evaluations->forDocuments([$documentId]);
 
             return true;
         });

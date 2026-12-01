@@ -38,7 +38,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
         new SuccessResponse(200, 'The thread is addressed.', CommentStatusResponse::class),
         new ProblemResponse(400, ['invalid_json']),
         new ProblemResponse(404, ['project_not_found', 'document_not_found', 'comment_not_found', 'route_not_found']),
-        new ProblemResponse(409, ['comment_superseded', 'comment_already_resolved', 'comment_deleted', 'document_run_stopped', 'document_run_other_document']),
+        new ProblemResponse(409, ['comment_superseded', 'comment_already_resolved', 'comment_deleted', 'document_run_stopped', 'document_run_other_document', 'document_run_unverified']),
         new ProblemResponse(415, ['unsupported_media_type']),
         new ProblemResponse(422, ['validation_failed'], 'ValidationProblem'),
     ],

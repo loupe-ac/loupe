@@ -121,9 +121,21 @@ final class DocumentWriteGuardTest extends KernelTestCase
         self::assertSame(DocumentWriteGuard::RUN_STOPPED, $this->admit(null), 'A verdict on the answer ends the run.');
     }
 
-    public function test_facts_that_cannot_be_read_stop_the_run(): void
+    public function test_a_failed_read_refuses_the_write_for_now_and_never_calls_the_run_stopped(): void
     {
         $this->facts->failure = new \RuntimeException('down');
+
+        self::assertSame(DocumentWriteGuard::RUN_UNVERIFIED, $this->admit(2));
+        self::assertNull($this->existingRow()->answeredVersion);
+
+        $this->facts->failure = null;
+
+        self::assertNull($this->admit(2));
+    }
+
+    public function test_a_source_that_is_off_stops_the_run(): void
+    {
+        $this->facts->on = false;
 
         self::assertSame(DocumentWriteGuard::RUN_STOPPED, $this->admit(null));
     }

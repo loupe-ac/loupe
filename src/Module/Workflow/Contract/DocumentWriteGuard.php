@@ -13,6 +13,9 @@ interface DocumentWriteGuard
 
     public const string RUN_STOPPED = 'workflow.document_write.error.run_stopped';
 
+    /** The facts cannot be read now, so the same call can pass later. */
+    public const string RUN_UNVERIFIED = 'workflow.document_write.error.run_unverified';
+
     /**
      * Call it inside the transaction that writes, after the project row lock and the document row lock.
      * Answers the translation key of a refusal, or null. With a version number, an admitted document run gets that

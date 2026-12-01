@@ -21,12 +21,14 @@ final class Version20261130232436 extends AbstractMigration
         $this->addSql('CREATE TABLE document_rule_baselines (id UUID NOT NULL, activated_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL, rule_id VARCHAR(100) NOT NULL, baseline_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL, PRIMARY KEY (id))');
         $this->addSql('CREATE UNIQUE INDEX uniq_document_rule_baselines_rule ON document_rule_baselines (rule_id)');
         $this->addSql('ALTER TABLE workflow_rule_states ADD document_id UUID DEFAULT NULL');
+        $this->addSql('ALTER TABLE workflow_rule_states ADD document_due_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL');
         $this->addSql('ALTER TABLE workflow_rule_states ADD served_review_id UUID DEFAULT NULL');
         $this->addSql('ALTER TABLE workflow_rule_states ADD answered_version INT DEFAULT NULL');
         $this->addSql('ALTER TABLE workflow_rule_states ADD outcome VARCHAR(20) DEFAULT NULL');
         $this->addSql('ALTER TABLE workflow_rule_states ADD reason VARCHAR(64) DEFAULT NULL');
         $this->addSql('ALTER TABLE workflow_rule_states ADD stop_cause VARCHAR(20) DEFAULT NULL');
         $this->addSql('ALTER TABLE workflow_rule_states ALTER card_id DROP NOT NULL');
+        $this->addSql('CREATE INDEX idx_workflow_rule_states_document_due_at ON workflow_rule_states (document_due_at)');
         $this->addSql('CREATE UNIQUE INDEX uniq_workflow_rule_states_document_rule ON workflow_rule_states (document_id, rule_id)');
         $this->addSql('ALTER TABLE workflow_rule_states ADD CONSTRAINT chk_workflow_rule_states_subject CHECK ((card_id IS NULL) <> (document_id IS NULL))');
     }
@@ -37,6 +39,8 @@ final class Version20261130232436 extends AbstractMigration
         $this->addSql('DELETE FROM workflow_rule_states WHERE card_id IS NULL');
         $this->addSql('ALTER TABLE workflow_rule_states DROP CONSTRAINT chk_workflow_rule_states_subject');
         $this->addSql('DROP INDEX uniq_workflow_rule_states_document_rule');
+        $this->addSql('DROP INDEX idx_workflow_rule_states_document_due_at');
+        $this->addSql('ALTER TABLE workflow_rule_states DROP document_due_at');
         $this->addSql('ALTER TABLE workflow_rule_states DROP document_id');
         $this->addSql('ALTER TABLE workflow_rule_states DROP served_review_id');
         $this->addSql('ALTER TABLE workflow_rule_states DROP answered_version');

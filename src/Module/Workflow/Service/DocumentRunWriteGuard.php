@@ -11,6 +11,7 @@ use App\Module\Workflow\Contract\DocumentRuleOutcome;
 use App\Module\Workflow\Contract\DocumentSnapshot;
 use App\Module\Workflow\Contract\DocumentVerdictLog;
 use App\Module\Workflow\Contract\DocumentWriteGuard;
+use App\Module\Workflow\Contract\UnreadableKind;
 use App\Module\Workflow\Entity\WorkflowRuleState;
 use App\Module\Workflow\Repository\WorkflowRuleStateRepository;
 use Psr\Clock\ClockInterface;
@@ -57,8 +58,12 @@ final readonly class DocumentRunWriteGuard implements DocumentWriteGuard
             $this->workflowRuleStates->findForDocument($documentId),
             static fn (WorkflowRuleState $state): bool => true === $state->workRequestId?->equals($caller->requestId),
         );
-        if (null === $state || DocumentRuleOutcome::Live !== $state->outcome || !$this->verdictStands($document, $state)) {
-            return $this->refused(self::RUN_STOPPED, $document, $caller);
+        if (null === $state || DocumentRuleOutcome::Live !== $state->outcome) {
+            return $this->refused(DocumentWriteGuard::RUN_STOPPED, $document, $caller);
+        }
+        $refusal = $this->verdictRefusal($document, $state);
+        if (null !== $refusal) {
+            return $this->refused($refusal, $document, $caller);
         }
         if (null !== $newVersion) {
             $state->answeredVersion = $newVersion;
@@ -82,18 +87,25 @@ final readonly class DocumentRunWriteGuard implements DocumentWriteGuard
         return $live ? $this->refused(self::RUN_STOPPED, $document, null) : null;
     }
 
-    /** No review came after the served verdict, and no version came after it except the answer of the run. */
-    private function verdictStands(DocumentSnapshot $document, WorkflowRuleState $state): bool
+    /**
+     * No review came after the served verdict, and no version came after it except the answer of the run.
+     * A read that failed proves neither, so it must not tell a healthy worker that its run stopped.
+     */
+    private function verdictRefusal(DocumentSnapshot $document, WorkflowRuleState $state): ?string
     {
         $facts = $this->documentFacts->read($document, $this->clock->now());
+        if (UnreadableKind::Failed === $facts->unreadable(DocumentVerdictLog::class)?->kind) {
+            return DocumentWriteGuard::RUN_UNVERIFIED;
+        }
         if (null === $facts->keyFor(DocumentVerdictLog::class) || null !== $facts->unreadable(DocumentVerdictLog::class)) {
-            return false;
+            return DocumentWriteGuard::RUN_STOPPED;
         }
         $log = $facts->get(DocumentVerdictLog::class);
-
-        return null === $state->answeredVersion
+        $stands = null === $state->answeredVersion
             ? null !== $log->newestReview && $log->newestReview->reviewId === $state->servedReviewId?->toRfc4122()
             : $log->newestVersion === $state->answeredVersion && null === $log->newestReview;
+
+        return $stands ? null : DocumentWriteGuard::RUN_STOPPED;
     }
 
     private function refused(string $key, DocumentSnapshot $document, ?CallerRequest $caller): string

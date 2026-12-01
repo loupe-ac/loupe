@@ -1406,6 +1406,10 @@
                 <source>workflow.document_write.error.run_stopped</source>
                 <target>This run was stopped, so it may change the document no more.</target>
             </trans-unit>
+            <trans-unit id="workflow.document_write.error.run_unverified">
+                <source>workflow.document_write.error.run_unverified</source>
+                <target>Loupe cannot check this run now, so it wrote nothing. Try again.</target>
+            </trans-unit>
             <trans-unit id="review.revise.error.stale_version">
                 <source>review.revise.error.stale_version</source>
                 <target>The document has a newer version. Compare it with your draft before you save a revision.</target>

@@ -12225,6 +12225,14 @@ components:
         status: 409
         code: document_run_other_document
         detail: This run revises one document, and it may change no other.
+    DocumentRunUnverified:
+      summary: document_run_unverified
+      value:
+        type: https://loupe.ac/docs/reference/api/errors#document_run_unverified
+        title: Run not verified
+        status: 409
+        code: document_run_unverified
+        detail: 'Loupe cannot check this run now, so it wrote nothing. Call again. With an Idempotency-Key, send a new key.'
     CommentSuperseded:
       summary: comment_superseded
       value:
@@ -13153,7 +13161,7 @@ components:
             document_archived:
               $ref: '#/components/examples/DocumentArchived'
     E409SeriesOrdinalTakenSeriesNameTakenWorkWithdrawnAnd2More:
-      description: 'Refused: `series_ordinal_taken`, `series_name_taken`, `document_run_stopped`, `document_run_other_document`, `idempotency_key_reused`, `idempotency_in_progress`.'
+      description: 'Refused: `series_ordinal_taken`, `series_name_taken`, `document_run_stopped`, `document_run_other_document`, `document_run_unverified`, `idempotency_key_reused`, `idempotency_in_progress`.'
       headers:
         RateLimit-Limit:
           $ref: '#/components/headers/RateLimit-Limit'
@@ -13174,6 +13182,8 @@ components:
               $ref: '#/components/examples/DocumentRunStopped'
             document_run_other_document:
               $ref: '#/components/examples/DocumentRunOtherDocument'
+            document_run_unverified:
+              $ref: '#/components/examples/DocumentRunUnverified'
             idempotency_key_reused:
               $ref: '#/components/examples/IdempotencyKeyReused'
             idempotency_in_progress:
@@ -13345,7 +13355,7 @@ components:
             route_not_found:
               $ref: '#/components/examples/RouteNotFound'
     E409CommentVersionStaleCommentDeletedIdempotencyKeyReusedAnd1More:
-      description: 'Refused: `comment_version_stale`, `comment_deleted`, `document_run_stopped`, `document_run_other_document`, `idempotency_key_reused`, `idempotency_in_progress`.'
+      description: 'Refused: `comment_version_stale`, `comment_deleted`, `document_run_stopped`, `document_run_other_document`, `document_run_unverified`, `idempotency_key_reused`, `idempotency_in_progress`.'
       headers:
         RateLimit-Limit:
           $ref: '#/components/headers/RateLimit-Limit'
@@ -13366,12 +13376,14 @@ components:
               $ref: '#/components/examples/DocumentRunStopped'
             document_run_other_document:
               $ref: '#/components/examples/DocumentRunOtherDocument'
+            document_run_unverified:
+              $ref: '#/components/examples/DocumentRunUnverified'
             idempotency_key_reused:
               $ref: '#/components/examples/IdempotencyKeyReused'
             idempotency_in_progress:
               $ref: '#/components/examples/IdempotencyInProgress'
     E409CommentSupersededCommentAlreadyResolvedCommentDeleted:
-      description: 'Refused: `comment_superseded`, `comment_already_resolved`, `comment_deleted`, `document_run_stopped`, `document_run_other_document`.'
+      description: 'Refused: `comment_superseded`, `comment_already_resolved`, `comment_deleted`, `document_run_stopped`, `document_run_other_document`, `document_run_unverified`.'
       headers:
         RateLimit-Limit:
           $ref: '#/components/headers/RateLimit-Limit'
@@ -13394,6 +13406,8 @@ components:
               $ref: '#/components/examples/DocumentRunStopped'
             document_run_other_document:
               $ref: '#/components/examples/DocumentRunOtherDocument'
+            document_run_unverified:
+              $ref: '#/components/examples/DocumentRunUnverified'
     E404ProjectNotFoundFeedbackNotFoundRouteNotFound:
       description: 'Refused: `project_not_found`, `feedback_not_found`, `route_not_found`.'
       headers:

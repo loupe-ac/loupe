@@ -10,7 +10,9 @@ use App\Module\Bridge\ValueObject\WorkRequestState;
 use App\Module\Workflow\Contract\DocumentRevisionFailed;
 use App\Module\Workflow\Contract\DocumentRevisionFinished;
 use App\Module\Workflow\Contract\DocumentRuleOutcome;
+use App\Module\Workflow\Contract\DocumentVerdict;
 use App\Module\Workflow\Contract\VerdictReplacement;
+use App\Module\Workflow\Engine\DocumentFactsUnreadable;
 use App\Module\Workflow\Engine\DocumentRetry;
 use App\Module\Workflow\Messenger\EvaluateDocument;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -84,16 +86,113 @@ final class DocumentPassTest extends KernelTestCase
         self::assertSame([], $this->requests());
     }
 
-    public function test_a_rule_that_cannot_read_its_facts_waits(): void
+    public function test_a_failed_read_throws_so_the_message_retries(): void
+    {
+        $this->world->requestChanges();
+        $this->facts->failure = new \RuntimeException('down');
+
+        $this->assertPassThrows();
+        self::assertNull($this->row());
+
+        $this->facts->failure = null;
+        $this->pass();
+
+        self::assertSame(DocumentRuleOutcome::Live, $this->existingRow()->outcome);
+        self::assertCount(1, $this->requests());
+    }
+
+    public function test_a_failed_read_leaves_a_settled_run_for_the_retry(): void
     {
         $this->world->requestChanges();
         $this->pass();
-
+        $this->settle($this->rowRequest(), WorkRequestState::Done);
         $this->facts->failure = new \RuntimeException('down');
+
+        $this->assertPassThrows();
+        self::assertSame(DocumentRuleOutcome::Live, $this->existingRow()->outcome);
+        self::assertNull($this->existingRow()->documentDueAt);
+
+        $this->facts->failure = null;
+        $this->pass();
+
+        self::assertSame(DocumentRuleOutcome::Failed, $this->existingRow()->outcome);
+    }
+
+    public function test_a_failed_read_still_commits_an_answered_run_and_sends_its_event(): void
+    {
+        $this->world->requestChanges();
+        $this->pass();
+        $this->answer();
+        $this->settle($this->rowRequest(), WorkRequestState::Done);
+        $this->facts->failure = new \RuntimeException('down');
+
+        $this->assertPassThrows();
+
+        $this->em()->clear();
+        self::assertSame(DocumentRuleOutcome::Done, $this->existingRow()->outcome);
+        self::assertCount(1, $this->ended);
+        self::assertInstanceOf(DocumentRevisionFinished::class, $this->ended[0]);
+    }
+
+    public function test_a_source_that_is_off_makes_the_rule_wait_with_no_error(): void
+    {
+        $this->world->requestChanges();
+        $this->pass();
+        $this->facts->on = false;
+
         $this->pass();
 
         self::assertSame(DocumentRuleOutcome::Live, $this->existingRow()->outcome);
         self::assertSame(WorkRequestState::Open, $this->rowRequest()->state);
+    }
+
+    public function test_a_new_request_for_changes_on_the_answer_ends_the_run_as_done_before_it_is_served(): void
+    {
+        $this->world->requestChanges();
+        $this->pass();
+        $first = $this->rowRequest();
+        $this->claim($first);
+        $this->answer();
+        $second = $this->world->requestChanges();
+
+        $this->pass('+1 minute');
+
+        self::assertSame(WorkRequestState::Cancelled, $first->state);
+        self::assertEquals([new DocumentRevisionFinished($this->projectId(), $this->documentId, TestDocumentRules::RULE_ID, 2)], $this->ended);
+        self::assertSame(DocumentRuleOutcome::Live, $this->existingRow()->outcome);
+        self::assertSame($second, $this->existingRow()->servedReviewId?->toRfc4122());
+        self::assertNull($this->existingRow()->answeredVersion);
+        self::assertCount(2, $this->requests());
+    }
+
+    /** @return iterable<string, array{\Closure(TestDocument): mixed}> */
+    public static function changesAfterTheAnswer(): iterable
+    {
+        yield 'an approval of the answer' => [static function (TestDocument $document): void {
+            $document->newestReview = new DocumentVerdict(Uuid::v7()->toRfc4122(), new \DateTimeImmutable('2026-10-02 12:30:00'));
+            $document->changesRequested = false;
+        }];
+        yield 'a later version of the owner' => [static fn (TestDocument $document): int => $document->publishVersion()];
+    }
+
+    /** @param \Closure(TestDocument): mixed $change */
+    #[DataProvider('changesAfterTheAnswer')]
+    public function test_a_change_after_the_answer_ends_the_live_run_as_done(\Closure $change): void
+    {
+        $this->world->requestChanges();
+        $this->pass();
+        $request = $this->rowRequest();
+        $this->claim($request);
+        $this->answer();
+        $change($this->world);
+
+        $this->pass();
+        $this->pass();
+
+        self::assertSame(WorkRequestState::Cancelled, $request->state);
+        self::assertSame(DocumentRuleOutcome::Done, $this->existingRow()->outcome);
+        self::assertEquals([new DocumentRevisionFinished($this->projectId(), $this->documentId, TestDocumentRules::RULE_ID, 2)], $this->ended);
+        self::assertCount(1, $this->requests());
     }
 
     public function test_a_newer_verdict_cancels_the_live_request_and_opens_another(): void
@@ -233,7 +332,9 @@ final class DocumentPassTest extends KernelTestCase
             $this->pass();
             $this->pass();
             self::assertSame($attempt, $this->existingRow()->attempts);
-            self::assertEquals($settledAt->modify(\sprintf('+%d minutes', $minutes)), $this->existingRow()->dueAt);
+            self::assertEquals($settledAt->modify(\sprintf('+%d minutes', $minutes)), $this->existingRow()->documentDueAt);
+            // The query of the image before this one, which a rollback runs. It reads no subject, so a document row must stay out of due_at.
+            self::assertSame([], $this->em()->getConnection()->fetchFirstColumn('SELECT card_id FROM workflow_rule_states WHERE due_at IS NOT NULL'));
             self::assertSame([$this->documentId->toRfc4122()], $this->states()->findDueDocumentIds($settledAt->modify(\sprintf('+%d minutes', $minutes)), 10));
 
             $this->pass(\sprintf('+%d seconds', $minutes * 60 - 1));
@@ -241,7 +342,7 @@ final class DocumentPassTest extends KernelTestCase
 
             $this->pass('+1 second');
             self::assertCount($attempt + 1, $this->requests());
-            self::assertNull($this->existingRow()->dueAt);
+            self::assertNull($this->existingRow()->documentDueAt);
             self::assertSame($attempt, $this->existingRow()->attempts, 'A retry keeps the attempts.');
             self::assertSame(WorkRequestState::Open, $this->rowRequest()->state);
         }
@@ -432,9 +533,51 @@ final class DocumentPassTest extends KernelTestCase
         self::assertSame([], $this->bus->messages);
     }
 
+    /** The guard stores the answer under the version it admits. */
+    private function answer(): void
+    {
+        $row = $this->existingRow();
+        $row->answeredVersion = $this->world->publishVersion($row->servedReviewId?->toRfc4122());
+        $this->em()->flush();
+    }
+
+    private function assertPassThrows(): void
+    {
+        try {
+            $this->pass();
+            self::fail('The pass returned, so the message would not retry.');
+        } catch (DocumentFactsUnreadable $e) {
+            self::assertSame('down', $e->getPrevious()?->getMessage());
+        }
+    }
+
     private function retry(): DocumentRetry
     {
         return new DocumentRetry($this->em(), $this->directory(), $this->states(), $this->factsReader(), $this->trigger(), $this->clock, $this->logger);
+    }
+
+    /** A sync transport runs the evaluation while the retry still holds its transaction. */
+    public function test_a_retry_writes_its_row_before_an_evaluation_that_runs_inline(): void
+    {
+        $this->world->requestChanges();
+        $this->pass();
+        $this->settle($this->rowRequest(), WorkRequestState::Done);
+        $this->pass();
+        $inline = true;
+        $this->bus->onDispatch = function (object $message) use (&$inline): void {
+            // Only the dispatch of the retry, because the pass it runs queues more.
+            if ($inline && $message instanceof EvaluateDocument) {
+                $inline = false;
+                $this->pass();
+            }
+        };
+
+        self::assertTrue($this->retry()->retry($this->documentId, TestDocumentRules::RULE_ID));
+
+        $this->em()->clear();
+        self::assertSame(DocumentRuleOutcome::Live, $this->existingRow()->outcome);
+        self::assertSame(WorkRequestState::Open, $this->rowRequest()->state);
+        self::assertCount(2, $this->requests());
     }
 
     private function claim(WorkRequest $request): void

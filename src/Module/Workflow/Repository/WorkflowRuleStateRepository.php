@@ -227,8 +227,8 @@ class WorkflowRuleStateRepository extends ServiceEntityRepository
     public function findDueDocumentIds(\DateTimeImmutable $now, int $limit): array
     {
         return array_map(strval(...), $this->getEntityManager()->getConnection()->fetchFirstColumn(
-            'SELECT document_id FROM workflow_rule_states WHERE document_id IS NOT NULL AND outcome = :live AND due_at <= :now
-             GROUP BY document_id ORDER BY MIN(due_at), document_id LIMIT :limit',
+            'SELECT document_id FROM workflow_rule_states WHERE document_id IS NOT NULL AND outcome = :live AND document_due_at <= :now
+             GROUP BY document_id ORDER BY MIN(document_due_at), document_id LIMIT :limit',
             ['live' => DocumentRuleOutcome::Live->value, 'now' => $now, 'limit' => $limit],
             ['now' => Types::DATETIME_IMMUTABLE, 'limit' => Types::INTEGER],
         ));

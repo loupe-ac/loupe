@@ -18,6 +18,7 @@ use Symfony\Component\Uid\Uuid;
  */
 #[ORM\Entity(repositoryClass: WorkflowRuleStateRepository::class)]
 #[ORM\Index(name: 'idx_workflow_rule_states_due_at', columns: ['due_at'])]
+#[ORM\Index(name: 'idx_workflow_rule_states_document_due_at', columns: ['document_due_at'])]
 #[ORM\Table(name: 'workflow_rule_states')]
 #[ORM\UniqueConstraint(name: 'uniq_workflow_rule_states_card_rule', columns: ['card_id', 'rule_id'])]
 #[ORM\UniqueConstraint(name: 'uniq_workflow_rule_states_document_rule', columns: ['document_id', 'rule_id'])]
@@ -42,7 +43,7 @@ class WorkflowRuleState
     #[ORM\Column(length: 64, nullable: true)]
     public ?string $fingerprint = null;
 
-    /** The time a retry of the rule is due. */
+    /** The time a retry of a card rule is due. Null on a document row. */
     #[ORM\Column(nullable: true)]
     public ?\DateTimeImmutable $dueAt = null;
 
@@ -95,6 +96,13 @@ class WorkflowRuleState
     /** The document of a document rule. Null on a card row. No foreign key, as the document may go. */
     #[ORM\Column(type: UuidType::NAME, nullable: true)]
     public ?Uuid $documentId = null;
+
+    /**
+     * The time a document rule opens its next request. Never $dueAt, because the previous image reads that column
+     * as the due card of any row, and a rollback runs that image.
+     */
+    #[ORM\Column(nullable: true)]
+    public ?\DateTimeImmutable $documentDueAt = null;
 
     /** The review that the run of a document rule serves. */
     #[ORM\Column(type: UuidType::NAME, nullable: true)]

@@ -17,6 +17,7 @@ use App\Module\Workflow\Contract\DocumentVerdict;
 use App\Module\Workflow\Contract\DocumentVerdictLog;
 use App\Module\Workflow\Contract\Facts;
 use App\Module\Workflow\Contract\SubjectWorkOpener;
+use App\Module\Workflow\Contract\UnreadableKind;
 use App\Module\Workflow\Contract\VerdictReplacement;
 use App\Module\Workflow\Contract\WithdrawKind;
 use App\Module\Workflow\Contract\WorkLedger;
@@ -99,13 +100,17 @@ final readonly class DocumentPass
 
     private function evaluateOnce(Uuid $documentId, \DateTimeImmutable $now): void
     {
-        $ended = $this->em->wrapInTransaction(fn (): array => $this->evaluateLocked($documentId, $now));
+        [$ended, $unreadable] = $this->em->wrapInTransaction(fn (): array => $this->evaluateLocked($documentId, $now));
         foreach ($ended as $event) {
             $this->events->dispatch($event);
         }
+        // After the commit and the events, so a run that is done stays done.
+        if (null !== $unreadable) {
+            throw $unreadable;
+        }
     }
 
-    /** @return list<DocumentRevisionFinished|DocumentRevisionFailed> */
+    /** @return array{list<DocumentRevisionFinished|DocumentRevisionFailed>, ?DocumentFactsUnreadable} */
     private function evaluateLocked(Uuid $documentId, \DateTimeImmutable $now): array
     {
         $snapshot = $this->documents->lock($documentId);
@@ -116,7 +121,7 @@ final readonly class DocumentPass
             }
             $this->workflowRuleStates->deleteForDocuments([$documentId]);
 
-            return [];
+            return [[], null];
         }
 
         $rules = array_column(array_map(static fn (DocumentRule $rule): array => [$rule->id, $rule], $this->appRules->documentRules()), 1, 0);
@@ -128,6 +133,7 @@ final readonly class DocumentPass
         }
 
         $ended = [];
+        $unreadable = null;
         if ([] !== $rules) {
             $project = $this->projects->find($snapshot->projectId) ?? throw new \LogicException('A stored document has a project.');
             $facts = $this->documentFacts->read($snapshot, $now);
@@ -139,28 +145,45 @@ final readonly class DocumentPass
                     $this->logger->warning('workflow.document_rule_without_baseline', ['ruleId' => $rule->id]);
                     continue;
                 }
+                $unreadable ??= self::failedRead($snapshot, $rule, $facts);
                 array_push($ended, ...$this->runRule($snapshot, $project, $rule, $states[$rule->id] ?? null, $facts, $baseline->baselineAt, $automated, $now));
             }
         }
         $this->em->flush();
 
-        return $ended;
+        return [$ended, $unreadable];
+    }
+
+    /** A source that is off, or that no provider gives, is no failure: the rule only waits. */
+    private static function failedRead(DocumentSnapshot $document, DocumentRule $rule, Facts $facts): ?DocumentFactsUnreadable
+    {
+        foreach ([DocumentVerdictLog::class, ...$rule->when->reads()] as $class) {
+            $unreadable = \is_string($class) ? $facts->unreadable($class) : null;
+            if (UnreadableKind::Failed === $unreadable?->kind) {
+                return new DocumentFactsUnreadable(\sprintf('The facts of the document %s cannot be read.', $document->documentId->toRfc4122()), previous: $unreadable->cause);
+            }
+        }
+
+        return null;
     }
 
     /** @return list<DocumentRevisionFinished|DocumentRevisionFailed> */
     private function runRule(DocumentSnapshot $document, Project $project, DocumentRule $rule, ?WorkflowRuleState $state, Facts $facts, \DateTimeImmutable $baselineAt, bool $automated, \DateTimeImmutable $now): array
     {
+        $log = null !== $facts->keyFor(DocumentVerdictLog::class) && null === $facts->unreadable(DocumentVerdictLog::class)
+            ? $facts->get(DocumentVerdictLog::class)
+            : null;
         $ended = [];
-        $finished = null === $state ? null : $this->finishAnswered($document, $state, $now);
+        // Before the rule, so an answered run reports its version before the row serves a newer verdict.
+        $finished = null === $state ? null : $this->finishAnswered($document, $state, $log, $now);
         if (null !== $finished) {
             $ended[] = $finished;
         }
 
         // A rule that cannot read its facts waits, as a card rule does.
-        if (null !== $rule->when->unreadable($facts) || null === $facts->keyFor(DocumentVerdictLog::class) || null !== $facts->unreadable(DocumentVerdictLog::class)) {
+        if (null === $log || null !== $rule->when->unreadable($facts)) {
             return $ended;
         }
-        $log = $facts->get(DocumentVerdictLog::class);
 
         if (!$rule->when->evaluate($facts)) {
             if (null !== $state) {
@@ -195,21 +218,28 @@ final readonly class DocumentPass
         return $ended;
     }
 
-    /** A run that wrote its version is done however its request ends, because the version is the answer. */
-    private function finishAnswered(DocumentSnapshot $document, WorkflowRuleState $state, \DateTimeImmutable $now): ?DocumentRevisionFinished
+    /**
+     * A run that wrote its version is done once its request ends, however it ends, because the version is the answer.
+     * It is also done, and its request cancelled, once the document moves on: its version gets a review, or another version follows.
+     */
+    private function finishAnswered(DocumentSnapshot $document, WorkflowRuleState $state, ?DocumentVerdictLog $log, \DateTimeImmutable $now): ?DocumentRevisionFinished
     {
-        if (DocumentRuleOutcome::Live !== $state->outcome || null === $state->answeredVersion || null === $state->workRequestId) {
+        $answered = $state->answeredVersion;
+        if (DocumentRuleOutcome::Live !== $state->outcome || null === $answered || null === $state->workRequestId) {
             return null;
         }
         $request = $this->ledger->find($state->workRequestId);
         if (null !== $request && \in_array($request->state, [WorkState::Open, WorkState::Claimed], true)) {
-            return null;
+            if (null === $log || ($log->newestVersion === $answered && null === $log->newestReview)) {
+                return null;
+            }
+            $this->withdraw($state);
         }
         $state->outcome = DocumentRuleOutcome::Done;
-        $state->dueAt = null;
+        $state->documentDueAt = null;
         $state->updatedAt = $now;
 
-        return new DocumentRevisionFinished($document->projectId, $document->documentId, $state->ruleId, $state->answeredVersion);
+        return new DocumentRevisionFinished($document->projectId, $document->documentId, $state->ruleId, $answered);
     }
 
     /** Serves a verdict from the start: the run of an older one stops, and the attempts count from zero. */
@@ -221,7 +251,7 @@ final readonly class DocumentPass
         $state->answeredVersion = null;
         $state->reason = null;
         $state->stopCause = null;
-        $state->dueAt = null;
+        $state->documentDueAt = null;
         $state->workRequestId = null;
         $state->updatedAt = $now;
         if (!$automated) {
@@ -237,11 +267,11 @@ final readonly class DocumentPass
     private function advance(DocumentSnapshot $document, DocumentRule $rule, WorkflowRuleState $state, bool $automated, \DateTimeImmutable $now): ?DocumentRevisionFailed
     {
         // A set due time means the pass counted the end of the last request already.
-        if (null !== $state->dueAt || null === $state->workRequestId) {
-            if (null !== $state->dueAt && $state->dueAt > $now) {
+        if (null !== $state->documentDueAt || null === $state->workRequestId) {
+            if (null !== $state->documentDueAt && $state->documentDueAt > $now) {
                 return null;
             }
-            $state->dueAt = null;
+            $state->documentDueAt = null;
             $state->workRequestId = null;
             $state->updatedAt = $now;
             if (!$automated) {
@@ -276,7 +306,7 @@ final readonly class DocumentPass
         $state->workRequestId = $outcome->requestId;
         if ($outcome->alreadyLive) {
             $this->logger->warning('workflow.document_open_blocked', ['documentId' => $document->documentId->toRfc4122(), 'ruleId' => $rule->id]);
-            $state->dueAt = $now->modify(self::BLOCKED_OPEN_RETRY);
+            $state->documentDueAt = $now->modify(self::BLOCKED_OPEN_RETRY);
         }
 
         return null;
@@ -292,7 +322,7 @@ final readonly class DocumentPass
             return $this->fail($document, $state, $code, $now);
         }
         ++$state->attempts;
-        $state->dueAt = $now->add(new \DateInterval(\sprintf('PT%dM', $backoff)));
+        $state->documentDueAt = $now->add(new \DateInterval(\sprintf('PT%dM', $backoff)));
         $state->updatedAt = $now;
 
         return null;
@@ -302,7 +332,7 @@ final readonly class DocumentPass
     {
         $state->outcome = DocumentRuleOutcome::Failed;
         $state->reason = $reason;
-        $state->dueAt = null;
+        $state->documentDueAt = null;
         $state->updatedAt = $now;
 
         return new DocumentRevisionFailed($document->projectId, $document->documentId, $state->ruleId, $reason);
@@ -322,7 +352,7 @@ final readonly class DocumentPass
         switch ($state->outcome) {
             case DocumentRuleOutcome::Live:
                 // The new version of the run is its own answer, so the row waits for the request to settle.
-                if (null !== $state->answeredVersion && null === $log->newestReview) {
+                if (null !== $state->answeredVersion) {
                     return;
                 }
                 $this->withdraw($state);
@@ -382,7 +412,7 @@ final readonly class DocumentPass
     {
         $state->outcome = $outcome;
         $state->workRequestId = null;
-        $state->dueAt = null;
+        $state->documentDueAt = null;
         $state->reason = null;
         $state->stopCause = null;
         $state->updatedAt = $now;

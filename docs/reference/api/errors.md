@@ -220,6 +220,10 @@ This run revises one document, and it may change no other.
 
 This run was stopped, so it may change the document no more. End the run.
 
+### document_run_unverified
+
+Loupe cannot check this run now, so it wrote nothing. Call again. With an Idempotency-Key, send a new key.
+
 ### epic_children_open
 
 This epic has open child cards. Move each of them to a terminal column first.

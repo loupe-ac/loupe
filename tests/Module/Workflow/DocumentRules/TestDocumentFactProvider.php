@@ -11,6 +11,8 @@ final class TestDocumentFactProvider implements DocumentFactProvider
 {
     public ?\Throwable $failure = null;
 
+    public bool $on = true;
+
     public function __construct(
         public readonly TestDocument $document = new TestDocument(),
     ) {
@@ -25,7 +27,7 @@ final class TestDocumentFactProvider implements DocumentFactProvider
     #[\Override]
     public function isOn(): bool
     {
-        return true;
+        return $this->on;
     }
 
     #[\Override]
