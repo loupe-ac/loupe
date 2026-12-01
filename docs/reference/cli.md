@@ -577,6 +577,7 @@ workflow opens, and runs an agent for each one. The
 - `loupe bridge stop` stops the bridge that reads the rule file. The bridge ends its workers, sends their reports and exits. The command fails when no bridge runs.
 - `loupe bridge reload` applies a changed rule file to a running bridge.
 - `loupe bridge status` shows the running bridges. See [`loupe bridge status`](#loupe-bridge-status).
+- `loupe bridge accounts` shows their accounts and the command that fixes a login. See [`loupe bridge accounts`](#loupe-bridge-accounts).
 - `loupe bridge check` loads the rule file and lists what a project cannot run. See [`loupe bridge check`](#loupe-bridge-check).
 - `loupe bridge entries confirm` confirms the work entries that a repository commits. See [`loupe bridge entries confirm`](#loupe-bridge-entries-confirm).
 
@@ -723,6 +724,62 @@ file. When no running bridge has the name, the command fails.
 The command exits with status 0 when every bridge shown runs with a valid login.
 It exits with status 1 when no bridge runs, or when a bridge shown waits for a
 new login. With `--bridge`, the status covers that bridge only.
+
+## `loupe bridge accounts`
+
+Shows each account of each bridge that runs on this machine, with its state. It
+needs a CLI newer than 2.10.3. Run it on the machine of the bridge. The command
+asks each bridge over its control socket, so it shows what the bridge holds now.
+
+```text
+laptop
+  claude (claude-code): ready
+  claude-worker (claude-code): failing: login expired
+    Fix: CLAUDE_CONFIG_DIR=~/.claude-worker claude auth login
+
+After you log in, the bridge takes the work back within 5 minutes. Run `loupe bridge reload` to check at once.
+```
+
+A Claude Code account that waits for a login gets a `Fix:` line. A folder in
+your home reads as `~/`. Another folder, or one with a character such as a
+space, reads as the full path, in quotes when the shell needs them. An account
+with no config folder reads
+`env -u CLAUDE_CONFIG_DIR claude auth login`, so the shell cannot add one. A Codex account gets no `Fix:`
+line.
+
+The command also warns of a login that ends soon. A Claude Code account whose
+login ends within 3 days, or has ended, gets its expiry date in UTC and the same
+`Fix:` line. This also needs a CLI newer than 2.10.3. An account that waits for a
+login gets the date line too, when its date is that near or past. It keeps the
+footer of an account that waits for a login.
+
+```text
+laptop
+  claude-worker (claude-code): ready
+    Login expiry date: 2026-12-19T18:17:58Z
+    Fix: CLAUDE_CONFIG_DIR=~/.claude-worker claude auth login
+
+After you log in, run `loupe bridge reload`. Without it, a failing account comes back within 5 minutes, but the new date of a ready account can wait for the daily check.
+```
+
+After that login, run `loupe bridge reload`. Without it, the bridge can take a
+day to read the new date of a ready account, as
+[Rechecks](../extending/cli-bridge.md#rechecks) says.
+
+The bridge can hold an account whose `claude auth status` passes, as
+[Expired logins](../extending/cli-bridge.md#expired-logins) says. An account
+that no rule uses reads `unused`. An account that fails for single projects
+lists each of them.
+
+With no running bridge, the command checks the accounts of the rule file, as
+`loupe status` does. That check cannot see a login that only a run finds dead.
+`--rules <path>` names the file, and the command reads it only when no bridge
+runs. `--bridge <name>` shows the bridge with that name.
+
+A bridge on an older CLI cannot list its accounts. Its block tells you to run
+`loupe update`. The command exits with status 1 when no bridge that it shows
+could list its accounts. It also does so when it cannot read the rule file. A
+failing account does not change the exit status.
 
 ## `loupe bridge logs`
 

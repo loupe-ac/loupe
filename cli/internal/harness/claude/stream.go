@@ -162,6 +162,7 @@ func (rd *reader) line(raw []byte) {
 
 	var msg struct {
 		ID      string          `json:"id"`
+		Model   string          `json:"model"`
 		Content json.RawMessage `json:"content"`
 		Usage   struct {
 			Input       *int64 `json:"input_tokens"`
@@ -176,6 +177,11 @@ func (rd *reader) line(raw []byte) {
 		if size := *u.Input + *u.CacheRead + *u.CacheCreate; rd.peak == nil || size > *rd.peak {
 			rd.peak = &size
 		}
+	}
+	// Claude Code writes a refused login as an assistant line of its own, so
+	// the agent took no turn.
+	if e.Type == "assistant" && isLoginNotice(msg.Model, msg.Content) {
+		return
 	}
 	if e.Type == "assistant" && parent == "" {
 		rd.firstTurn(msg.ID, msg.Content, msg.Usage.Input, msg.Usage.CacheRead, msg.Usage.CacheCreate)
@@ -245,6 +251,22 @@ func asyncAgent(raw json.RawMessage, blocks []block) string {
 
 	return stream.Cut(result.AgentID, stream.MaxName)
 }
+
+// isLoginNotice reports whether Claude Code itself wrote the line to say that
+// the login needs a person. A model that quotes the message names its own model.
+func isLoginNotice(model string, content json.RawMessage) bool {
+	var blocks []block
+	if model != syntheticModel || json.Unmarshal(content, &blocks) != nil || len(blocks) != 1 || blocks[0].Type != "text" {
+		return false
+	}
+	var text string
+	_ = json.Unmarshal(blocks[0].Text, &text)
+
+	return IsLoginFailure(text)
+}
+
+// syntheticModel is the model of a line that no model wrote.
+const syntheticModel = "<synthetic>"
 
 // isLimitMessage reports whether the blocks hold nothing but the usage limit
 // message, which Claude Code writes as an assistant line.

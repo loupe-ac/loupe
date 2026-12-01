@@ -98,6 +98,7 @@ runs to a page.
 | **Running** | the worker runs |
 | **Stopped at a usage limit** | the agent account reached its usage limit, and the bridge gave the work back to Loupe. The work request is open again |
 | **Stopped by a network outage** | the bridge lost its network, and it gave the work back to Loupe. The work request is open again and waits five minutes |
+| **Stopped at an expired login** | the login of the agent account expired, and the bridge gave the work back to Loupe. The work request is open again and waits for a new login |
 | **Stopping** | a person asked the bridge to stop the run, and the worker is still ending |
 | **Stopped** | a person stopped the run, and the bridge does not resume it |
 | **Waiting for a person** | a bridge from before the workflow engine capped the run. The bridge no longer sends this state |
@@ -190,6 +191,37 @@ offline, or while no bridge is online. See [the bridge-disconnected marker](work
 If a bridge stops sending its heartbeat while it holds a work request, the
 claim ends after its lease. The request then waits five minutes in the same
 way, and it keeps the session of the run.
+
+## Expired logins
+
+The login of an agent account can expire. Then no run on that account works
+until a person logs in again on the machine of the bridge. A bridge that
+detects this does not fail the run. The run ends in the state **Stopped at an
+expired login**, and the bridge hands the work back to Loupe. The work request
+opens again, and Loupe spends no retry on it. A run that did at least one
+assistant turn waits for its own bridge, and the bridge resumes the same
+session.
+
+The bridge also reports the account as failing with an expired login. See
+[the account list of a bridge](#bridge-health). Loupe then does these things:
+
+- It keeps the work that only this account can take open. While the bridge is
+  online, no such request times out or fails because no bridge can take it. A session that you start from
+  Loupe is the exception: it still expires after 2 minutes.
+- It opens one [login alert](inbox.md#login-alerts-of-bridge-accounts) in each
+  project that the bridge follows, while the inbox is on.
+
+The work starts again by itself when the bridge reports that the login works.
+To fix the login, run [`loupe bridge accounts`](../reference/cli.md#loupe-bridge-accounts)
+on the machine of the bridge, and follow its fix line.
+
+Only a CLI newer than 2.10.3 does any of this. With an older version, the run
+fails as any other run does.
+
+A bridge with a CLI newer than 2.10.3 also reports when the login of a Claude
+Code account expires. While the inbox is on, Loupe opens a
+[login expiry notice](inbox.md#a-login-near-its-expiry) 3 days before that
+date, so you can log in before a run fails.
 
 ## Stop, resume and cancel
 
@@ -561,6 +593,10 @@ gives the time
 of the heartbeat that carried the accounts. A later heartbeat with no account
 report keeps the rows and their time. A bridge that sends no account report,
 such as an older bridge, shows no accounts.
+
+An account whose login expired also shows **Failing**. Its reason names the
+login, and Loupe opens a [login alert](inbox.md#login-alerts-of-bridge-accounts)
+for it. See [Expired logins](#expired-logins).
 
 An account can also fail for the current project only, and the card then shows
 the reason. When that check only timed out, the card says so. It also says that

@@ -27,6 +27,8 @@ import (
 	"github.com/loupe-ac/loupe/cli/internal/config"
 	"github.com/loupe-ac/loupe/cli/internal/directive"
 	"github.com/loupe-ac/loupe/cli/internal/event"
+	harn "github.com/loupe-ac/loupe/cli/internal/harness"
+	"github.com/loupe-ac/loupe/cli/internal/harness/claude"
 	"github.com/loupe-ac/loupe/cli/internal/outbound"
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 	"github.com/loupe-ac/loupe/cli/internal/transcript"
@@ -196,6 +198,21 @@ type router struct {
 	recheck      func(ctx context.Context, set *rules.Set, only []string) []accountResult
 	recheckAfter func(time.Duration) <-chan time.Time
 	recheckKick  chan struct{}
+	// expiryNow stands in for time.Now, which says when the daily read of the
+	// login ends is due.
+	expiryNow func() time.Time
+
+	// loginHolds numbers each account that a run turned off for its login, and
+	// holdSeq is the last number. mu guards both. probeLogin stands in for the
+	// probe run in a test.
+	loginHolds map[string]uint64
+	holdSeq    uint64
+	probeLogin func(ctx context.Context, set *rules.Set, account string) *harn.Problem
+
+	// bodyMu orders the writers of the heartbeat body, and buildBody stands in
+	// for heartbeatBody in a test.
+	bodyMu    sync.Mutex
+	buildBody func(*rules.Set) api.Heartbeat
 
 	mu sync.Mutex
 	// recheckSoon is on when the next recheck comes after accountRecheckSoon.
@@ -899,8 +916,29 @@ func (r *router) dispatchLocked() []pending {
 	// waiting holds the keys of events this pass leaves queued, so a later
 	// event of the same card never goes first.
 	waiting := map[string]bool{}
+	var stale []pending
 	for i := 0; i < len(r.queue); {
 		next := r.queue[i]
+		// It blocks no other run of its card, which can use another account.
+		if r.awaitsLoginLocked(next) {
+			i++
+
+			continue
+		}
+		// A reload during the hold left the match of this resume as it was.
+		if next.isQueuedResume() && next.set != set {
+			m, ok := matchPending(set, next)
+			if !ok {
+				r.queue = slices.Delete(r.queue, i, i+1)
+				next.dropReason = api.DropReload
+				stale = append(stale, next)
+
+				continue
+			}
+			next.set = set
+			next.apply(m)
+			r.queue[i] = next
+		}
 		// A queued run of a held card waits until the hold ends.
 		if waiting[next.key] || r.running[next.key] || r.heldLocked(next.event) {
 			waiting[next.key] = true
@@ -931,7 +969,7 @@ func (r *router) dispatchLocked() []pending {
 		r.begin(next)
 	}
 
-	return nil
+	return stale
 }
 
 // usedLocked is the number of worker slots taken in every pool. The caller
@@ -1700,10 +1738,23 @@ func (r *router) end(p pending, e endedRun) {
 	r.emitLocked(p, r.outcome(p, e))
 	delete(r.running, p.key)
 	r.freeLocked(p)
+	// The account goes off before the dispatch, so the free slot starts no
+	// queued request on it. A run with no claim holds its account too.
+	held := !shut && !r.shut() && !e.res.killed && showsDeadLogin(e.res, p.spec.harnessName) && r.holdLoginLocked(p.spec.account)
+	var dead []pending
+	if held {
+		dead = r.dropDeadWorkLocked()
+	}
 	dropped := r.dispatchLocked()
+	heartbeat := r.heartbeat
 	r.mu.Unlock()
 
+	r.logDropped(dead)
 	r.logDropped(dropped)
+	if held {
+		r.log.Warn("account_failed", "account", p.spec.account, "harness", p.spec.harnessName, "unused", false, "reason", claude.ReasonLoginExpired, "detail", "a run stopped because a person must log in again")
+		r.publishAccounts(heartbeat)
+	}
 	if post {
 		r.settleWork(p, st)
 	}

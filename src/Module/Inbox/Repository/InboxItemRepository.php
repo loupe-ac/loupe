@@ -283,7 +283,8 @@ class InboxItemRepository extends ServiceEntityRepository
 
     /**
      * The open items linked to any of the cards whose every linked card sits in
-     * a terminal column, locked for update. The caller holds a transaction.
+     * a terminal column, locked for update. The caller holds a transaction. A login alert never matches,
+     * because it waits for an account and not for the work of its cards.
      *
      * @param list<string> $cardIds
      *
@@ -295,6 +296,7 @@ class InboxItemRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('i')
             ->andWhere(\sprintf('EXISTS (SELECT m.id FROM %s m WHERE m.item = i AND m.card IN (:cards))', InboxItemCard::class))
             ->andWhere('i.state = :open')
+            ->andWhere('i.accountLogin = false')
             ->andWhere(\sprintf('NOT EXISTS (SELECT u.id FROM %s u JOIN u.card uc JOIN uc.column k WHERE u.item = i AND k.terminal = false)', InboxItemCard::class))
             ->setParameter('cards', array_map(static fn (string $id): string => Uuid::fromString($id)->toRfc4122(), $cardIds))
             ->setParameter('open', InboxItemState::Open)

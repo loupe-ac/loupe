@@ -249,7 +249,7 @@ final class CardHistoryEntryTest extends TestCase
 
     public function test_a_run_that_never_started_does_not_say_the_agent_ran_it(): void
     {
-        foreach (['not-started', 'skipped', 'replaced', 'dropped'] as $state) {
+        foreach (['not-started', 'skipped', 'replaced', 'dropped', 'usage-limit', 'network', 'login-expired'] as $state) {
             $entry = CardHistoryEntry::of($this->event(CardEventKind::RunFinished, Actor::Agent, $this->user, $this->runDetail($state, null)), true);
 
             self::assertEquals(new TranslatableMessage('board.card.history.run_not_started', [

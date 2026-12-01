@@ -196,6 +196,9 @@ final class DiscoveryWorkEndTest extends KernelTestCase
         yield 'replaced' => [WorkerRunState::Replaced];
         yield 'skipped' => [WorkerRunState::Skipped];
         yield 'dropped' => [WorkerRunState::Dropped];
+        yield 'usage limit' => [WorkerRunState::UsageLimit];
+        yield 'network' => [WorkerRunState::Network];
+        yield 'login expired' => [WorkerRunState::LoginExpired];
     }
 
     #[DataProvider('continuingRuns')]

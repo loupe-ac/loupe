@@ -66,7 +66,7 @@ func (s *runReports) state(handle, runID string, report api.RunStateReport) outb
 		Card: report.CardNumber,
 		Rule: report.Rule,
 		Send: func(ctx context.Context) (bool, error) {
-			return s.client.ReportRunState(ctx, handle, runID, report)
+			return s.sendState(ctx, handle, runID, report)
 		},
 	}
 	if s.outbox != nil && api.IsClosing(report.State) {
@@ -84,6 +84,19 @@ func (s *runReports) state(handle, runID string, report api.RunStateReport) outb
 	}
 
 	return r
+}
+
+// sendState sends one run state. An older Loupe refuses the state of an expired
+// login, so the run then reads as failed there.
+func (s *runReports) sendState(ctx context.Context, handle, runID string, report api.RunStateReport) (bool, error) {
+	created, err := s.client.ReportRunState(ctx, handle, runID, report)
+	if report.State == api.RunLoginExpired && errors.Is(err, api.ErrReportRefused) {
+		report.State = api.RunFailed
+
+		return s.client.ReportRunState(ctx, handle, runID, report)
+	}
+
+	return created, err
 }
 
 // keptRule names the replay of the outbox in the log of the queue.
@@ -162,7 +175,7 @@ func (s *runReports) sendKept(ctx context.Context) error {
 		case k.BaseURL != s.outbox.baseURL || k.BridgeID != s.outbox.bridgeID:
 			s.log.Warn("report_kept_skipped", "file", k.path, "message", "kept report belongs to another instance or bridge")
 		default:
-			_, err := s.client.ReportRunState(ctx, k.Handle, k.RunID, k.Report)
+			_, err := s.sendState(ctx, k.Handle, k.RunID, k.Report)
 			if errors.Is(err, api.ErrReportRefused) {
 				s.log.Warn("report_failed", "card", k.Report.CardNumber, "rule", k.Rule, "error", err.Error())
 			} else if err != nil {

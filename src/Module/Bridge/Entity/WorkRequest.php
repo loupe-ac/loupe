@@ -53,6 +53,9 @@ class WorkRequest
     /** The wait of a request that a network outage handed back. */
     public const string WAIT_NETWORK = 'network';
 
+    /** The wait of a request that an expired login handed back. */
+    public const string WAIT_LOGIN = 'login-expired';
+
     /** How long a request waits after a network outage before any bridge may take it again. */
     public const int NETWORK_WAIT_SECONDS = 300;
 
@@ -113,7 +116,7 @@ class WorkRequest
     #[ORM\Column(name: 'resume_session_id', type: UuidType::NAME, nullable: true)]
     public ?Uuid $resumeSessionId = null;
 
-    /** Why an open request waits, such as usage-limit or network. Null for a request that waits for nothing. */
+    /** Why an open request waits, such as usage-limit, network or login-expired. Null for a request that waits for nothing. */
     #[ORM\Column(name: 'wait_cause', length: 20, nullable: true)]
     public ?string $waitCause = null;
 
@@ -287,24 +290,7 @@ class WorkRequest
      */
     public function handBackForUsageLimit(string $account, ?Uuid $sessionId, bool $bindToBridge, \DateTimeImmutable $now): bool
     {
-        if (WorkRequestState::Claimed !== $this->state) {
-            return false;
-        }
-
-        if ($bindToBridge) {
-            $this->targetBridgeId = $this->bridgeId;
-        }
-        $this->state = WorkRequestState::Open;
-        $this->bridgeId = null;
-        $this->claimToken = null;
-        $this->leaseUntil = null;
-        $this->reopenedAt = $now;
-        $this->resumeSessionId = $sessionId;
-        $this->waitCause = self::WAIT_USAGE_LIMIT;
-        $this->waitAccount = $account;
-        $this->waitUntil = null;
-
-        return true;
+        return $this->reopenForHandBack(self::WAIT_USAGE_LIMIT, null, $account, $sessionId, $bindToBridge, $now);
     }
 
     /**
@@ -313,6 +299,21 @@ class WorkRequest
      * Answers false when the request is not claimed.
      */
     public function handBackForNetwork(string $account, ?Uuid $sessionId, bool $bindToBridge, \DateTimeImmutable $now): bool
+    {
+        return $this->reopenForHandBack(self::WAIT_NETWORK, $now->modify('+'.self::NETWORK_WAIT_SECONDS.' seconds'), $account, $sessionId, $bindToBridge, $now);
+    }
+
+    /**
+     * Opens a claimed request again for an expired login. The claim goes, and no clock holds the request, because the
+     * bridge takes no work on the account until the login works. A run that did work binds the request to its bridge.
+     * Answers false when the request is not claimed.
+     */
+    public function handBackForLogin(string $account, ?Uuid $sessionId, bool $bindToBridge, \DateTimeImmutable $now): bool
+    {
+        return $this->reopenForHandBack(self::WAIT_LOGIN, null, $account, $sessionId, $bindToBridge, $now);
+    }
+
+    private function reopenForHandBack(string $waitCause, ?\DateTimeImmutable $waitUntil, string $account, ?Uuid $sessionId, bool $bindToBridge, \DateTimeImmutable $now): bool
     {
         if (WorkRequestState::Claimed !== $this->state) {
             return false;
@@ -327,9 +328,9 @@ class WorkRequest
         $this->leaseUntil = null;
         $this->reopenedAt = $now;
         $this->resumeSessionId = $sessionId;
-        $this->waitCause = self::WAIT_NETWORK;
+        $this->waitCause = $waitCause;
         $this->waitAccount = $account;
-        $this->waitUntil = $now->modify('+'.self::NETWORK_WAIT_SECONDS.' seconds');
+        $this->waitUntil = $waitUntil;
 
         return true;
     }

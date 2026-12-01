@@ -263,7 +263,7 @@ func TestWorkOutcomeHandsBackARunThatTheLimitStopped(t *testing.T) {
 		"before command":             {workerResult{before: true, exitCode: 1, limit: limitedReading("week")}, "refused"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := workOutcome(tc.res); got.state != tc.want {
+			if got := workOutcome(tc.res, ""); got.state != tc.want {
 				t.Fatalf("state = %q, want %q", got.state, tc.want)
 			}
 		})
@@ -286,20 +286,20 @@ func TestLimitedOfPicksTheLimitedWindowThatResetsLast(t *testing.T) {
 }
 
 func TestWorkOutcomeNamesTheReadingAndThePartwayRun(t *testing.T) {
-	got := workOutcome(workerResult{exitCode: 1, limit: limitedReading("week"), assistantTurn: true})
+	got := workOutcome(workerResult{exitCode: 1, limit: limitedReading("week"), assistantTurn: true}, "")
 	if got.back == nil || got.back.Cause != api.CauseUsageLimit || got.back.Reading.Window != "week" || !got.back.HasAssistantTurn {
 		t.Fatalf("back = %+v", got.back)
 	}
 	if got.back.Reading.UsedPercent == nil || *got.back.Reading.UsedPercent != 100 || !got.back.Reading.Limited || got.back.Reading.Source != usage.SourceClaudeEvent {
 		t.Fatalf("reading = %+v", got.back.Reading)
 	}
-	if none := workOutcome(workerResult{exitCode: 1, limit: limitedReading("week")}); none.back.HasAssistantTurn {
+	if none := workOutcome(workerResult{exitCode: 1, limit: limitedReading("week")}, ""); none.back.HasAssistantTurn {
 		t.Fatal("a run with no turn counted as partway")
 	}
 }
 
 func TestTheLimitMessageGivesAReadingWithNoUse(t *testing.T) {
-	got := workOutcome(workerResult{exitCode: 1, output: "You've hit your weekly limit · resets Nov 1, 5pm"})
+	got := workOutcome(workerResult{exitCode: 1, output: "You've hit your weekly limit · resets Nov 1, 5pm"}, "")
 	if got.back == nil || got.back.Reading.Window != "week" || got.back.Reading.UsedPercent != nil || !got.back.Reading.Limited || got.back.Reading.Source != usage.SourceClaudeMessage {
 		t.Fatalf("back = %+v", got.back)
 	}
@@ -351,7 +351,7 @@ func TestARunThatHandsItsRequestBackReportsUsageLimit(t *testing.T) {
 func TestAResumedRunThatTheLimitStoppedIsPartway(t *testing.T) {
 	var p pending
 	p.spec.account, p.spec.sessionID, p.spec.resume = "claude", "s1", true
-	got := backOf(p, workOutcome(workerResult{exitCode: 1, limit: limitedReading("week")}))
+	got := backOf(p, workOutcome(workerResult{exitCode: 1, limit: limitedReading("week")}, ""))
 	if got.back == nil || !got.back.HasAssistantTurn || got.back.SessionID != "s1" || got.back.Account != "claude" {
 		t.Fatalf("back = %+v", got.back)
 	}

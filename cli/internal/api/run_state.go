@@ -40,6 +40,9 @@ const (
 	// RunNetwork is a run that a network outage stopped. The bridge gives its
 	// work request back, as for a usage limit.
 	RunNetwork = "network"
+	// RunLoginExpired is a run that an expired login stopped. The bridge gives
+	// its work request back.
+	RunLoginExpired = "login-expired"
 )
 
 // RunKindCommand is the kind of the run of a command rule. It runs no agent,
@@ -67,7 +70,7 @@ func IsClosing(state string) bool {
 // IsOutcome reports whether state is how a worker ended.
 func IsOutcome(state string) bool {
 	switch state {
-	case RunSucceeded, RunNoResult, RunFailed, RunNotStarted, RunUnfinished, RunBlocked, RunUsageLimit, RunNetwork:
+	case RunSucceeded, RunNoResult, RunFailed, RunNotStarted, RunUnfinished, RunBlocked, RunUsageLimit, RunNetwork, RunLoginExpired:
 		return true
 	}
 

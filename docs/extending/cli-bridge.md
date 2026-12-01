@@ -956,7 +956,29 @@ questions:
    worker.
 2. Does `claude auth status` pass with the environment of the account? That
    environment is the env files of the account and its `CLAUDE_CONFIG_DIR`. A
-   key such as `ANTHROPIC_API_KEY` in an env file also passes.
+   key such as `ANTHROPIC_API_KEY` in an env file also passes. A CLI newer than
+   2.10.3 also reads `loggedIn` and `loginExpiresAt` from the answer. The check
+   fails when `loggedIn` is `false` or when `loginExpiresAt` is in the past. An
+   answer that the bridge cannot read leaves the exit status to decide.
+
+A CLI newer than 2.10.3 also keeps the `loginExpiresAt` of each Claude Code
+account. It reads the date from the same `claude auth status` call, and reads no
+other new field. The heartbeat sends the date as `loginExpiresAt`, in UTC with
+no fraction, such as `2026-12-19T18:17:58Z`. A Codex account has no date. 3 days
+before the date, Loupe opens a
+[login expiry notice](../using/inbox.md#a-login-near-its-expiry) in the inbox of
+each project that the bridge follows. These rules apply to the date:
+
+- A check that reads no status keeps the last date. That is a check with no
+  `claude`, or an `auth status` that fails or does not answer in time. It is
+  also an answer that the bridge cannot read, or a `loginExpiresAt` that is no
+  date.
+- A status that the bridge reads and that holds no date removes the date.
+- A reload keeps the date of an account whose harness and config folder do not
+  change, until a check reads a new status. It drops the date of an account that
+  it removes, or that moves to another config folder or harness.
+- A restart or a handover to a new binary keeps no date. Only a check of the new
+  process can give it one.
 
 The check does not look for the `loupe` MCP server or the Loupe skills. The
 bridge gives each Claude Code worker the skill packages of its project and the
@@ -1021,6 +1043,22 @@ A running bridge checks each failing account again after a wait, also an account
 that fails for single projects only. A bridge on CLI 2.10.0 or earlier checks
 again only on a reload or a restart.
 
+A CLI newer than 2.10.3 also checks every declared account once a day, to read
+the `loginExpiresAt` of each login. A new login moves that date, and no recheck
+looks at a ready account. This daily check changes dates only. It turns no
+account on or off, changes no reason, runs no probe and logs no failure. The
+bridge sends a heartbeat at once when a date changed.
+
+The daily check is due 24 hours after the bridge starts, and then 24 hours after
+the last one that the bridge kept. The bridge reads the wall clock for this, at
+the end of each recheck wait, also when no account fails. So the time that a
+machine sleeps counts, and the check runs soon after the machine wakes. A clock
+that goes back also makes it due. A recheck and the daily check never run at the
+same time. The bridge drops the result of a daily check that ends while a reload
+runs. It also drops the result when a reload applied during the check. A dropped
+check stays due, so the bridge runs it again at the end of the next recheck
+wait. `loupe bridge reload` reads each date at once.
+
 A check command that does not answer in time is often a temporary fault. Each of
 these account checks sets the wait for the next recheck:
 
@@ -1038,7 +1076,9 @@ A recheck after a 30-second wait checks every failing account, also one that has
 only real faults. The number of 30-second rechecks has no limit. A bridge on CLI
 2.10.1 to 2.10.3 uses the 30-second wait only after the check at the start.
 
-A recheck only turns work on. When an account or a project passes, the bridge
+A recheck only turns work on. It also keeps the new date of each login that it
+reads. [An expired login](#expired-logins) is the one
+fault that a run can find. When an account or a project passes, the bridge
 turns its entries on and sends a heartbeat at once. Loupe then offers the
 waiting requests to the bridge, with no reload. An account or a project that is
 ready stays ready, so a fault that starts while the bridge runs shows only after
@@ -1062,6 +1102,94 @@ Run `loupe bridge reload` to check at once. A reload does not wait for a recheck
 When the bridge applies the reload, a new wait starts, and the check of the
 reload sets its length. The reload runs no extra recheck. A reload that fails
 before the bridge applies it does not change the wait.
+
+### Expired logins
+
+This needs a CLI newer than 2.10.3. A Claude Code login can reach a time limit.
+Then each run on the account fails until a person logs in again. A run counts as
+such a failure when all of these are true:
+
+- It ended with no good result and no structured result.
+- It made no assistant turn. The message that Claude Code writes for the failure
+  is no turn.
+- A line of its output starts with `Failed to authenticate:` and names
+  `claude auth login`.
+
+A usage limit counts first. Another authentication error keeps the retries of a
+failed run. A Codex run never counts.
+
+The bridge then does these things:
+
+1. It gives the work request back with the cause `login-expired`, so Loupe
+   spends no retry. The run reads **Stopped at an expired login**.
+2. It turns the account off and logs `account_failed`. It drops the queued
+   offers of the account.
+3. It sends a heartbeat at once. The account reads `failing` with the reason
+   `login expired` and the cause `login`.
+
+A resumed run has no work request to give back, such as the resume of a closed
+inbox ask. When it fails in the same way, it reads as a failed run. The bridge
+still turns the account off. Resume that run again after you log in.
+
+A resume that waits in the queue for the account stays there. It starts when the
+account works again, with no action from you. Other runs of its card do not wait
+for it. The queue keeps it through a reload and a handover to a new binary. A
+reload that removes its account drops it at once. A reload that stops running
+its kind drops it when the account works again. These limits apply:
+
+1. The bridge still refuses a resume that arrives while the account is off.
+2. A restart or a shutdown drops a waiting resume.
+3. The bridge stays busy while a resume waits. It also refuses the rerun of a
+   command on that card.
+
+A check that reads an account as not logged in also gives the cause `login`.
+
+`claude auth status` can pass on a login that the service refuses. So an account
+that a run turned off needs two things at the next [recheck](#rechecks).
+`claude auth status` must pass, and then one probe run must succeed. A timeout of
+such an account does not shorten the wait to 30 seconds, and its row carries no
+temporary mark. A row with the cause `login` never carries the mark.
+`loupe bridge reload` runs both at once. The probe runs in an empty temporary
+folder, with the environment of the account:
+
+```bash
+claude -p --model haiku --tools "" --strict-mcp-config \
+  --system-prompt "Reply with the word ok." --output-format json \
+  --no-session-persistence --max-budget-usd 0.01 -- ok
+```
+
+The account comes back only when the result has the subtype `success` and no
+error. The probe uses a small model with no tools, because a run with the
+default model costs more than the cap. The probe has 60 seconds at most, and
+less during a reload. Any other end keeps the account off until the next check.
+The log line `account_probe_failed` says why.
+
+A handover to a new binary keeps this state. A restart does not, so the next run
+on a dead login turns the account off again.
+
+An older Loupe refuses the cause `login-expired`. The bridge then settles the
+request as refused with the reason `failed`, reports the run as failed, and
+keeps the account off.
+
+#### The fix command
+
+Run `loupe bridge accounts` on the machine of the bridge. It prints each account
+of each running bridge. An account that waits for a Claude Code login has a line
+such as this one:
+
+```text
+    Fix: CLAUDE_CONFIG_DIR=~/.claude-worker claude auth login
+```
+
+Run that command. The bridge takes the work back within 5 minutes, or at once
+after `loupe bridge reload`.
+
+The command also prints this line for a Claude Code login that ends within 3
+days, or that has ended. It prints the expiry date above the line, also for an
+account that waits for a login. After you log in to a
+ready account, run `loupe bridge reload`. Without it, the new date can wait for
+the daily check. [The CLI reference](../reference/cli.md#loupe-bridge-accounts)
+describes the command.
 
 ### Account usage
 
@@ -2541,6 +2669,7 @@ worktree fetches nothing.
 | Log event | Level | Fields and meaning |
 |---|---|---|
 | `repository_entries_pending` | `INFO` | `project`, `branch`, `confirmed_blob`, `pending_blob`, `message`. A change of the file waits for you, also behind a confirmed copy that fails its check. The message gives the command that confirms it. It logs once for each change: again only when one of the two blobs changes, or after a time when nothing waited. A bridge that starts again logs it again |
+| `account_probe_failed` | `INFO` | `account`, `reason`, `detail`. The probe or the check of an account with an expired login did not pass, so the account stays off. See [Expired logins](#expired-logins) |
 | `repository_fetch_failed` | `INFO` | `project`, `error`. The fetch at a start or at a reload failed. The level is `INFO`, so an offline start leaves the last warning or error of `loupe bridge status` as it was |
 | `repository_fetch_not_recorded` | `INFO` | `project`, `error`. The bridge could not write the record of a good fetch |
 

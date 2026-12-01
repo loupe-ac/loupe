@@ -100,7 +100,7 @@ final class NoticeItemPageTest extends WebTestCase
         $closing = $crawler->filter('[data-inbox-item="1"] [data-inbox-closing="loupe"]');
         self::assertCount(1, $closing);
         self::assertSame('Loupe', $closing->filter('.lp-comment-author')->text());
-        self::assertStringContainsString('What this notice reported no longer holds.', $closing->text());
+        self::assertStringContainsString('What this item reported no longer holds.', $closing->text());
         self::assertCount(0, $crawler->filter('[data-inbox-item="1"] [data-inbox-editable]'));
         self::assertCount(0, $crawler->filter('[data-inbox-item="1"] form'));
     }

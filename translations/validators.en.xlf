@@ -32,6 +32,10 @@
                 <source>bridge.heartbeat.validator.hook_run_date</source>
                 <target>This value is not a valid date.</target>
             </trans-unit>
+            <trans-unit id="bridge.heartbeat.validator.account_login_expiry_date">
+                <source>bridge.heartbeat.validator.account_login_expiry_date</source>
+                <target>This value is not a valid date.</target>
+            </trans-unit>
             <trans-unit id="insights.form.share_experiment_form.note.too_long">
                 <source>insights.form.share_experiment_form.note.too_long</source>
                 <target>A note can have a maximum of {{ limit }} characters.</target>

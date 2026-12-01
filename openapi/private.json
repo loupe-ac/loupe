@@ -9170,7 +9170,7 @@
                         "nullable": true
                     },
                     "accounts": {
-                        "description": "Each account the bridge checked, with `name`, `harness`, `state`, `reason`, `used`, `temporary`, `projectFailure`, `projectFailureTemporary` and `otherFailedProjects`. `projectFailure` is the reason the account fails for this project, and `otherFailedProjects` counts the other projects it fails for, without naming them. `temporary` is true when the failed check of the whole account only timed out, and `projectFailureTemporary` says the same of `projectFailure`. The bridge runs such a check again by itself. Null when the bridge reported none.",
+                        "description": "Each account the bridge checked, with `name`, `harness`, `state`, `reason`, `used`, `temporary`, `projectFailure`, `projectFailureTemporary` and `otherFailedProjects`. `projectFailure` is the reason the account fails for this project, and `otherFailedProjects` counts the other projects it fails for, without naming them. `temporary` is true when the failed check of the whole account only timed out, and `projectFailureTemporary` says the same of `projectFailure`. The bridge runs such a check again by itself. An account whose bridge reports when its login expires also has `loginExpiresAt`, in UTC. Null when the bridge reported none.",
                         "type": "array",
                         "items": {
                             "type": "object",
@@ -15339,9 +15339,6 @@
                 "type": "object"
             },
             "BridgeHookInput": {
-                "required": [
-                    "lastRunAtADate"
-                ],
                 "properties": {
                     "package": {
                         "type": "string",
@@ -15389,10 +15386,6 @@
                         "nullable": true,
                         "default": null,
                         "maxLength": 500
-                    },
-                    "lastRunAtADate": {
-                        "title": "The shape check passes February 31, which the date parser would roll into March.",
-                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -15635,8 +15628,22 @@
                         "nullable": true,
                         "default": null
                     },
+                    "cause": {
+                        "type": "string",
+                        "nullable": true,
+                        "default": null,
+                        "enum": [
+                            "login",
+                            ""
+                        ]
+                    },
                     "temporary": {
                         "type": "boolean",
+                        "nullable": true,
+                        "default": null
+                    },
+                    "loginExpiresAt": {
+                        "type": "string",
                         "nullable": true,
                         "default": null
                     }
@@ -16025,7 +16032,7 @@
                         "default": null
                     },
                     "accounts": {
-                        "title": "The account rows as the bridge row stores them. A reason and its temporary\nmark are kept for a failing account alone. Null when the bridge sent no report.",
+                        "title": "The account rows as the bridge row stores them. A reason, a cause and a temporary\nmark are kept for a failing account alone. Null when the bridge sent no report.",
                         "type": "array",
                         "items": {
                             "$ref": "#/components/schemas/BridgeAccountInput"
@@ -16589,6 +16596,7 @@
                             "dropped",
                             "usage-limit",
                             "network",
+                            "login-expired",
                             "succeeded",
                             "failed",
                             "not-started",
@@ -17039,7 +17047,8 @@
                         "default": null,
                         "enum": [
                             "usage-limit",
-                            "network"
+                            "network",
+                            "login-expired"
                         ]
                     },
                     "account": {

@@ -45,6 +45,7 @@ use App\Module\Board\Workflow\WorkRequestContexts;
 use App\Module\Board\Workflow\WorkRequestOpener;
 use App\Module\Bridge\Command\OpenWorkRequestHandler;
 use App\Module\Bridge\Command\WithdrawWorkRequestHandler;
+use App\Module\Bridge\Entity\Bridge;
 use App\Module\Bridge\Entity\WorkerRun;
 use App\Module\Bridge\Entity\WorkRequest;
 use App\Module\Bridge\Event\CardHoldsReleased;
@@ -237,6 +238,44 @@ final class EngineTest extends KernelTestCase
         $state = $this->ruleState($card, 'work');
         self::assertTrue($state->truth);
         self::assertSame(1, $state->fires);
+    }
+
+    /** @return iterable<string, array{list<string>, bool, ?string, ?string, ?string, WorkRequestState}> */
+    public static function untakenRequestsThatFail(): iterable
+    {
+        yield 'an expired login of the account of the kind' => [['implement'], false, 'login', null, null, WorkRequestState::Open];
+        yield 'another failure of the account of the kind' => [['implement'], false, null, null, null, WorkRequestState::Expired];
+        yield 'an expired login of the app prompts account of a prompted subject-analysis request' => [[], true, 'login', 'subject-analysis', 'Analyse.', WorkRequestState::Open];
+        yield 'another failure of the app prompts account of a prompted subject-analysis request' => [[], true, null, 'subject-analysis', 'Analyse.', WorkRequestState::Expired];
+    }
+
+    /** @param list<string> $kinds */
+    #[DataProvider('untakenRequestsThatFail')]
+    public function test_a_rule_that_fails_untaken_work_keeps_it_open_only_while_a_login_is_expired(array $kinds, bool $appPrompts, ?string $cause, ?string $capability, ?string $prompt, WorkRequestState $expected): void
+    {
+        $rule = self::requestRule('implement', self::ALWAYS);
+        $rule['then']['request']['onNoTaker'] = 'fail';
+        if (null !== $capability) {
+            $rule['then']['request']['capability'] = $capability;
+        }
+        $card = $this->boundCard([$rule]);
+        $this->evaluate($card);
+        $request = $this->liveRequests($card)[0];
+        $request->prompt = $prompt;
+        $bridge = new Bridge($card->project->owner, Uuid::v4(), [(string) $card->project->id], 'b4e39aa7', new \DateTimeImmutable());
+        $bridge->capabilities = [Bridge::CAPABILITY_WORK_REQUESTS, Bridge::CAPABILITY_WAITS];
+        $row = ['name' => 'one', 'harness' => 'claude', 'state' => 'failing', 'reason' => 'login expired', 'kinds' => $kinds, 'appPrompts' => $appPrompts];
+        if ('login' === $cause) {
+            $row['cause'] = $cause;
+        }
+        $bridge->accounts = [$row];
+        $this->em()->persist($bridge);
+        $this->em()->flush();
+
+        $this->evaluate($card, '2026-10-02 12:05:00');
+
+        $this->em()->refresh($request);
+        self::assertSame($expected, $request->state);
     }
 
     public function test_a_check_that_a_full_sweep_queued_reports_the_change_it_finds_as_a_miss(): void

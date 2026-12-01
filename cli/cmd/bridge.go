@@ -59,7 +59,7 @@ func newBridgeCmd() *cobra.Command {
 		Use:   "bridge",
 		Short: "Run Loupe work requests in local workers",
 	}
-	cmd.AddCommand(newBridgeRunCmd(), newBridgeReloadCmd(), newBridgeStopCmd(), newBridgeStatusCmd(), newBridgeCheckCmd(), newBridgeEntriesCmd(), newBridgePreflightCmd(), newBridgeHooksCmd(), newBridgeLogsCmd())
+	cmd.AddCommand(newBridgeRunCmd(), newBridgeReloadCmd(), newBridgeStopCmd(), newBridgeStatusCmd(), newBridgeAccountsCmd(), newBridgeCheckCmd(), newBridgeEntriesCmd(), newBridgePreflightCmd(), newBridgeHooksCmd(), newBridgeLogsCmd())
 
 	return cmd
 }
@@ -294,9 +294,7 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 	}
 
 	// A failing account turns off its entries, and never stops the start.
-	accounts := checkAccounts(cmd.Context(), set)
-	set.SetAccountProblems(accountsOff(accounts))
-	set.SetProjectProblems(projectsOff(accounts))
+	accounts := checkAtStart(cmd.Context(), set)
 
 	r := newBridgeRouter(bl, bridgeID, accounts)
 	r.control = control
@@ -333,6 +331,18 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 	warnAccountsOff(r.log, accounts)
 
 	return subscribe(cmd, cfg, r)
+}
+
+// checkAtStart checks the accounts of the set of a bridge that starts, and puts
+// the results on the set.
+func checkAtStart(ctx context.Context, set *rules.Set) []accountResult {
+	accounts := checkAccounts(ctx, set)
+	set.SetAccountCauses(accountCauses(accounts))
+	set.SetAccountProblems(accountsOff(accounts))
+	set.SetProjectProblems(projectsOff(accounts))
+	set.SetLoginExpiries(nextExpiries(nil, set.DeclaredAccounts(), accounts))
+
+	return accounts
 }
 
 // newBridgeRouter is the router of a bridge that starts with the account checks
@@ -577,7 +587,7 @@ func subscribe(cmd *cobra.Command, cfg config.Config, r *router) error {
 
 	set := r.rules()
 	if r.bridgeID != "" {
-		announce(ctx, apiClient(cfg), r.bridgeID, set, r.identities, r.log)
+		r.announceStart(ctx, apiClient(cfg), set)
 	}
 	events, err := startEvents(ctx, cfg, r.bridgeID, set)
 	if err != nil {
@@ -701,6 +711,8 @@ func subscribe(cmd *cobra.Command, cfg config.Config, r *router) error {
 		r.mu.Unlock()
 		r.hookRunner.attach(r.heartbeat)
 		r.heartbeat.start()
+		// An adopted run can hold an account before the heartbeat is attached.
+		r.publishAccounts(hb)
 		r.syncHostSampler()
 	}
 	// It starts after the heartbeat is set, so a heal reaches the server.
@@ -779,6 +791,16 @@ func logStaged(log *slog.Logger, from string) stagedHook {
 
 		return stagedDeferred
 	}
+}
+
+// announceStart sends the first heartbeat of this image. The login holds of a
+// former image come back first, because that heartbeat would else report a held
+// account as ready.
+func (r *router) announceStart(ctx context.Context, client heartbeatSender, set *rules.Set) {
+	if r.update != nil {
+		r.update.restoreHolds(r)
+	}
+	announce(ctx, client, r.bridgeID, set, r.identities, r.log)
 }
 
 // announce sends one heartbeat before the first GET /api/v1/bridge/events, because the
@@ -894,7 +916,9 @@ func (r *router) status() statusResult {
 
 		CodexPlugins: r.codexHomeReports(),
 	}
-	res.Repositories, res.RepositoryFetches = repositorySummary(r.rules())
+	set := r.rules()
+	res.Accounts = statusAccounts(set, set.AccountsOff(), set.AccountCauses(), set.ProjectsOff(), set.LoginExpiries())
+	res.Repositories, res.RepositoryFetches = repositorySummary(set)
 	if g := currentBridgeGate(); g != nil && g.expired() {
 		res.Login = loginExpired
 	}

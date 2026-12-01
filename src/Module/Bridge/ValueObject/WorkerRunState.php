@@ -48,6 +48,9 @@ enum WorkerRunState: string
     /** A network outage stopped the run. The bridge gave the work request back, and it starts again after a short wait on the same bridge. */
     case Network = 'network';
 
+    /** An expired login stopped the run. The bridge gave the work request back, and it starts again when the login works. */
+    case LoginExpired = 'login-expired';
+
     case Succeeded = 'succeeded';
 
     case Failed = 'failed';
@@ -137,7 +140,7 @@ enum WorkerRunState: string
     /** How a worker process ended. Only these states carry an exit code or a failure reason. */
     public function isOutcome(): bool
     {
-        return \in_array($this, [self::Succeeded, self::Failed, self::NotStarted, self::NoResult, self::Unfinished, self::Blocked, self::Waiting, self::GaveUp, self::UsageLimit, self::Network], true);
+        return \in_array($this, [self::Succeeded, self::Failed, self::NotStarted, self::NoResult, self::Unfinished, self::Blocked, self::Waiting, self::GaveUp, self::UsageLimit, self::Network, self::LoginExpired], true);
     }
 
     /** The ends where the work broke. A stop for a person and work that remains are not failures. */
@@ -193,6 +196,7 @@ enum WorkerRunState: string
             self::Dropped => 'bridge.worker_runs.state.dropped',
             self::UsageLimit => 'bridge.worker_runs.state.usage_limit',
             self::Network => 'bridge.worker_runs.state.network',
+            self::LoginExpired => 'bridge.worker_runs.state.login_expired',
             self::Succeeded => 'bridge.worker_runs.state.succeeded',
             self::Failed => 'bridge.worker_runs.state.failed',
             self::NotStarted => 'bridge.worker_runs.state.not_started',
@@ -215,7 +219,7 @@ enum WorkerRunState: string
             self::Failed, self::NoResult, self::GaveUp, self::Dropped, self::TimedOut, self::Lost => 'failed',
             // The bridge or a person set these runs aside by design, so nothing waits and nothing failed.
             self::Replaced, self::Skipped, self::Stopped => 'resolved',
-            self::Queued, self::Resumed, self::Preparing, self::Running, self::Stopping, self::WaitingForPerson, self::UsageLimit, self::Network, self::NotStarted, self::Unfinished, self::Blocked, self::Waiting => 'pending',
+            self::Queued, self::Resumed, self::Preparing, self::Running, self::Stopping, self::WaitingForPerson, self::UsageLimit, self::Network, self::LoginExpired, self::NotStarted, self::Unfinished, self::Blocked, self::Waiting => 'pending',
         };
     }
 }

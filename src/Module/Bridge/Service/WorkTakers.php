@@ -104,14 +104,36 @@ final readonly class WorkTakers
             return null;
         }
 
-        $id = $request->id ?? throw new \LogicException('A stored request has an id.');
-        $reading = $this->forRequests($request->project, [$request])[$id->toRfc4122()] ?? null;
+        $reading = $this->readingOf($request);
+
+        // A person logs in and the account takes work again, so the request waits for that.
+        if (self::namesLoginFailure($reading)) {
+            return null;
+        }
 
         return match ($reading?->state) {
             WorkTakerState::None => WorkRequest::REASON_NO_TAKER,
             WorkTakerState::NotCapable => $reading->appPromptsMissing ? WorkRequest::REASON_NO_CAPABLE_TAKER_APP_PROMPTS : WorkRequest::REASON_NO_CAPABLE_TAKER,
             default => null,
         };
+    }
+
+    /** Whether only the expired login of an account keeps the open request from a bridge that would run it. */
+    public function awaitsLogin(WorkRequest $request): bool
+    {
+        return WorkRequestState::Open === $request->state && self::namesLoginFailure($this->readingOf($request));
+    }
+
+    private function readingOf(WorkRequest $request): ?WorkTakerReading
+    {
+        $id = $request->id ?? throw new \LogicException('A stored request has an id.');
+
+        return $this->forRequests($request->project, [$request])[$id->toRfc4122()] ?? null;
+    }
+
+    private static function namesLoginFailure(?WorkTakerReading $reading): bool
+    {
+        return array_any($reading->failingAccounts ?? [], static fn (FailingAccount $account): bool => Bridge::ACCOUNT_CAUSE_LOGIN === $account->cause);
     }
 
     /**
@@ -276,7 +298,9 @@ final readonly class WorkTakers
     }
 
     /**
-     * The failed accounts of the online bridges whose setup covers the request.
+     * The accounts that keep an online bridge from the request: those that failed their check for the project, on a
+     * bridge whose setup covers the request, and those whose login expired. An account with both is named once, for
+     * its login.
      *
      * @param list<Bridge> $followers
      *
@@ -291,12 +315,22 @@ final readonly class WorkTakers
         $workKind = Bridge::workKindOf($request->subjectType, $request->kind);
         $accounts = [];
         foreach (self::offeredTo($followers, $request) as $bridge) {
-            if ($bridge->lastSeenAt < $quietBefore || !self::isSetUpFor($bridge, $request)) {
+            if ($bridge->lastSeenAt < $quietBefore) {
                 continue;
             }
-            foreach ($bridge->projectFailures($projectId, $workKind) as $failure) {
-                $accounts[] = new FailingAccount($bridge->label, $failure['account'], $failure['reason'], $failure['temporary']);
+            // An expired login removes the kinds and capabilities of its account, so no setup check applies to it.
+            $expired = [];
+            foreach ($bridge->takesWorkRequests() ? $bridge->loginFailuresFor($request) : [] as $row) {
+                $expired[$row['name']] = new FailingAccount($bridge->id, $bridge->label, $row['name'], $row['reason'] ?? 'login expired', Bridge::ACCOUNT_CAUSE_LOGIN);
             }
+            if (self::isSetUpFor($bridge, $request)) {
+                foreach ($bridge->projectFailures($projectId, $workKind) as $failure) {
+                    if (!isset($expired[$failure['account']])) {
+                        $accounts[] = new FailingAccount($bridge->id, $bridge->label, $failure['account'], $failure['reason'], temporary: $failure['temporary']);
+                    }
+                }
+            }
+            $accounts = [...$accounts, ...array_values($expired)];
         }
 
         return $accounts;
@@ -316,7 +350,7 @@ final readonly class WorkTakers
      * @param list<string>                                $expiredIds the RFC 4122 ids of the quiet followers whose login expired
      * @param array<string, non-empty-list<AccountLimit>> $limited    the blocked accounts that keep a taker from the work, by RFC 4122 bridge id
      * @param list<RefusedTaker>                          $refused    the online bridges that the server refused for the request
-     * @param list<FailingAccount>                        $failing    the failed accounts of the online bridges whose setup covers the request
+     * @param list<FailingAccount>                        $failing    the accounts that keep an online bridge from the request
      */
     private function read(\DateTimeImmutable $waitStart, array $followers, array $takers, ?\DateTimeImmutable $narrowedAt, \DateTimeImmutable $quietBefore, int $window, bool $hasPrompt, array $expiredIds, array $limited = [], array $refused = [], array $failing = []): WorkTakerReading
     {

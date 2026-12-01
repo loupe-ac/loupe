@@ -340,7 +340,7 @@ final class RecordBridgeHeartbeatRequest
     }
 
     /**
-     * The account rows as the bridge row stores them. A reason and its temporary
+     * The account rows as the bridge row stores them. A reason, a cause and a temporary
      * mark are kept for a failing account alone. Null when the bridge sent no report.
      *
      * @return list<AccountRow>|null
@@ -377,8 +377,15 @@ final class RecordBridgeHeartbeatRequest
             if (true === $account->appPrompts) {
                 $row['appPrompts'] = true;
             }
+            if ($failing && Bridge::ACCOUNT_CAUSE_LOGIN === $account->cause) {
+                $row['cause'] = Bridge::ACCOUNT_CAUSE_LOGIN;
+            }
             if ($failing && true === $account->temporary) {
                 $row['temporary'] = true;
+            }
+            $loginExpiresAt = $account->storedLoginExpiresAt();
+            if (null !== $loginExpiresAt) {
+                $row['loginExpiresAt'] = $loginExpiresAt;
             }
 
             return $row;

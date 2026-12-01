@@ -26,7 +26,7 @@ use Symfony\Component\Uid\Uuid;
  * @phpstan-type SkillRow array{package: string, version: string, state: 'current'|'failed', reason: ?string}
  * @phpstan-type WorkerPoolRow array{name: string, size: int, inUse: int, queued: int}
  * @phpstan-type FailedProjectRow array{projectId: string, reason: string, temporary?: bool}
- * @phpstan-type AccountRow array{name: string, harness: string, state: 'ready'|'failing', reason: ?string, used?: bool, kinds?: list<string>, stopAt?: int, failedProjects?: list<FailedProjectRow>, appPrompts?: bool, temporary?: bool}
+ * @phpstan-type AccountRow array{name: string, harness: string, state: 'ready'|'failing', reason: ?string, used?: bool, kinds?: list<string>, stopAt?: int, failedProjects?: list<FailedProjectRow>, appPrompts?: bool, cause?: 'login', temporary?: bool, loginExpiresAt?: string}
  * @phpstan-type CommandParamRow array{name: string, pattern: string, description: ?string}
  * @phpstan-type CommandEntryRow array{name: string, description: ?string, params: list<CommandParamRow>, run: list<string>, timeout: string, projectId?: ?string, exceptProjects?: list<string>}
  * @phpstan-type ProjectCommandEntryRow array{name: string, description: ?string, params: list<CommandParamRow>, run: list<string>, timeout: string}
@@ -53,6 +53,9 @@ class Bridge
 
     /** The capability of a bridge that reads commands from the outbox and the heartbeat reply. */
     public const string CAPABILITY_COMMANDS = 'commands';
+
+    /** The cause of a failing account whose harness login expired. */
+    public const string ACCOUNT_CAUSE_LOGIN = 'login';
 
     public const string CAPABILITY_PATTERN = '/^[a-z][a-z0-9-]{0,39}$/D';
 
@@ -424,8 +427,14 @@ class Bridge
         return null === $capability
             || \in_array($capability, $reported, true)
             || (null !== $request->prompt
-                && str_starts_with($capability, self::SUBJECT_CAPABILITY_PREFIX)
+                && self::appPromptsCover($capability)
                 && \in_array(self::CAPABILITY_APP_PROMPTS, $reported, true));
+    }
+
+    /** Whether app prompts can stand in for the capability that a request names. */
+    private static function appPromptsCover(?string $capability): bool
+    {
+        return null === $capability || str_starts_with($capability, self::SUBJECT_CAPABILITY_PREFIX);
     }
 
     /** The entry of `workKinds` that runs a request of $kind about a subject of $subjectType. */
@@ -482,6 +491,33 @@ class Bridge
     }
 
     /**
+     * The accounts with an expired login that would run the work kind. A bridge turns such an account off and then
+     * reports neither its kinds nor app prompts, so this reads the account rows alone.
+     *
+     * @return list<AccountRow>
+     */
+    public function loginFailures(string $workKind, bool $runsAsAppPrompt): array
+    {
+        return array_values(array_filter(
+            $this->accountsMatching($workKind, $runsAsAppPrompt),
+            static fn (array $row): bool => 'failing' === $row['state'] && self::ACCOUNT_CAUSE_LOGIN === ($row['cause'] ?? null),
+        ));
+    }
+
+    /**
+     * The accounts with an expired login that would run the request.
+     *
+     * @return list<AccountRow>
+     */
+    public function loginFailuresFor(WorkRequest $request): array
+    {
+        return $this->loginFailures(
+            self::workKindOf($request->subjectType, $request->kind),
+            null !== $request->prompt && '' !== trim($request->prompt) && self::appPromptsCover($request->capability),
+        );
+    }
+
+    /**
      * The accounts that list the work kind. A kind that no account lists and that the bridge does not map runs on the
      * account of its app prompts. A mapped kind that no account lists runs no agent, so it runs on no account.
      *
@@ -489,8 +525,14 @@ class Bridge
      */
     private function accountsRunning(string $workKind): array
     {
+        return $this->accountsMatching($workKind, true);
+    }
+
+    /** @return list<AccountRow> */
+    private function accountsMatching(string $workKind, bool $orAppPrompts): array
+    {
         $runs = array_values(array_filter($this->accounts ?? [], static fn (array $row): bool => self::accountLists($row, $workKind)));
-        if ([] !== $runs || \in_array($workKind, $this->workKinds, true)) {
+        if ([] !== $runs || !$orAppPrompts || \in_array($workKind, $this->workKinds, true)) {
             return $runs;
         }
 

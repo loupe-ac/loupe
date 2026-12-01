@@ -94,7 +94,7 @@ final class ExpireSubjectWorkRequestsTaskTest extends KernelTestCase
         );
 
         return new ExpireSubjectWorkRequestsTask(
-            new ExpireSubjectWorkRequestsHandler($this->service(WorkRequestRepository::class), $withdraw, new UntakenSubjectWork($this->service(WorkLedger::class), $withdraw), $clock, 120),
+            new ExpireSubjectWorkRequestsHandler($this->service(WorkRequestRepository::class), $withdraw, new UntakenSubjectWork($this->service(WorkLedger::class), $withdraw), $this->service(BridgeRepository::class), $this->service(WorkTakers::class), $clock, 120),
             $logger,
         );
     }

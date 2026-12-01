@@ -21,6 +21,8 @@ final class DevSeedRestoreInboxTablesTest extends DevSeedTestCase
         yield 'every review' => ['DELETE FROM inbox_reviews'];
         yield 'every action' => ['DELETE FROM inbox_actions'];
         yield 'every bridge outage' => ['DELETE FROM inbox_bridge_outages'];
+        yield 'every login alert episode' => ['DELETE FROM inbox_account_logins'];
+        yield 'every login expiry episode' => ['DELETE FROM inbox_account_login_expiries'];
     }
 
     #[DataProvider('inboxTableDeletions')]

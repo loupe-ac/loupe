@@ -42,6 +42,8 @@ use App\Module\Inbox\Entity\InboxItemKind;
 use App\Module\Inbox\Entity\InboxItemState;
 use App\Module\Inbox\Repository\InboxAskRepository;
 use App\Module\Inbox\Repository\InboxBridgeOutageRepository;
+use App\Module\Inbox\Service\AccountLoginExpiryReconciler;
+use App\Module\Inbox\Service\AccountLoginReconciler;
 use App\Module\Inbox\Service\Dev\DevAgentRunSeeder;
 use App\Module\Inbox\Service\Dev\DevExperimentSeeder;
 use App\Module\Inbox\Service\MarkdownLiteral;
@@ -188,6 +190,52 @@ final class DevSeedFirstRunTest extends DevSeedTestCase
         self::assertSame(3, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM inbox_repository_entry_changes'));
     }
 
+    /** The seeded alert holds what the reconciler would write, so a pass with a live bridge leaves it as it is. */
+    public function test_the_seeded_login_alert_is_open_with_its_waiting_card_and_survives_the_reconcile(): void
+    {
+        $this->seed(self::DAY);
+        $this->em()->getConnection()->executeStatement('UPDATE bridges SET last_seen_at = :now WHERE id = :id', ['now' => new \DateTimeImmutable()->format('Y-m-d H:i:s'), 'id' => (string) DevSeedId::of('bridge/bridge/login-expired')]);
+        $this->em()->clear();
+        $read = function (): array {
+            $item = $this->em()->find(InboxItem::class, DevSeedId::of('inbox/item/account-login')) ?? throw new \LogicException('The alert is seeded.');
+
+            return [$item->number, $item->state, $item->kind, $item->blocking, $item->accountLogin, $item->title, $item->body, $item->updatedAt->format(\DATE_ATOM), $item->cards->count()];
+        };
+        $before = $read();
+        self::assertSame([InboxItemState::Open, InboxItemKind::Wait, true, true, 'Log in to claude-worker on bridge review-box: 1 card waits'], \array_slice($before, 1, 5));
+        self::assertSame(1, $before[8]);
+
+        $reconciler = self::getContainer()->get(AccountLoginReconciler::class);
+        self::assertInstanceOf(AccountLoginReconciler::class, $reconciler);
+        $reconciler->reconcile($this->em()->find(Project::class, DevProjectSeeder::devProjectId()) ?? throw new \LogicException('The project is seeded.'));
+        $this->em()->clear();
+
+        self::assertSame($before, $read());
+        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM inbox_account_logins'));
+    }
+
+    /** The seeded notice holds what the reconciler would write, also after a seed of a later day moved the date. */
+    public function test_the_seeded_login_expiry_notice_is_open_and_survives_the_reconcile(): void
+    {
+        $this->seed(self::DAY);
+        $this->seed('2026-11-09 12:00:00');
+        $read = function (): array {
+            $item = $this->em()->find(InboxItem::class, DevSeedId::of('inbox/item/account-login-expiry')) ?? throw new \LogicException('The notice is seeded.');
+
+            return [$item->state, $item->kind, $item->blocking, $item->title, $item->number, $item->body, $item->updatedAt->format(\DATE_ATOM), $item->cards->count()];
+        };
+        $before = $read();
+        self::assertSame([InboxItemState::Open, InboxItemKind::Notice, false, 'The login of claude-night on bridge review-box expires on 2026-11-11'], \array_slice($before, 0, 4));
+
+        $reconciler = self::getContainer()->get(AccountLoginExpiryReconciler::class);
+        self::assertInstanceOf(AccountLoginExpiryReconciler::class, $reconciler);
+        $reconciler->reconcile($this->em()->find(Project::class, DevProjectSeeder::devProjectId()) ?? throw new \LogicException('The project is seeded.'));
+        $this->em()->clear();
+
+        self::assertSame($before, $read());
+        self::assertSame(1, (int) $this->em()->getConnection()->fetchOne('SELECT COUNT(*) FROM inbox_account_login_expiries'));
+    }
+
     public function test_the_showcase_exists_with_fixed_ids_and_its_requests_do_not_need_the_inbox_flag(): void
     {
         $this->seed(self::DAY, ['--keep-flag-defaults' => true]);
@@ -276,7 +324,7 @@ final class DevSeedFirstRunTest extends DevSeedTestCase
         self::assertGreaterThanOrEqual(2, (int) $connection->fetchOne('SELECT COUNT(*) FROM bridges'));
         self::assertGreaterThanOrEqual(2, (int) $connection->fetchOne("SELECT COUNT(DISTINCT account) FROM bridge_account_readings WHERE bridge_id = '".DevBridgeSeeder::MAIN_BRIDGE."'"));
         $states = $connection->fetchFirstColumn("SELECT DISTINCT state FROM bridge_worker_runs WHERE bridge_id = '".DevBridgeSeeder::MAIN_BRIDGE."'");
-        foreach (['running', 'waiting-for-person', 'succeeded', 'failed', 'usage-limit', 'stopped', 'timed-out'] as $state) {
+        foreach (['running', 'waiting-for-person', 'succeeded', 'failed', 'usage-limit', 'login-expired', 'stopped', 'timed-out'] as $state) {
             self::assertContains($state, $states, $state);
         }
         self::assertInstanceOf(Card::class, $this->em()->find(Card::class, DevAgentRunSeeder::cardId()));

@@ -32,6 +32,9 @@ type accountResult struct {
 	// the account.
 	usedIn   []string
 	problems []harn.Problem
+	// expiry is what the check read about the end of the login. Its zero value
+	// says the check read nothing.
+	expiry harn.LoginExpiry
 }
 
 // reason joins the reasons of the problems of the whole account, and is ""
@@ -53,6 +56,17 @@ func (a accountResult) join(field func(harn.Problem) string) string {
 	}
 
 	return strings.Join(parts, "; ")
+}
+
+// cause is the cause of the first problem of the whole account that names one.
+func (a accountResult) cause() string {
+	for _, p := range a.problems {
+		if p.Project == "" && p.Cause != "" {
+			return p.Cause
+		}
+	}
+
+	return ""
 }
 
 func (a accountResult) failure() rules.Failure {
@@ -132,21 +146,36 @@ func checkAccountsWith(ctx context.Context, set *rules.Set, sites []api.Site, on
 func checkAccount(ctx context.Context, set *rules.Set, name string, projects map[string]string, plugins codexCheckInputs) accountResult {
 	run, _ := set.Account(name, "")
 	res := accountResult{name: name, harness: harnessNameOf(run)}
-	h, err := harnessByName(run.Harness, run.ConfigDir, run.Profile)
-	if err != nil {
-		res.problems = []harn.Problem{{Reason: "unknown harness", Detail: err.Error()}}
+	h, spec, problem := accountCheckSpec(set, name, projects)
+	if problem != nil {
+		res.problems = []harn.Problem{*problem}
 
 		return res
+	}
+	spec.Packages, spec.MissingPackages, spec.LegacySkills = plugins.packages, plugins.missing, plugins.legacy
+	if reader, ok := h.(harn.LoginExpiryChecker); ok {
+		res.problems, res.expiry = reader.CheckWithExpiry(ctx, spec)
+	} else {
+		res.problems = h.Check(ctx, spec)
+	}
+
+	return res
+}
+
+// accountCheckSpec is the harness of an account and what a check of it takes,
+// or the problem that keeps the bridge from building them.
+func accountCheckSpec(set *rules.Set, name string, projects map[string]string) (harn.Harness, harn.CheckSpec, *harn.Problem) {
+	run, _ := set.Account(name, "")
+	h, err := harnessByName(run.Harness, run.ConfigDir, run.Profile)
+	if err != nil {
+		return nil, harn.CheckSpec{}, &harn.Problem{Reason: "unknown harness", Detail: err.Error()}
 	}
 	env, err := workerSpec{envFiles: run.EnvFiles, harnessName: run.Harness, configDir: run.ConfigDir}.accountEnv()
 	if err != nil {
-		res.problems = []harn.Problem{{Reason: "env file does not read", Detail: err.Error()}}
-
-		return res
+		return nil, harn.CheckSpec{}, &harn.Problem{Reason: "env file does not read", Detail: err.Error()}
 	}
-	res.problems = h.Check(ctx, harn.CheckSpec{Account: name, ConfigDir: run.ConfigDir, Env: env, Pass: set.PassEnv(), Projects: projects, Packages: plugins.packages, MissingPackages: plugins.missing, LegacySkills: plugins.legacy})
 
-	return res
+	return h, harn.CheckSpec{Account: name, ConfigDir: run.ConfigDir, Env: env, Pass: set.PassEnv(), Projects: projects}, nil
 }
 
 // harnessNameOf names the harness of an account, and Claude Code when the
@@ -166,6 +195,39 @@ func accountsOff(results []accountResult) map[string]rules.Failure {
 	}
 
 	return off
+}
+
+// accountCauses maps each failing account to its cause, when it names one.
+func accountCauses(results []accountResult) map[string]string {
+	causes := map[string]string{}
+	for _, a := range results {
+		if cause := a.cause(); cause != "" && a.reason() != "" {
+			causes[a.name] = cause
+		}
+	}
+
+	return causes
+}
+
+// nextCauses is the cause of each account of off after a recheck. A check that
+// ran out of time says nothing new, so it keeps the cause, as does an account
+// with no result.
+func nextCauses(causes map[string]string, off map[string]rules.Failure, results []accountResult) map[string]string {
+	next := map[string]string{}
+	for name := range off {
+		cause := causes[name]
+		for _, a := range results {
+			temporary := slices.ContainsFunc(a.problems, func(p harn.Problem) bool { return p.Project == "" && p.Temporary })
+			if a.name == name && a.reason() != "" && (a.cause() != "" || !temporary) {
+				cause = a.cause()
+			}
+		}
+		if cause != "" {
+			next[name] = cause
+		}
+	}
+
+	return next
 }
 
 // projectsOff maps each account to the projects it failed for, and each of
@@ -233,7 +295,8 @@ func warnAccountsOff(log *slog.Logger, results []accountResult) {
 // accountReports gives a row for each account the set declares, and nil when no
 // check ran on the set.
 func accountReports(set *rules.Set) []api.AccountReport {
-	off, projectsOff := set.AccountsOff(), set.ProjectsOff()
+	off, projectsOff, causes := set.AccountsOff(), set.ProjectsOff(), set.AccountCauses()
+	expiries := set.LoginExpiries()
 	if off == nil {
 		return nil
 	}
@@ -242,8 +305,14 @@ func accountReports(set *rules.Set) []api.AccountReport {
 	for _, name := range set.DeclaredAccounts() {
 		run, _ := set.Account(name, "")
 		row := api.AccountReport{Name: name, Harness: harnessNameOf(run), State: api.AccountReady, Used: slices.Contains(used, name), Kinds: nonNil(set.AccountKinds(name)), StopAt: set.StopAt(name), AppPrompts: set.RunsAppPrompts(name)}
+		if at, ok := expiries[name]; ok {
+			row.LoginExpiresAt = formatLoginExpiry(at)
+		}
 		if failure := off[name]; failure.Reason != "" {
-			row.State, row.Reason, row.Temporary = api.AccountFailing, cutReason(failure.Reason), failure.Temporary
+			row.State, row.Reason, row.Cause = api.AccountFailing, cutReason(failure.Reason), causes[name]
+			// A cause says what a person must do, so the row never reads as a
+			// timeout that a later check can pass.
+			row.Temporary = failure.Temporary && row.Cause == ""
 		}
 		row.FailedProjects = failedProjects(set, projectsOff[name])
 		reports = append(reports, row)

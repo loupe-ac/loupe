@@ -45,6 +45,7 @@ each refusal.
 | `gave-up` | the bridge | the run did not finish, and the bridge already ran every resume its rule allows |
 | `usage-limit` | the bridge | a usage limit stopped the run, and the bridge gave its work request back. The work starts again when an account has room |
 | `network` | the bridge | a network outage stopped the run, and the bridge gave its work request back. The work waits five minutes, then starts again |
+| `login-expired` | the bridge | the harness login of the account expired, and the bridge gave its work request back. The work starts again when the login works |
 | `failed` | the bridge | the worker exited with any other code. A command run that ran past its timeout, was killed or never started fails with the exit code -1 |
 | `not-started` | the bridge | the worker process never started |
 | `timed-out` | the server | the bridge stopped sending its heartbeat while the run was open |
@@ -58,7 +59,8 @@ run from before the workflow engine keeps its history.
 
 `queued`, `resumed`, `preparing`, `running` and `stopping` are open states. Every other state
 closes the run. `succeeded`, `no-result`, `unfinished`, `blocked`,
-`waiting`, `gave-up`, `usage-limit`, `network`, `failed` and `not-started` are the outcomes. Only
+`waiting`, `gave-up`, `usage-limit`, `network`, `login-expired`, `failed` and
+`not-started` are the outcomes. Only
 an outcome carries an exit code, a result flag, a result status, result fields
 and a failure reason.
 
@@ -151,10 +153,11 @@ A `gave-up` report needs the exit code, the result flag and the status of the
 outcome the bridge would have resumed: `failed`, `no-result` or `unfinished`.
 So the run keeps the fault it had.
 
-A `usage-limit` or `network` report needs the exit code and the result flag of a
-run that ends as `failed` or `no-result`. The bridge sends `usage-limit` when a
-usage limit stopped the run, and `network` when a network outage stopped it. In
-both cases it gives the work request back.
+A `usage-limit`, `network` or `login-expired` report needs the exit code and the
+result flag of a run that ends as `failed` or `no-result`. The bridge sends
+`usage-limit` when a usage limit stopped the run, `network` when a network outage
+stopped it, and `login-expired` when the login of its account expired. In each
+case it gives the work request back.
 
 The server stores `continues`, `workRequestId`, `workKind` and `ruleId` from
 the report that creates the run, and ignores them on a later report. A new run
@@ -832,7 +835,7 @@ A retried report of the same end changes nothing and writes no second state chan
 
 A run that ends `finished` (`succeeded`) or `blocked` closes its open wait with the reason `run-finished`.
 A wait that ended before the run keeps its own reason.
-Any other end keeps its own state, such as `stopped`, `failed`, `usage-limit` or `network`.
+Any other end keeps its own state, such as `stopped`, `failed`, `usage-limit`, `network` or `login-expired`.
 That end leaves an open wait as it is.
 
 The state `waiting` can resume, as `unfinished` can.

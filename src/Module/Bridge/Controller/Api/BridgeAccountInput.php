@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Module\Bridge\Controller\Api;
 
 use App\Module\Bridge\Entity\Bridge;
+use Symfony\Component\Serializer\Attribute\Ignore;
 use Symfony\Component\Validator\Constraints as Assert;
 
 /** One account a bridge runs its workers under, and whether its last check passed. A missing `used` reads as true. */
@@ -33,7 +34,9 @@ final class BridgeAccountInput
      * @param list<BridgeAccountReadingInput>|null $readings       the latest reading of each usage window, null from a bridge that predates them
      * @param list<BridgeFailedProjectInput>|null  $failedProjects the projects the account failed its check for, null from a bridge that predates them
      * @param bool|null                            $appPrompts     whether the app prompts of the bridge run on the account, null from a bridge that predates it
+     * @param string|null                          $cause          why the account fails, `login` for an expired login; empty or null for any other cause
      * @param bool|null                            $temporary      true when the failed check only ran out of time, so a later one can pass
+     * @param string|null                          $loginExpiresAt when the login of the account expires, as an RFC 3339 date; empty or null for no known date
      */
     public function __construct(
         #[Assert\NotBlank]
@@ -72,7 +75,41 @@ final class BridgeAccountInput
         #[Assert\Valid]
         public ?array $failedProjects = null,
         public ?bool $appPrompts = null,
+
+        #[Assert\Choice(choices: [Bridge::ACCOUNT_CAUSE_LOGIN, ''])]
+        public ?string $cause = null,
         public ?bool $temporary = null,
+
+        #[Assert\Regex(pattern: BridgeHookInput::RFC3339)]
+        public ?string $loginExpiresAt = null,
     ) {
+    }
+
+    /** The shape check passes February 31, which the date parser would roll into March. */
+    #[Assert\IsTrue(message: 'bridge.heartbeat.validator.account_login_expiry_date')]
+    #[Ignore]
+    public function isLoginExpiresAtADate(): bool
+    {
+        if (null === $this->loginExpiresAt || 1 !== preg_match(BridgeHookInput::RFC3339, $this->loginExpiresAt)) {
+            return true;
+        }
+
+        return checkdate((int) substr($this->loginExpiresAt, 5, 2), (int) substr($this->loginExpiresAt, 8, 2), (int) substr($this->loginExpiresAt, 0, 4));
+    }
+
+    /**
+     * The date in the one form the bridge row stores: UTC, ATOM, whole seconds. The row compares its text, so another
+     * form of the same moment must not read as a change. Null for no date, or for one with no four-digit year in UTC.
+     */
+    public function storedLoginExpiresAt(): ?string
+    {
+        if (null === $this->loginExpiresAt || '' === $this->loginExpiresAt) {
+            return null;
+        }
+        // The stored form has no fraction, and the date parser refuses some of the long ones.
+        $wholeSeconds = preg_replace('/\.\d+/', '', $this->loginExpiresAt) ?? throw new \LogicException('The pattern is valid.');
+        $moment = new \DateTimeImmutable($wholeSeconds)->setTimezone(new \DateTimeZone('UTC'));
+
+        return 1 === preg_match('/^\d{4}-/', $moment->format(\DATE_ATOM)) ? $moment->format(\DATE_ATOM) : null;
     }
 }

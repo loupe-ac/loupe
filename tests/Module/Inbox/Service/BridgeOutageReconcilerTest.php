@@ -9,6 +9,7 @@ use App\Module\Bridge\Entity\Bridge;
 use App\Module\Bridge\Entity\BridgeClaimRefusal;
 use App\Module\Bridge\Entity\WorkRequest;
 use App\Module\Bridge\ValueObject\WorkRequestState;
+use App\Module\Inbox\Entity\InboxAccountLogin;
 use App\Module\Inbox\Entity\InboxAskOrigin;
 use App\Module\Inbox\Entity\InboxBridgeOutage;
 use App\Module\Inbox\Entity\InboxCloseCause;
@@ -20,6 +21,7 @@ use App\Module\Inbox\Entity\InboxItemState;
 use App\Module\Inbox\Install\InboxInstallFlags;
 use App\Module\Inbox\Messenger\NotifyInboxOwner;
 use App\Module\Inbox\Messenger\NotifyInboxOwnerKind;
+use App\Module\Inbox\Repository\InboxAccountLoginRepository;
 use App\Module\Inbox\Repository\InboxBridgeOutageRepository;
 use App\Module\Inbox\Service\BridgeOutageReconciler;
 use App\Module\Project\Entity\Project;
@@ -34,6 +36,7 @@ use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Uid\Uuid;
 use Twig\Environment;
 
+/** @phpstan-import-type AccountRow from Bridge */
 final class BridgeOutageReconcilerTest extends KernelTestCase
 {
     use InboxFixtures;
@@ -798,6 +801,130 @@ final class BridgeOutageReconcilerTest extends KernelTestCase
         return $item->body ?? throw new \LogicException('A notice has a body.');
     }
 
+    public function test_work_that_a_login_alert_holds_opens_no_notice(): void
+    {
+        $this->loginFailingBridge();
+        $this->waitingRequest($this->card, '2026-10-16 11:00:00');
+
+        // One pass opens the login alert first, so the notice never lists the card.
+        $this->reconciler->reconcile($this->project);
+
+        self::assertSame([], $this->outages());
+        self::assertCount(1, $this->loginAlerts());
+        self::assertSame([12], $this->cardNumbersOf($this->loginAlerts()[0]->item));
+    }
+
+    public function test_a_dismissed_login_alert_still_keeps_its_work_off_the_notice(): void
+    {
+        $this->loginFailingBridge();
+        $this->waitingRequest($this->card, '2026-10-16 11:00:00');
+        $this->reconciler->reconcile($this->project);
+        $alert = $this->loginAlerts()[0]->item;
+        $alert->state = InboxItemState::Declined;
+        $alert->closedBy = InboxCloser::Owner;
+        $alert->closedAt = new \DateTimeImmutable(self::NOW);
+        $this->em->flush();
+
+        $this->reconciler->reconcile($this->project);
+
+        self::assertSame([], $this->outages());
+        self::assertCount(1, $this->loginAlerts());
+    }
+
+    public function test_the_notice_lists_only_the_work_that_no_login_alert_holds(): void
+    {
+        $this->loginFailingBridge();
+        $this->waitingRequest($this->card, '2026-10-16 11:00:00');
+        $other = $this->card($this->em, $this->project, 13);
+        $this->waitingRequest($other, '2026-10-16 11:00:00', 'review');
+
+        $this->reconciler->reconcile($this->project);
+
+        self::assertSame([13], $this->cardNumbersOf($this->onlyOutage()->item));
+        self::assertStringNotContainsString('Card 12:', $this->onlyOutage()->item->body ?? '');
+        self::assertStringNotContainsString('login expired', $this->onlyOutage()->item->body ?? '');
+    }
+
+    public function test_a_card_that_a_login_alert_takes_over_leaves_the_open_notice(): void
+    {
+        $bridge = $this->bridge(seenSecondsAgo: 10);
+        $bridge->workKinds = [];
+        $this->waitingRequest($this->card, '2026-10-16 11:00:00');
+        $other = $this->card($this->em, $this->project, 13);
+        $this->waitingRequest($other, '2026-10-16 11:00:00', 'review');
+        $this->reconciler->reconcile($this->project);
+        self::assertSame([12, 13], $this->cardNumbersOf($this->onlyOutage()->item));
+
+        $bridge->accounts = [self::loginFailingRow()];
+        $this->em->flush();
+        $this->reconciler->reconcile($this->project);
+
+        $item = $this->onlyOutage()->item;
+        self::assertSame(InboxItemState::Open, $item->state);
+        self::assertSame([13], $this->cardNumbersOf($item));
+        self::assertStringNotContainsString('Card 12:', $item->body ?? '');
+    }
+
+    public function test_the_notice_is_cancelled_when_only_work_of_a_login_alert_is_left(): void
+    {
+        $bridge = $this->bridge(seenSecondsAgo: 10);
+        $bridge->workKinds = [];
+        $this->waitingRequest($this->card, '2026-10-16 11:00:00');
+        $this->reconciler->reconcile($this->project);
+        $outage = $this->onlyOutage();
+
+        $bridge->accounts = [self::loginFailingRow()];
+        $this->em->flush();
+        $this->reconciler->reconcile($this->project);
+
+        self::assertSame(InboxItemState::Cancelled, $outage->item->state);
+        self::assertSame(InboxCloseCause::FactEnded, $outage->item->closeCause);
+        self::assertNotNull($outage->endedAt);
+        self::assertCount(1, $this->loginAlerts());
+    }
+
+    public function test_the_notice_resolves_when_a_bridge_takes_one_card_and_a_login_alert_holds_the_other(): void
+    {
+        $bridge = $this->bridge(seenSecondsAgo: 10);
+        $bridge->workKinds = [];
+        $this->waitingRequest($this->card, '2026-10-16 11:00:00');
+        $this->waitingRequest($this->card($this->em, $this->project, 13), '2026-10-16 11:00:00', 'review');
+        $this->reconciler->reconcile($this->project);
+        $outage = $this->onlyOutage();
+
+        $bridge->accounts = [self::loginFailingRow()];
+        $bridge->workKinds = ['review'];
+        $this->em->flush();
+        $this->reconciler->reconcile($this->project);
+
+        self::assertSame(InboxItemState::Resolved, $outage->item->state);
+    }
+
+    /** @return AccountRow */
+    private static function loginFailingRow(): array
+    {
+        return ['name' => 'claude', 'harness' => 'claude', 'state' => 'failing', 'reason' => 'login expired', 'kinds' => ['implement'], 'cause' => Bridge::ACCOUNT_CAUSE_LOGIN];
+    }
+
+    private function loginFailingBridge(): Bridge
+    {
+        $bridge = $this->bridge(seenSecondsAgo: 10);
+        $bridge->workKinds = [];
+        $bridge->accounts = [self::loginFailingRow()];
+        $this->em->flush();
+
+        return $bridge;
+    }
+
+    /** @return list<InboxAccountLogin> */
+    private function loginAlerts(): array
+    {
+        $repository = self::getContainer()->get(InboxAccountLoginRepository::class);
+        self::assertInstanceOf(InboxAccountLoginRepository::class, $repository);
+
+        return array_values($repository->findAll());
+    }
+
     private function waitingRequest(Card $card, string $createdAt, string $kind = 'implement'): WorkRequest
     {
         $request = new WorkRequest(
@@ -859,6 +986,12 @@ final class BridgeOutageReconcilerTest extends KernelTestCase
         usort($cards, static fn (Card $a, Card $b): int => $a->number <=> $b->number);
 
         return $cards;
+    }
+
+    /** @return list<int> */
+    private function cardNumbersOf(InboxItem $item): array
+    {
+        return array_map(static fn (Card $card): int => $card->number, $this->cardsOf($item));
     }
 
     private function searchHits(string $query): int

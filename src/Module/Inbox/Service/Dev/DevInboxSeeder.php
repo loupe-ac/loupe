@@ -28,6 +28,8 @@ use App\Module\Bridge\ValueObject\WorkerRunKind;
 use App\Module\Bridge\ValueObject\WorkerRunState;
 use App\Module\Bridge\ValueObject\WorkRequestState;
 use App\Module\Bridge\ValueObject\WorkSubject;
+use App\Module\Inbox\Entity\InboxAccountLogin;
+use App\Module\Inbox\Entity\InboxAccountLoginExpiry;
 use App\Module\Inbox\Entity\InboxAction;
 use App\Module\Inbox\Entity\InboxActionKind;
 use App\Module\Inbox\Entity\InboxAsk;
@@ -45,11 +47,15 @@ use App\Module\Inbox\Entity\InboxItemState;
 use App\Module\Inbox\Entity\InboxRepositoryEntryChange;
 use App\Module\Inbox\Entity\InboxReview;
 use App\Module\Inbox\Entity\InboxReviewVerdict;
+use App\Module\Inbox\Repository\InboxAccountLoginExpiryRepository;
+use App\Module\Inbox\Repository\InboxAccountLoginRepository;
 use App\Module\Inbox\Repository\InboxActionRepository;
 use App\Module\Inbox\Repository\InboxBridgeOutageRepository;
 use App\Module\Inbox\Repository\InboxItemRepository;
 use App\Module\Inbox\Repository\InboxRepositoryEntryChangeRepository;
 use App\Module\Inbox\Repository\InboxReviewRepository;
+use App\Module\Inbox\Service\AccountLoginExpiryText;
+use App\Module\Inbox\Service\AccountLoginText;
 use App\Module\Inbox\Service\InboxSearchIndexer;
 use App\Module\Inbox\Service\MarkdownLiteral;
 use App\Module\Inbox\Service\RepositoryEntryChangeText;
@@ -106,6 +112,10 @@ final readonly class DevInboxSeeder implements DevSeederInterface
         private TranslatorInterface $translator,
         private InboxRepositoryEntryChangeRepository $inboxRepositoryEntryChanges,
         private RepositoryEntryChangeText $entryChangeText,
+        private InboxAccountLoginRepository $inboxAccountLogins,
+        private AccountLoginText $accountLoginText,
+        private InboxAccountLoginExpiryRepository $inboxAccountLoginExpiries,
+        private AccountLoginExpiryText $accountLoginExpiryText,
 
         #[Autowire(param: 'kernel.default_locale')]
         private string $locale,
@@ -156,6 +166,10 @@ final readonly class DevInboxSeeder implements DevSeederInterface
             $this->seedReplacedCommand($context, $project, $onboarding),
             // After it, for the same reason.
             ...$this->seedRepositoryEntryChanges($context, $project, $owner),
+            // After them, for the same reason.
+            $this->seedLoginAlert($context, $project, $owner, $checkout),
+            // After the alert, which stores the bridge and writes its account rows again on each run.
+            $this->seedLoginExpiryNotice($context, $project),
         ];
         $this->em->flush();
 
@@ -542,6 +556,100 @@ final readonly class DevInboxSeeder implements DevSeederInterface
     }
 
     /**
+     * A bridge whose account lost its login, the work of a card that waits for it, and the open alert, in the shape
+     * AccountLoginReconciler stores. A reconcile after the bridge turns quiet keeps the alert open and drops the card.
+     */
+    private function seedLoginAlert(SeedContext $context, Project $project, User $owner, Card $card): InboxItem
+    {
+        $bridgeId = DevSeedId::of('bridge/bridge/login-expired');
+        $name = 'review-box';
+        $account = 'claude-worker';
+        // A kind that no workflow rule asks for, so the account holds back no other dev work.
+        $workKind = 'login-demo';
+        $bridge = $this->bridges->findOneBy(['id' => $bridgeId]);
+        if (!$bridge instanceof Bridge) {
+            $bridge = new Bridge($owner, $bridgeId, [$project->requireId()->toRfc4122()], self::CLI_VERSION, $context->now);
+            $bridge->name = $name;
+            $bridge->requestedName = $name;
+            $bridge->capabilities = [Bridge::CAPABILITY_WORK_REQUESTS, Bridge::CAPABILITY_WAITS];
+            $this->em->persist($bridge);
+        }
+        $bridge->accounts = [['name' => $account, 'harness' => 'claude-code', 'state' => 'failing', 'reason' => 'login expired', 'used' => true, 'kinds' => [$workKind], 'cause' => Bridge::ACCOUNT_CAUSE_LOGIN]];
+        $bridge->accountsReportedAt = $context->now;
+        $bridge->lastSeenAt = $context->now;
+
+        $requestId = DevSeedId::of('bridge/work-request/login-expired');
+        if (!$this->em->find(WorkRequest::class, $requestId) instanceof WorkRequest) {
+            $request = new WorkRequest(
+                project: $project,
+                subjectType: WorkSubject::CARD,
+                subjectId: $card->id ?? throw new \LogicException('A stored card has an id.'),
+                cardNumber: $card->number,
+                kind: $workKind,
+                capability: null,
+                ruleId: 'inbox:send-agent',
+                createdAt: $context->at(240),
+            );
+            $context->ids->assign($request, $requestId);
+            $this->em->persist($request);
+        }
+
+        $item = $this->item($context, 'account-login', $project, InboxItemKind::Wait, $this->accountLoginText->title($account, $name, 1), true, 150, [
+            'body' => $this->accountLoginText->body($account, $name, [$card]),
+        ], origin: InboxAskOrigin::Loupe, accountLogin: true);
+        $this->linkCard($item, $card);
+
+        $askId = DevSeedId::of('inbox/ask/account-login');
+        $ask = $this->em->find(InboxAsk::class, $askId);
+        if (!$ask instanceof InboxAsk) {
+            $ask = new InboxAsk(project: $project, sessionId: null, bridgeId: null, createdAt: $context->at(150));
+            $ask->closedAt = $item->closedAt;
+            $context->ids->assign($ask, $askId);
+            $this->em->persist($ask);
+        }
+        if (!$ask->items->exists(static fn (int $key, InboxAskItem $link): bool => $link->item === $item)) {
+            $ask->items->add(new InboxAskItem($ask, $item));
+        }
+
+        if (!$this->inboxAccountLogins->findOneBy(['item' => $item]) instanceof InboxAccountLogin) {
+            $episode = new InboxAccountLogin($project, $item, $bridgeId, $account, $context->at(150));
+            $episode->endedAt = $item->closedAt;
+            $this->em->persist($episode);
+        }
+
+        return $item;
+    }
+
+    /**
+     * A second account of the bridge of the login alert, whose login expires in two days, and its open notice, in
+     * the shape AccountLoginExpiryReconciler stores. Each run moves the date, so an open notice follows it.
+     */
+    private function seedLoginExpiryNotice(SeedContext $context, Project $project): InboxItem
+    {
+        $bridge = $this->bridges->findOneBy(['id' => DevSeedId::of('bridge/bridge/login-expired')])
+            ?? throw new \LogicException('The login alert stores its bridge first.');
+        $account = 'claude-night';
+        $expiresAt = $context->now->setTimezone(new \DateTimeZone('UTC'))->modify('+2 days');
+        $bridge->accounts = [...($bridge->accounts ?? []), ['name' => $account, 'harness' => 'claude-code', 'state' => 'ready', 'reason' => null, 'used' => true, 'kinds' => [], 'loginExpiresAt' => $expiresAt->format(\DATE_ATOM)]];
+
+        $title = $this->accountLoginExpiryText->title($account, $bridge->label, $expiresAt, $context->now);
+        $body = $this->accountLoginExpiryText->body($account, $bridge->label, $expiresAt, $context->now);
+        $item = $this->item($context, 'account-login-expiry', $project, InboxItemKind::Notice, $title, false, 100, ['body' => $body], origin: InboxAskOrigin::Loupe);
+        if (InboxItemState::Open === $item->state) {
+            $item->title = $title;
+            $item->body = $body;
+        }
+
+        if (!$this->inboxAccountLoginExpiries->findOneBy(['item' => $item]) instanceof InboxAccountLoginExpiry) {
+            $episode = new InboxAccountLoginExpiry($project, $item, $bridge->id, $account, $context->at(100));
+            $episode->endedAt = $item->closedAt;
+            $this->em->persist($episode);
+        }
+
+        return $item;
+    }
+
+    /**
      * A notice that a CI job made with an API key, and its twin that Loupe made with no key.
      * Each ask has no session and closed at once, as the API makes it.
      *
@@ -632,7 +740,7 @@ final readonly class DevInboxSeeder implements DevSeederInterface
      * @param array{body?: string, options?: list<string>, freeText?: bool} $fields
      * @param (\Closure(InboxItem): void)|null                              $adjust runs only on a new item
      */
-    private function item(SeedContext $context, string $slug, Project $project, InboxItemKind $kind, string $title, bool $blocking, int $secondsAgo, array $fields, ?\Closure $adjust = null, InboxAskOrigin $origin = InboxAskOrigin::Agent): InboxItem
+    private function item(SeedContext $context, string $slug, Project $project, InboxItemKind $kind, string $title, bool $blocking, int $secondsAgo, array $fields, ?\Closure $adjust = null, InboxAskOrigin $origin = InboxAskOrigin::Agent, bool $accountLogin = false): InboxItem
     {
         $id = DevSeedId::of('inbox/item/'.$slug);
         $existing = $this->em->find(InboxItem::class, $id);
@@ -651,6 +759,7 @@ final readonly class DevInboxSeeder implements DevSeederInterface
             options: $fields['options'] ?? [],
             freeText: $fields['freeText'] ?? false,
             createdAt: $context->at($secondsAgo),
+            accountLogin: $accountLogin,
         );
         if (null !== $adjust) {
             $adjust($item);

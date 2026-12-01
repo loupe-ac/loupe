@@ -52,7 +52,7 @@ final readonly class WithdrawWorkRequestHandler
 
         $withdrawn = $this->em->wrapInTransaction(function () use ($command, $outsideWorkHoldOnly): ?WorkRequest {
             // First, so no lock of this transaction can block a writer that holds the availability lock.
-            if ($command->onlyWhileUntaken) {
+            if ($command->onlyWhileUntaken || $command->outsideLoginWaitOnly) {
                 $this->lockAvailability($command->workRequestId);
             }
             if ($outsideWorkHoldOnly && !$this->outsideWorkHold($command->workRequestId)) {
@@ -68,8 +68,13 @@ final readonly class WithdrawWorkRequestHandler
                 return null;
             }
             $reason = $command->reason;
-            if ($command->onlyWhileUntaken) {
+            if ($command->onlyWhileUntaken || $command->outsideLoginWaitOnly) {
                 $this->bridges->refreshOfOwner($request->project->owner);
+            }
+            if ($command->outsideLoginWaitOnly && $this->workTakers->awaitsLogin($request)) {
+                return null;
+            }
+            if ($command->onlyWhileUntaken) {
                 $reason = $this->workTakers->noTakerReason($request);
                 if (null === $reason) {
                     return null;
