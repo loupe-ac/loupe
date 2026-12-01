@@ -37,6 +37,7 @@ use App\Module\Board\Service\CardEventActor;
 use App\Module\Board\Service\CardPullRequests;
 use App\Module\Board\Service\StaleApprovalNoticeBody;
 use App\Module\Board\Workflow\BoardCardPauses;
+use App\Module\Board\Workflow\BoardStageDocumentSelector;
 use App\Module\Board\Workflow\CardTypeFacts;
 use App\Module\Board\Workflow\ForgeWrite;
 use App\Module\Board\Workflow\MoveCard;
@@ -95,6 +96,7 @@ use App\Module\Workflow\Contract\CardDirectory;
 use App\Module\Workflow\Contract\CardEvaluations;
 use App\Module\Workflow\Contract\CardMarkerStore;
 use App\Module\Workflow\Contract\CardWorkerWaits;
+use App\Module\Workflow\Contract\DocumentEvaluations;
 use App\Module\Workflow\Contract\EpicBranches;
 use App\Module\Workflow\Contract\Facts;
 use App\Module\Workflow\Contract\KindPrompts;
@@ -103,6 +105,7 @@ use App\Module\Workflow\Contract\PersonWork;
 use App\Module\Workflow\Contract\RetryNotes;
 use App\Module\Workflow\Contract\WorkflowRuleStates;
 use App\Module\Workflow\Contract\WorkHolds;
+use App\Module\Workflow\Engine\DocumentPass;
 use App\Module\Workflow\Engine\Engine;
 use App\Module\Workflow\Engine\MarkerPass;
 use App\Module\Workflow\Engine\RuleSubject;
@@ -119,6 +122,7 @@ use App\Module\Workflow\Repository\WorkflowPendingBaselineRepository;
 use App\Module\Workflow\Repository\WorkflowQueuedEvaluationRepository;
 use App\Module\Workflow\Repository\WorkflowRuleStateRepository;
 use App\Module\Workflow\Repository\WorkflowSlotLinkRepository;
+use App\Module\Workflow\Service\CardFactsReader;
 use App\Module\Workflow\Service\EvaluationTrigger;
 use App\Module\Workflow\Service\FactFingerprint;
 use App\Module\Workflow\Service\FactProviders;
@@ -209,6 +213,8 @@ final class EngineTest extends KernelTestCase
     private ?\Closure $settleJoinedWork = null;
 
     private ?AppRules $appRules = null;
+
+    private ?DocumentEvaluations $documentEvaluations = null;
 
     private FakeRuleAsks $asks;
 
@@ -5312,6 +5318,7 @@ final class EngineTest extends KernelTestCase
             new WorkRequestContexts($this->service(CardPullRequests::class), $this->service(CardPullRequestRepository::class), $this->service(EpicBranches::class)),
             $this->service(RetryNotes::class),
             $this->service(KindPrompts::class),
+            new BoardStageDocumentSelector(),
         );
         $forgePullRequests = $this->service(ForgePullRequestRepository::class);
 
@@ -5340,14 +5347,14 @@ final class EngineTest extends KernelTestCase
             $this->service(CardDirectory::class),
             $this->service(ProjectRepository::class),
             new ProjectTemplateCopy($this->service(WorkflowBindingRepository::class), new TemplateParser($this->service(Conditions::class), $this->parsingActions(), $this->service(TemplatePrompts::class), $this->service(TemplateMetricParser::class)), $this->appRules ?? $this->service(AppRules::class), $this->service(SweepRowMemo::class)),
-            new FactsBuilder(
+            new CardFactsReader(new FactsBuilder(
                 $this->service(WorkflowSlotLinkRepository::class),
                 $this->service(CardDirectory::class),
                 $this->service(ProjectRepository::class),
                 $this->providers(),
                 $this->em()->getConnection(),
                 $this->service(PassMemo::class),
-            ),
+            ), $this->logger),
             new FactFingerprint(),
             $this->service(WorkflowRuleStateRepository::class),
             new BridgeWorkLedger(
@@ -5374,6 +5381,8 @@ final class EngineTest extends KernelTestCase
             $this->handled,
             $clock,
             $this->service(WorkflowCardChangeRepository::class),
+            $this->service(DocumentPass::class),
+            $this->documentEvaluations ?? $this->service(DocumentEvaluations::class),
         );
     }
 
@@ -5726,6 +5735,45 @@ final class EngineTest extends KernelTestCase
     {
         $card->column = $this->column($card->project, $slug);
         $this->em()->flush();
+    }
+
+    public function test_a_pass_asks_for_each_document_that_a_revising_rule_of_the_slot_reads(): void
+    {
+        $recorded = new class implements DocumentEvaluations {
+            /** @var list<string|Uuid> */
+            public array $documentIds = [];
+
+            #[\Override]
+            public function forDocuments(array $documentIds): void
+            {
+                array_push($this->documentIds, ...$documentIds);
+            }
+
+            #[\Override]
+            public function forHeldOfProject(Uuid $projectId): void
+            {
+            }
+
+            #[\Override]
+            public function isOn(): bool
+            {
+                return true;
+            }
+        };
+        $card = $this->boundCard([self::requestRule('revise', ['card.document.changes_requested' => ['tag' => 'tech-design']])]);
+        $design = $this->document($card, 'tech-design');
+        $this->document($card, 'spec');
+        $this->documentEvaluations = $recorded;
+
+        $this->evaluate($card);
+
+        self::assertSame([$design->id?->toRfc4122()], $recorded->documentIds, 'The rule is false, and the pass still asks.');
+
+        $recorded->documentIds = [];
+        $this->moveTo($card, 'in-progress');
+        $this->evaluate($card, '2026-10-02 12:05:00');
+
+        self::assertSame([], $recorded->documentIds, 'No rule of the new slot revises a document.');
     }
 
     private function document(Card $card, string $tagName, DocumentStatus $status = DocumentStatus::Approved): Document

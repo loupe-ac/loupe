@@ -2388,7 +2388,7 @@ final class TemplateParserTest extends TestCase
         yield 'a move to a slot' => [$rule(['move' => ['to' => 'next']]), ['rules[0] (app-rule) then.move.to: unknown slot "next"']];
         yield 'no rules key' => [[], ['rules: is missing']];
         yield 'rules not a list' => [['rules' => ['a' => 1]], ['rules: must be a list']];
-        yield 'another top-level key' => [['rules' => [], 'slots' => []], ['slots: unknown key, app rules hold only "rules", "requests" and "proposalSlot"']];
+        yield 'another top-level key' => [['rules' => [], 'slots' => []], ['slots: unknown key, app rules hold only "rules", "documentRules", "requests" and "proposalSlot"']];
         yield 'a proposal slot that is not a string' => [['rules' => [], 'proposalSlot' => 12], ['proposalSlot: must be a non-empty string']];
         yield 'an empty proposal slot' => [['rules' => [], 'proposalSlot' => ''], ['proposalSlot: must be a non-empty string']];
     }

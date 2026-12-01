@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace App\Module\Review\Command;
 
+use App\Exception\DomainErrors;
 use App\Module\Review\Entity\Comment;
 use App\Module\Review\Entity\CommentStatus;
 use App\Module\Review\Event\CommentThreadChanged;
 use App\Module\Review\Event\CommentThreadScope;
 use App\Module\Review\Repository\CommentRepository;
+use App\Module\Review\Repository\DocumentRepository;
 use App\Module\Review\Repository\DocumentVersionRepository;
-use Doctrine\DBAL\LockMode;
+use App\Module\Workflow\Contract\DocumentWriteGuard;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Ubermuda\AuditBundle\Auditor;
@@ -29,12 +31,16 @@ final readonly class MarkCommentsAddressedHandler
         private EntityManagerInterface $em,
         private Auditor $auditor,
         private EventDispatcherInterface $events,
+        private DocumentRepository $documents,
+        private DocumentWriteGuard $documentWriteGuard,
     ) {
     }
 
     /**
      * @return list<MarkCommentAddressedOutcome> one outcome per comment, in the
      *                                           order given; a comment named more than once shares one outcome
+     *
+     * @throws DomainErrors when the calling worker may not write to one of the documents, and then nothing is written
      */
     public function __invoke(MarkCommentsAddressedCommand $command): array
     {
@@ -49,7 +55,7 @@ final readonly class MarkCommentsAddressedHandler
         // One transaction for the batch: each comment is written as it is
         // decided, so without this a failure partway through would leave the
         // earlier ones addressed while the call reports an error.
-        $this->em->wrapInTransaction(function () use ($command, &$currentVersionIds, &$decided, &$outcomes): void {
+        $refused = $this->em->wrapInTransaction(function () use ($command, &$currentVersionIds, &$decided, &$outcomes): ?DomainErrors {
             $documents = [];
             foreach ($command->comments as $comment) {
                 $document = $comment->version->document;
@@ -57,7 +63,14 @@ final readonly class MarkCommentsAddressedHandler
             }
             ksort($documents);
             foreach ($documents as $document) {
-                $this->em->lock($document, LockMode::PESSIMISTIC_WRITE);
+                $this->documents->lockForVerdict($document);
+            }
+            // Every document before the first write, so a refusal leaves the whole batch as it was.
+            foreach ($documents as $document) {
+                $refusal = $this->documentWriteGuard->admit($document->id ?? throw new \LogicException('A persisted document has an id.'), null);
+                if (null !== $refusal) {
+                    return new DomainErrors(['commentIds' => $refusal]);
+                }
             }
             foreach ($command->comments as $comment) {
                 $commentId = (string) $comment->id;
@@ -72,7 +85,12 @@ final readonly class MarkCommentsAddressedHandler
 
                 $outcomes[] = $decided[$commentId][1];
             }
+
+            return null;
         });
+        if ($refused instanceof DomainErrors) {
+            throw $refused;
+        }
 
         // Record after commit so a rolled-back batch leaves no audit events.
         foreach ($decided as [$comment, $outcome]) {

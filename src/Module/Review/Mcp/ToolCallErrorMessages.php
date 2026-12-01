@@ -10,6 +10,7 @@ use App\Module\Review\Entity\DecisionAnswer;
 use App\Module\Review\Entity\Document;
 use App\Module\Review\Entity\Series;
 use App\Module\Review\Entity\Tag;
+use App\Module\Workflow\Contract\DocumentWriteGuard;
 use Mcp\Exception\ToolCallException;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -96,6 +97,9 @@ final readonly class ToolCallErrorMessages
             'review.document.flash.note_required' => 'Explain the changes you request in a review note.',
             'review.document.flash.note_or_comment_required' => 'Write a review note, or leave a comment on the passage to change.',
             'review.revise.error.stale_version' => 'The document has a newer version. Compare it with your draft before you save a revision.',
+            DocumentWriteGuard::OTHER_DOCUMENT => 'This run revises one document, and it may change no other.',
+            DocumentWriteGuard::RUN_UNVERIFIED => 'Loupe cannot check this run now, so it wrote nothing. Make the same call again.',
+            DocumentWriteGuard::RUN_STOPPED => 'This run was stopped, so it may change the document no more. End the run.',
             'comment.error.not_owner' => 'You can only comment on your own documents.',
             'comment.error.not_found' => 'This thread no longer exists. Read the document review again.',
             'comment.error.deleted' => 'This thread is deleted. The owner must restore it before you can make changes.',

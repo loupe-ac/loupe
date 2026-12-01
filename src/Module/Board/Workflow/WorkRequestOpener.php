@@ -12,10 +12,10 @@ use App\Module\Bridge\Command\WorkRequestAlreadyLive;
 use App\Module\Bridge\ValueObject\WorkSubject;
 use App\Module\Workflow\Contract\ActionContext;
 use App\Module\Workflow\Contract\ActionOutcome;
-use App\Module\Workflow\Contract\DocumentFacts;
 use App\Module\Workflow\Contract\KindPrompts;
 use App\Module\Workflow\Contract\ParameterNames;
 use App\Module\Workflow\Contract\RetryNotes;
+use App\Module\Workflow\Contract\StageDocumentSelector;
 use App\Module\Workflow\Contract\WorkOpener;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
@@ -32,6 +32,7 @@ final readonly class WorkRequestOpener implements WorkOpener
         private WorkRequestContexts $contexts,
         private RetryNotes $retryNotes,
         private KindPrompts $kindPrompts,
+        private StageDocumentSelector $documentSelector,
     ) {
     }
 
@@ -43,11 +44,7 @@ final readonly class WorkRequestOpener implements WorkOpener
         $documentId = null;
         $tag = $context->optionalString(ParameterNames::DOCUMENT_TAG);
         if (null !== $tag) {
-            $status = $context->optionalString(ParameterNames::DOCUMENT_STATUS);
-            $documents = array_values(array_filter(
-                $facts->get(DocumentsFacts::class)->documents,
-                static fn (DocumentFacts $document): bool => \in_array($tag, $document->tags, true) && (null === $status || $status === $document->status),
-            ));
+            $documents = $this->documentSelector->select($facts, $tag, $context->optionalString(ParameterNames::DOCUMENT_STATUS));
             if (1 !== \count($documents)) {
                 return ActionOutcome::refused([] === $documents ? 'document-not-found' : 'document-ambiguous');
             }

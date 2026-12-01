@@ -5,16 +5,23 @@ declare(strict_types=1);
 namespace App\Module\Workflow\Entity;
 
 use App\Module\Project\Entity\Project;
+use App\Module\Workflow\Contract\DocumentRuleOutcome;
+use App\Module\Workflow\Contract\VerdictReplacement;
 use App\Module\Workflow\Repository\WorkflowRuleStateRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
 
-/** What the engine remembers about one rule of the template for one card. */
+/**
+ * What the engine remembers about one rule for one subject: a card rule of the template on a card, or a document
+ * rule of the app on a document. A row names exactly one of the two, which a check constraint of the table holds.
+ */
 #[ORM\Entity(repositoryClass: WorkflowRuleStateRepository::class)]
 #[ORM\Index(name: 'idx_workflow_rule_states_due_at', columns: ['due_at'])]
+#[ORM\Index(name: 'idx_workflow_rule_states_document_due_at', columns: ['document_due_at'])]
 #[ORM\Table(name: 'workflow_rule_states')]
 #[ORM\UniqueConstraint(name: 'uniq_workflow_rule_states_card_rule', columns: ['card_id', 'rule_id'])]
+#[ORM\UniqueConstraint(name: 'uniq_workflow_rule_states_document_rule', columns: ['document_id', 'rule_id'])]
 class WorkflowRuleState
 {
     #[ORM\Column(type: UuidType::NAME, unique: true)]
@@ -36,7 +43,7 @@ class WorkflowRuleState
     #[ORM\Column(length: 64, nullable: true)]
     public ?string $fingerprint = null;
 
-    /** The time a retry of the rule is due. */
+    /** The time a retry of a card rule is due. Null on a document row. */
     #[ORM\Column(nullable: true)]
     public ?\DateTimeImmutable $dueAt = null;
 
@@ -86,10 +93,41 @@ class WorkflowRuleState
     #[ORM\Column(nullable: true)]
     public ?\DateTimeImmutable $heldByWorkHoldSince = null;
 
+    /** The document of a document rule. Null on a card row. No foreign key, as the document may go. */
+    #[ORM\Column(type: UuidType::NAME, nullable: true)]
+    public ?Uuid $documentId = null;
+
+    /**
+     * The time a document rule opens its next request. Never $dueAt, because the previous image reads that column
+     * as the due card of any row, and a rollback runs that image.
+     */
+    #[ORM\Column(nullable: true)]
+    public ?\DateTimeImmutable $documentDueAt = null;
+
+    /** The review that the run of a document rule serves. */
+    #[ORM\Column(type: UuidType::NAME, nullable: true)]
+    public ?Uuid $servedReviewId = null;
+
+    /** The version that the run of a document rule wrote, which the write guard stores. */
+    #[ORM\Column(nullable: true)]
+    public ?int $answeredVersion = null;
+
+    /** Where a document rule stands. Null on a card row. */
+    #[ORM\Column(length: 20, nullable: true, enumType: DocumentRuleOutcome::class)]
+    public ?DocumentRuleOutcome $outcome = null;
+
+    /** The code of a failed document run. */
+    #[ORM\Column(length: 64, nullable: true)]
+    public ?string $reason = null;
+
+    /** What replaced the verdict of a stopped document run. */
+    #[ORM\Column(length: 20, nullable: true, enumType: VerdictReplacement::class)]
+    public ?VerdictReplacement $stopCause = null;
+
     public function __construct(
-        /** No foreign key, as the card may go. A Board listener deletes the row through WorkflowRowCleanup. */
-        #[ORM\Column(type: UuidType::NAME)]
-        public Uuid $cardId,
+        /** No foreign key, as the card may go. A Board listener deletes the row through WorkflowRowCleanup. Null on a document row. */
+        #[ORM\Column(type: UuidType::NAME, nullable: true)]
+        public ?Uuid $cardId,
 
         #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
         #[ORM\ManyToOne(targetEntity: Project::class)]
@@ -101,6 +139,14 @@ class WorkflowRuleState
         #[ORM\Column]
         public \DateTimeImmutable $updatedAt = new \DateTimeImmutable(),
     ) {
+    }
+
+    public static function forDocument(Uuid $documentId, Project $project, string $ruleId, \DateTimeImmutable $now = new \DateTimeImmutable()): self
+    {
+        $state = new self(null, $project, $ruleId, $now);
+        $state->documentId = $documentId;
+
+        return $state;
     }
 
     /** Forgets the rule, for a card whose slot the rule does not apply to. The fingerprint stays. The caller withdraws the ask first. */

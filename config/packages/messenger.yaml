@@ -86,6 +86,7 @@ framework:
             App\Module\OpenRouter\Messenger\ReadBilledCost: jobs
             App\Module\Readiness\Messenger\RequestDiscoveryRevision: jobs
             App\Module\Workflow\Messenger\EvaluateCard: card_eval
+            App\Module\Workflow\Messenger\EvaluateDocument: card_eval
             App\Module\Workflow\Messenger\RunRuleAskAnswer: interactive
 
             # Route your messages to the transports

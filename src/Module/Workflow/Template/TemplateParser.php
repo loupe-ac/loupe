@@ -17,6 +17,7 @@ use App\Module\Workflow\Contract\CardValueVisibility;
 use App\Module\Workflow\Contract\ChecksParameters;
 use App\Module\Workflow\Contract\ChildFacts;
 use App\Module\Workflow\Contract\Condition;
+use App\Module\Workflow\Contract\DocumentCondition;
 use App\Module\Workflow\Contract\DocumentStatuses;
 use App\Module\Workflow\Contract\EngineFact;
 use App\Module\Workflow\Contract\LabelTone;
@@ -52,6 +53,7 @@ final readonly class TemplateParser
     private const array COLUMN_FLAGS = ['@backlog', '@terminal'];
     private const string ANY_COLUMN = '*';
     private const array RULE_KEYS = ['id', 'slot', 'when', 'then'];
+    private const string DOCUMENT_RULE_ID = '/^[a-z0-9][a-z0-9._:-]{0,99}$/D';
     private const array CHILD_CHOICES = ['inherit', 'own'];
     private const array TYPE_KEYS = ['key', 'label', 'tone', 'capabilities'];
     private const int TYPE_KEY_MAX_LENGTH = 20;
@@ -115,8 +117,8 @@ final readonly class TemplateParser
     {
         $errors = [];
         foreach (array_keys($source) as $key) {
-            if (!\in_array($key, ['rules', 'requests', 'proposalSlot'], true)) {
-                $errors[] = \sprintf('%s: unknown key, app rules hold only "rules", "requests" and "proposalSlot"', $key);
+            if (!\in_array($key, ['rules', 'documentRules', 'requests', 'proposalSlot'], true)) {
+                $errors[] = \sprintf('%s: unknown key, app rules hold only "rules", "documentRules", "requests" and "proposalSlot"', $key);
             }
         }
         if (\array_key_exists('proposalSlot', $source) && (!\is_string($source['proposalSlot']) || '' === $source['proposalSlot'])) {
@@ -129,6 +131,112 @@ final readonly class TemplateParser
         }
 
         return $rules;
+    }
+
+    /**
+     * Parses the rules that act on one document. The key is optional. Each rule asks for one kind of work.
+     *
+     * @param array<mixed> $source
+     *
+     * @return list<DocumentRule>
+     *
+     * @throws InvalidTemplate
+     */
+    public function parseAppDocumentRules(array $source): array
+    {
+        $given = $source['documentRules'] ?? [];
+        if (!\is_array($given) || !array_is_list($given)) {
+            throw new InvalidTemplate(['documentRules: must be a list']);
+        }
+
+        $errors = [];
+        $rules = [];
+        $seen = [];
+        foreach ($given as $index => $entry) {
+            $where = \sprintf('documentRules[%d]', $index);
+            if (!self::isMap($entry)) {
+                $errors[] = $where.': must be a map';
+                continue;
+            }
+            $errorCount = \count($errors);
+
+            $id = $entry['id'] ?? null;
+            if (!\is_string($id) || 1 !== preg_match(self::DOCUMENT_RULE_ID, $id)) {
+                $errors[] = $where.' id: must match [a-z0-9][a-z0-9._:-], at most 100 characters';
+            } else {
+                $where .= \sprintf(' (%s)', $id);
+                if (isset($seen[$id])) {
+                    $errors[] = \sprintf('%s: duplicate rule id "%s"', $where, $id);
+                }
+                $seen[$id] = true;
+            }
+            foreach (array_keys($entry) as $name) {
+                if (!\in_array($name, ['id', 'when', 'then'], true)) {
+                    $errors[] = \sprintf('%s: unknown key "%s"', $where, $name);
+                }
+            }
+
+            $when = null;
+            if (\array_key_exists('when', $entry)) {
+                $when = $this->expression($entry['when'], $where.' when', [], null, new NamedFacts([], document: true), $errors, lenient: false);
+            } else {
+                $errors[] = $where.' when: is missing';
+            }
+
+            $then = $entry['then'] ?? null;
+            $request = \is_array($then) && ['request'] === array_keys($then) ? $then['request'] : null;
+            if (!\is_array($request)) {
+                $errors[] = $where.' then: must hold one "request" map';
+                continue;
+            }
+            $where .= ' then.request';
+            foreach (array_keys($request) as $name) {
+                if (!\in_array($name, ['kind', 'prompt', 'checks', 'retries'], true)) {
+                    $errors[] = \sprintf('%s: unknown parameter "%s"', $where, $name);
+                }
+            }
+            $kind = $request['kind'] ?? null;
+            if (!\is_string($kind) || 1 !== preg_match(WorkKind::PATTERN, $kind)) {
+                $errors[] = $where.': parameter "kind" must be a work kind';
+            }
+            $prompt = $request['prompt'] ?? null;
+            if (!\is_string($prompt) || 1 !== preg_match(self::PROMPT_PATTERN, $prompt)) {
+                $errors[] = $where.': parameter "prompt" must match [a-z][a-z0-9-], at most 40 characters';
+            }
+            $checks = self::checks($request['checks'] ?? null, $where, 'checks', $errors);
+            [$retryOn, $backoffMinutes] = \array_key_exists('retries', $request) ? self::documentRetries($request['retries'], $where, $errors) : [[], []];
+
+            if (\count($errors) === $errorCount && \is_string($id) && null !== $when && \is_string($kind) && \is_string($prompt)) {
+                $rules[] = new DocumentRule($id, $when, $kind, $prompt, $checks, $retryOn, $backoffMinutes);
+            }
+        }
+
+        if ([] !== $errors) {
+            throw new InvalidTemplate($errors);
+        }
+
+        return $rules;
+    }
+
+    /**
+     * @param list<string> $errors
+     *
+     * @return array{list<string>, list<int>} the codes that earn a retry, and the wait before each retry
+     */
+    private static function documentRetries(mixed $given, string $where, array &$errors): array
+    {
+        $on = \is_array($given) ? ($given['on'] ?? null) : null;
+        $backoff = \is_array($given) ? self::backoffMinutes($given['backoffMinutes'] ?? null) : null;
+        if (!\is_array($given) || [] !== array_diff(array_keys($given), ['on', 'backoffMinutes'])
+            || !\is_array($on) || [] === $on || !array_is_list($on)
+            || !array_all($on, static fn (mixed $code): bool => \is_string($code) && '' !== $code)
+            || null === $backoff || [] === $backoff) {
+            $errors[] = $where.': parameter "retries" must hold a non-empty "on" list of codes and a non-empty "backoffMinutes" list of positive integers';
+
+            return [[], []];
+        }
+
+        return [$on, $backoff];
     }
 
     /**
@@ -1142,6 +1250,11 @@ final readonly class TemplateParser
         }
 
         $condition = $this->conditions->get($key);
+        if ($condition instanceof DocumentCondition !== $facts->document) {
+            $errors[] = $where.($facts->document ? ': a document rule takes document conditions only' : ': only a document rule takes this condition');
+
+            return null;
+        }
         $errorCount = \count($errors);
         $declared = [];
         $params = [];

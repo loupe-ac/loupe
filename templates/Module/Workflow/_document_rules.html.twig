@@ -1,0 +1,8 @@
+{#- The app rules that act on a document. They need no template. Props: rules (list<WorkflowRuleView>). -#}
+{% if rules is not empty %}
+<section class="lp-workflow-section" data-workflow-document-rules>
+    <twig:Ds:SectionHeading>{{ 'workflow.settings.document_rules.heading'|trans }}</twig:Ds:SectionHeading>
+    <p class="lp-workspace-desc">{{ 'workflow.settings.document_rules.description'|trans }}</p>
+    {% include '@Workflow/_rule_table.html.twig' with {rules: rules} only %}
+</section>
+{% endif %}

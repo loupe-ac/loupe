@@ -19,7 +19,18 @@ final readonly class CommentWriteGuard
 
     public function lockAndCheck(Comment $comment, string $field): ?DomainErrors
     {
-        if (!$this->comments->lockAndRefreshState($comment)) {
+        return $this->check($comment, $field, $this->comments->lockAndRefreshState($comment));
+    }
+
+    /** For a caller that holds the document row lock already. It takes no lock, so it never raises that one. */
+    public function checkLocked(Comment $comment, string $field): ?DomainErrors
+    {
+        return $this->check($comment, $field, $this->comments->refreshState($comment));
+    }
+
+    private function check(Comment $comment, string $field, bool $found): ?DomainErrors
+    {
+        if (!$found) {
             return new DomainErrors([$field => 'comment.error.not_found']);
         }
         if ($comment->isDeleted) {

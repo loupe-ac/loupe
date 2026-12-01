@@ -63,10 +63,11 @@ final readonly class ShowWorkflowHandler
             }
         }
 
-        foreach ($this->appRules->requests() as $request) {
-            $kinds[$request->kind] ??= ['origin' => RuleOrigin::App, 'rules' => [], 'checks' => []];
-            $kinds[$request->kind]['rules'][] = $request->id;
-            $kinds[$request->kind]['checks'] = array_values(array_unique([...$kinds[$request->kind]['checks'], ...$request->checks]));
+        // A document rule and a request of the app have no card rule, and each has an id, a kind and checks.
+        foreach ([...$this->appRules->documentRules(), ...$this->appRules->requests()] as $entry) {
+            $kinds[$entry->kind] ??= ['origin' => RuleOrigin::App, 'rules' => [], 'checks' => []];
+            $kinds[$entry->kind]['rules'][] = $entry->id;
+            $kinds[$entry->kind]['checks'] = array_values(array_unique([...$kinds[$entry->kind]['checks'], ...$entry->checks]));
         }
 
         return new WorkflowView(

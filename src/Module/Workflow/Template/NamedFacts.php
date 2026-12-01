@@ -19,10 +19,12 @@ final class NamedFacts
     /**
      * @param array<string, mixed>    $sources   the expression of each fact by its name, as the template writes it
      * @param ?list<TemplateValueKey> $valueKeys the value keys the template declares, or null when the rules have no template to check against
+     * @param bool                    $document  true while the parser reads a document rule, which takes document conditions only
      */
     public function __construct(
         public readonly array $sources,
         public readonly ?array $valueKeys = null,
+        public readonly bool $document = false,
     ) {
     }
 }
