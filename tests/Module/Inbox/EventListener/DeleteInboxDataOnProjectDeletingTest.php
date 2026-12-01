@@ -6,6 +6,7 @@ namespace App\Tests\Module\Inbox\EventListener;
 
 use App\Module\Account\Entity\User;
 use App\Module\Inbox\Entity\InboxAccountLogin;
+use App\Module\Inbox\Entity\InboxAccountLoginExpiry;
 use App\Module\Inbox\Entity\InboxAction;
 use App\Module\Inbox\Entity\InboxActionKind;
 use App\Module\Inbox\Entity\InboxAskItem;
@@ -40,7 +41,7 @@ final class DeleteInboxDataOnProjectDeletingTest extends KernelTestCase
 {
     use InboxFixtures;
 
-    private const array TABLES = ['inbox_items', 'inbox_asks', 'inbox_ask_items', 'inbox_item_cards', 'inbox_item_documents', 'inbox_card_watches', 'inbox_card_waits', 'inbox_actions', 'inbox_bridge_outages', 'inbox_openrouter_key_notices', 'inbox_repository_misfits', 'inbox_repository_entry_changes', 'inbox_merge_approval_questions', 'inbox_decisions', 'inbox_decision_seen'];
+    private const array TABLES = ['inbox_items', 'inbox_asks', 'inbox_ask_items', 'inbox_item_cards', 'inbox_item_documents', 'inbox_card_watches', 'inbox_card_waits', 'inbox_actions', 'inbox_bridge_outages', 'inbox_openrouter_key_notices', 'inbox_repository_misfits', 'inbox_repository_entry_changes', 'inbox_merge_approval_questions', 'inbox_decisions', 'inbox_decision_seen', 'inbox_account_login_expiries'];
 
     private EntityManagerInterface $em;
     private Connection $connection;
@@ -157,6 +158,11 @@ final class DeleteInboxDataOnProjectDeletingTest extends KernelTestCase
         $loginAlert = new InboxItem(project: $project, number: 8, kind: InboxItemKind::Wait, title: 'Log in to claude', blocking: true, origin: InboxAskOrigin::Loupe, accountLogin: true);
         $this->em->persist($loginAlert);
         $this->em->persist(new InboxAccountLogin($project, $loginAlert, Uuid::v7(), 'claude', new \DateTimeImmutable('2026-11-30 11:00:00')));
+        $expiryNotice = new InboxItem(project: $project, number: 9, kind: InboxItemKind::Notice, title: 'The login of claude expires', blocking: false, origin: InboxAskOrigin::Loupe);
+        $this->em->persist($expiryNotice);
+        // No statement of the listener names the episode, so its row goes by the cascade of its item.
+        $expiry = new InboxAccountLoginExpiry($project, $expiryNotice, Uuid::v7(), 'claude', new \DateTimeImmutable('2026-11-30 11:00:00'));
+        $this->em->persist($expiry);
         $decision = new InboxDecision($project, $card, 'naming', 'beta', ['alpha'], InboxDecisionMadeBy::Logged);
         $this->em->persist($decision);
         $seen = new InboxDecisionSeen($project, $owner, $card);
@@ -178,6 +184,7 @@ final class DeleteInboxDataOnProjectDeletingTest extends KernelTestCase
             'inbox_merge_approval_questions' => $mergeQuestion,
             'inbox_decisions' => $decision,
             'inbox_decision_seen' => $seen,
+            'inbox_account_login_expiries' => $expiry,
         ]];
     }
 

@@ -87,7 +87,7 @@ final readonly class AccountLoginReconciler
                 return null;
             }
 
-            $followers = $this->followersOf($project);
+            $followers = $this->bridges->findFollowingProjectAsStored($project);
             $failing = $enabled ? self::loginFailing($followers) : [];
             // The requests are read only when an alert opens or can still change.
             $edits = array_any(array_keys($failing), static fn (string $key): bool => !isset($episodes[$key]) || !$episodes[$key]->item->isDismissed());
@@ -144,25 +144,6 @@ final readonly class AccountLoginReconciler
             $this->inboxChanged->pageChanged($project);
         }
         $this->cardTiles->refreshCards($project, array_values($tiles));
-    }
-
-    /**
-     * The bridges that follow the project, as the database holds them now. A caller can have them loaded from before
-     * the heartbeat that this pass answers.
-     *
-     * @return array<string, Bridge> by RFC 4122 bridge id
-     */
-    private function followersOf(Project $project): array
-    {
-        $projectId = $project->requireId()->toRfc4122();
-        $followers = [];
-        foreach ($this->bridges->findOfOwnerAsStored($project->owner) as $bridge) {
-            if (\in_array($projectId, $bridge->projects, true)) {
-                $followers[$bridge->id->toRfc4122()] = $bridge;
-            }
-        }
-
-        return $followers;
     }
 
     /**

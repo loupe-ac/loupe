@@ -122,6 +122,49 @@ class BridgeRepository extends ServiceEntityRepository
         return $ids;
     }
 
+    /**
+     * The expiry dates are stored in one UTC ATOM form, so their text order is their time order. A row with no date
+     * compares as null.
+     *
+     * @return list<string> the ids of the projects that a bridge follows with an account login that expires by the moment
+     */
+    public function findProjectIdsWithAccountLoginExpiringBy(\DateTimeImmutable $moment): array
+    {
+        /** @var list<string> $ids */
+        $ids = $this->getEntityManager()->getConnection()->executeQuery(
+            <<<'SQL'
+                SELECT DISTINCT followed.id
+                FROM bridges, json_array_elements_text(bridges.projects) AS followed(id)
+                WHERE EXISTS (
+                    SELECT 1 FROM json_array_elements(bridges.accounts) AS account
+                    WHERE (account ->> 'loginExpiresAt') COLLATE "C" <= :moment
+                )
+                SQL,
+            ['moment' => $moment->setTimezone(new \DateTimeZone('UTC'))->format(\DATE_ATOM)],
+        )->fetchFirstColumn();
+
+        return $ids;
+    }
+
+    /**
+     * The bridges that follow the project, as the database holds them now. A caller can have them loaded from before
+     * the heartbeat that it answers.
+     *
+     * @return array<string, Bridge> by RFC 4122 bridge id
+     */
+    public function findFollowingProjectAsStored(Project $project): array
+    {
+        $projectId = $project->requireId()->toRfc4122();
+        $followers = [];
+        foreach ($this->findOfOwnerAsStored($project->owner) as $bridge) {
+            if (\in_array($projectId, $bridge->projects, true)) {
+                $followers[$bridge->id->toRfc4122()] = $bridge;
+            }
+        }
+
+        return $followers;
+    }
+
     /** Serialises the name claims of one owner's bridges until the transaction ends. */
     public function lockNamesForWrite(string $ownerId): void
     {

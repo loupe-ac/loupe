@@ -26,12 +26,19 @@ func anyTemporary(results []accountResult) bool {
 
 // recheckLoop checks the failing accounts again, until ctx ends. Each wait
 // starts after the last check ends. A kick checks nothing, and starts a new
-// wait for the answer of a reload.
+// wait for the answer of a reload. The end of a wait also reads the end of each
+// login when that read is due, and a dropped read stays due. One goroutine runs
+// both, so an older answer never replaces a newer one.
 func (r *router) recheckLoop(ctx context.Context) {
-	after := r.recheckAfter
+	after, now := r.recheckAfter, r.expiryNow
 	if after == nil {
 		after = time.After
 	}
+	if now == nil {
+		now = time.Now
+	}
+	// The check at the start just read each end.
+	readAt := now()
 	for {
 		r.mu.Lock()
 		wait := accountRecheckInterval
@@ -44,6 +51,11 @@ func (r *router) recheckLoop(ctx context.Context) {
 			return
 		case <-after(wait):
 			r.recheckAccounts(ctx)
+			if loginReadDue(readAt, now()) {
+				if kept, _ := r.refreshLoginExpiries(ctx); kept {
+					readAt = now()
+				}
+			}
 		case <-r.recheckKick:
 		}
 	}
@@ -85,12 +97,14 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 			delete(r.loginHolds, name)
 		}
 	}
+	expiries := set.LoginExpiries()
+	nextEnds := nextExpiries(expiries, set.DeclaredAccounts(), results)
 	// A healed account is not checked again, so its timeout must not keep the
 	// short wait. This stays above the return for an unchanged state.
 	r.recheckSoon = anyTemporary(slices.DeleteFunc(slices.Clone(results), func(a accountResult) bool {
 		return nextOff[a.name].Reason == "" && len(nextProjects[a.name]) == 0
 	}))
-	if maps.Equal(off, nextOff) && maps.Equal(causes, next) && maps.EqualFunc(projects, nextProjects, maps.Equal) {
+	if maps.Equal(off, nextOff) && maps.Equal(causes, next) && maps.EqualFunc(projects, nextProjects, maps.Equal) && sameExpiries(expiries, nextEnds) {
 		r.mu.Unlock()
 
 		return false
@@ -98,6 +112,7 @@ func (r *router) recheckAccounts(ctx context.Context) bool {
 	// The projects go first, so an account that heals shows no failing project
 	// as ready in between.
 	set.SetProjectProblems(nextProjects)
+	set.SetLoginExpiries(nextEnds)
 	set.SetAccountCauses(next)
 	set.SetAccountProblems(nextOff)
 	// A hold that ended frees the resumes that waited for it.

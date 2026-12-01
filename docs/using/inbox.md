@@ -969,6 +969,47 @@ works. It closes it as **cancelled** when the account fails for another cause,
 or the bridge no longer reports it. It also does this when the bridge no longer
 follows the project, or when you switch the inbox off.
 
+### A login near its expiry
+
+The login of an agent account can have an expiry date. 3 days before that date,
+Loupe opens a [notice](#notices), titled such as "The login of claude-worker on
+bridge macbook expires on 2026-12-19". The date is in UTC. The notice sends the
+same [push notification](notifications.md) as any other notice. The bridge must
+report the date, which needs a CLI newer than 2.10.3. A Codex account has no
+date.
+
+Each project that the bridge follows gets its own notice for the account. An
+account of the same name on another bridge gets its own notice too. The notice
+links no card and takes no answer. You can dismiss it, and an agent cannot
+withdraw it.
+
+The notice names the date and the time. To renew the login, do these steps on
+the machine of that bridge:
+
+1. Run [`loupe bridge accounts`](../reference/cli.md#loupe-bridge-accounts), and follow its fix line.
+2. Run `loupe bridge reload`. Without the reload, the bridge reads a new date only once a day.
+
+The text of the notice changes when the date changes. When the date passes and
+the notice is still open, the text says that the login expired on that date. A
+bridge that goes quiet keeps its notice open.
+
+A check of an account can fail before it reads the date, such as just after the
+bridge restarts. The bridge then reports the account as failing with no date.
+Loupe leaves the notice as it is, open or dismissed, until the bridge reports a
+date again or one of the cases below occurs. Such a report opens no new notice.
+
+Loupe closes the notice as **resolved** when the bridge reports a date more
+than 3 days ahead. It closes it as **cancelled** in these cases:
+
+- The login failed, and the [login alert](#login-alerts-of-bridge-accounts) takes the place of the notice.
+- The bridge reports no date for an account that does not fail, or no longer reports the account.
+- The bridge no longer follows the project.
+- You switch the inbox off.
+
+After you dismiss the notice, Loupe opens no new one for the account until one
+of these cases occurs, or the date moves more than 3 days ahead. Loupe checks
+the dates each minute, and at once when a heartbeat changes one.
+
 ### Items from the API
 
 A script with an [API key](api-keys.md) can put one question, to-do or notice in

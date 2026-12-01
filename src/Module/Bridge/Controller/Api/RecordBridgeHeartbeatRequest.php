@@ -383,6 +383,10 @@ final class RecordBridgeHeartbeatRequest
             if ($failing && true === $account->temporary) {
                 $row['temporary'] = true;
             }
+            $loginExpiresAt = $account->storedLoginExpiresAt();
+            if (null !== $loginExpiresAt) {
+                $row['loginExpiresAt'] = $loginExpiresAt;
+            }
 
             return $row;
         }, array_values($this->accounts));

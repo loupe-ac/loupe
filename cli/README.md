@@ -2214,8 +2214,11 @@ The command exits with status 1 when the file does not load, and 0 otherwise.
 `loupe bridge accounts` lists the accounts of each running bridge. For a Claude
 Code account whose login expired, it prints the command that logs it in again.
 A run that fails on such a login hands its work back, and the bridge holds the
-account. A recheck and a small probe run bring it back. It needs a CLI newer
-than 2.10.3. See [Expired logins](../docs/extending/cli-bridge.md#expired-logins).
+account. A recheck and a small probe run bring it back. The command needs a CLI
+newer than 2.10.3. For a login that ends within 3 days, or has ended, it prints
+the expiry date and the same login command. Run `loupe bridge reload` after that
+login, because the new date of a ready account can wait for the daily check. See
+[Expired logins](../docs/extending/cli-bridge.md#expired-logins).
 
 ### `loupe bridge check --project <slug> --json`
 

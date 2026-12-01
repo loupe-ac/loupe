@@ -112,6 +112,20 @@ type LoginProber interface {
 	ProbeLogin(ctx context.Context, spec CheckSpec) *Problem
 }
 
+// LoginExpiry is what a check read about the end of a login. Read says the
+// check read the status of the login. A zero At then says the status names no
+// end.
+type LoginExpiry struct {
+	Read bool
+	At   time.Time
+}
+
+// LoginExpiryChecker is a harness whose check also reads when the login ends.
+// CheckWithExpiry is Check with that answer, from the same commands.
+type LoginExpiryChecker interface {
+	CheckWithExpiry(ctx context.Context, spec CheckSpec) ([]Problem, LoginExpiry)
+}
+
 // Spec is one run. An empty Model, Effort, PermissionMode or Schema passes no
 // flag.
 // Env is the environment of a worker, and the variables a launch script sets.

@@ -294,10 +294,7 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 	}
 
 	// A failing account turns off its entries, and never stops the start.
-	accounts := checkAccounts(cmd.Context(), set)
-	set.SetAccountCauses(accountCauses(accounts))
-	set.SetAccountProblems(accountsOff(accounts))
-	set.SetProjectProblems(projectsOff(accounts))
+	accounts := checkAtStart(cmd.Context(), set)
 
 	r := newBridgeRouter(bl, bridgeID, accounts)
 	r.control = control
@@ -334,6 +331,18 @@ func runBridgeOn(cmd *cobra.Command, o bridgeRunOptions, defaults rules.Defaults
 	warnAccountsOff(r.log, accounts)
 
 	return subscribe(cmd, cfg, r)
+}
+
+// checkAtStart checks the accounts of the set of a bridge that starts, and puts
+// the results on the set.
+func checkAtStart(ctx context.Context, set *rules.Set) []accountResult {
+	accounts := checkAccounts(ctx, set)
+	set.SetAccountCauses(accountCauses(accounts))
+	set.SetAccountProblems(accountsOff(accounts))
+	set.SetProjectProblems(projectsOff(accounts))
+	set.SetLoginExpiries(nextExpiries(nil, set.DeclaredAccounts(), accounts))
+
+	return accounts
 }
 
 // newBridgeRouter is the router of a bridge that starts with the account checks
@@ -908,7 +917,7 @@ func (r *router) status() statusResult {
 		CodexPlugins: r.codexHomeReports(),
 	}
 	set := r.rules()
-	res.Accounts = statusAccounts(set, set.AccountsOff(), set.AccountCauses(), set.ProjectsOff())
+	res.Accounts = statusAccounts(set, set.AccountsOff(), set.AccountCauses(), set.ProjectsOff(), set.LoginExpiries())
 	res.Repositories, res.RepositoryFetches = repositorySummary(set)
 	if g := currentBridgeGate(); g != nil && g.expired() {
 		res.Login = loginExpired

@@ -424,6 +424,9 @@ type Set struct {
 	// accountCauses maps a failing account to the cause the heartbeat names,
 	// and holds no entry for any other failure. mu guards it.
 	accountCauses map[string]string
+	// loginExpiries maps an account to the end of its login, as the last check
+	// that read one gave it. mu guards it.
+	loginExpiries map[string]time.Time
 	// projectsOff maps an account to the projects it failed its check for,
 	// and each project to the failure. A failed project turns off the work of
 	// that project on the account, and no other work.
@@ -939,6 +942,22 @@ func (s *Set) AccountCauses() map[string]string {
 	defer s.mu.RUnlock()
 
 	return maps.Clone(s.accountCauses)
+}
+
+// SetLoginExpiries gives each account of m the end of its login. It turns no
+// account on or off.
+func (s *Set) SetLoginExpiries(m map[string]time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loginExpiries = maps.Clone(m)
+}
+
+// LoginExpiries maps an account to the end of its login, when one is known.
+func (s *Set) LoginExpiries() map[string]time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return maps.Clone(s.loginExpiries)
 }
 
 // TurnAccountOff turns off one account after the checks, for a reason and a

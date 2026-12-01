@@ -43,7 +43,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  *
  * The switches of the card waits do not gate this notice. Before the outage case it
  * runs the login case of AccountLoginReconciler, because the notice leaves out the
- * work that a login alert holds. After it, it runs the account limit case of AccountLimitReconciler.
+ * work that a login alert holds, and the expiry case of AccountLoginExpiryReconciler,
+ * which yields to that alert. After it, it runs the account limit case of AccountLimitReconciler.
  */
 final readonly class BridgeOutageReconciler
 {
@@ -60,6 +61,7 @@ final readonly class BridgeOutageReconciler
         private InboxChangedPublisher $inboxChanged,
         private InboxAvailability $inbox,
         private AccountLoginReconciler $accountLogins,
+        private AccountLoginExpiryReconciler $accountLoginExpiries,
         private AccountLimitReconciler $accountLimits,
         private TranslatorInterface $translator,
         private ClockInterface $clock,
@@ -76,6 +78,7 @@ final readonly class BridgeOutageReconciler
     public function reconcile(Project $project): void
     {
         $this->accountLogins->reconcile($project);
+        $this->accountLoginExpiries->reconcile($project);
 
         $outcome = $this->em->wrapInTransaction(function () use ($project): ?bool {
             $this->em->lock($project, LockMode::PESSIMISTIC_WRITE);

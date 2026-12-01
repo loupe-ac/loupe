@@ -73,7 +73,7 @@ final readonly class ProjectBridgeResponse
         #[OA\Property(format: 'date-time', nullable: true)]
         public ?string $workerPoolsReportedAt,
 
-        #[OA\Property(description: 'Each account the bridge checked, with `name`, `harness`, `state`, `reason`, `used`, `temporary`, `projectFailure`, `projectFailureTemporary` and `otherFailedProjects`. `projectFailure` is the reason the account fails for this project, and `otherFailedProjects` counts the other projects it fails for, without naming them. `temporary` is true when the failed check of the whole account only timed out, and `projectFailureTemporary` says the same of `projectFailure`. The bridge runs such a check again by itself. Null when the bridge reported none.', type: 'array', items: new OA\Items(type: 'object', additionalProperties: true), nullable: true)]
+        #[OA\Property(description: 'Each account the bridge checked, with `name`, `harness`, `state`, `reason`, `used`, `temporary`, `projectFailure`, `projectFailureTemporary` and `otherFailedProjects`. `projectFailure` is the reason the account fails for this project, and `otherFailedProjects` counts the other projects it fails for, without naming them. `temporary` is true when the failed check of the whole account only timed out, and `projectFailureTemporary` says the same of `projectFailure`. The bridge runs such a check again by itself. An account whose bridge reports when its login expires also has `loginExpiresAt`, in UTC. Null when the bridge reported none.', type: 'array', items: new OA\Items(type: 'object', additionalProperties: true), nullable: true)]
         public ?array $accounts,
 
         #[OA\Property(format: 'date-time', nullable: true)]

@@ -51,7 +51,7 @@ func TestLoginGateWaitsQuietlyThenResumes(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var out bytes.Buffer
+	var out syncBuffer
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -124,12 +124,11 @@ func TestLoginGateWaitsQuietlyThenResumes(t *testing.T) {
 		}
 	}
 
+	// A call can return before the watcher writes this line.
+	eventually(t, "the login_resumed line", func() bool { return strings.Contains(out.String(), `"event":"login_resumed"`) })
 	log := out.String()
 	if n := strings.Count(log, `"event":"login_expired"`); n != 1 {
 		t.Fatalf("login_expired logged %d times, want 1:\n%s", n, log)
-	}
-	if !strings.Contains(log, `"event":"login_resumed"`) {
-		t.Fatalf("no login_resumed line:\n%s", log)
 	}
 	if notices.Load() != 1 {
 		t.Fatalf("notices = %d, want 1", notices.Load())
@@ -163,7 +162,7 @@ func TestLoginGateIgnoresALateErrorFromThePriorLogin(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(`{"login":"new"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var out bytes.Buffer
+	var out syncBuffer
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 

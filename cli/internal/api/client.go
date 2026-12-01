@@ -825,6 +825,9 @@ type AccountReport struct {
 	Reason  string `json:"reason,omitempty"`
 	// Cause is CauseLogin for a failing account that a new login mends.
 	Cause string `json:"cause,omitempty"`
+	// LoginExpiresAt is the end of the login, in RFC 3339 form, UTC, with no
+	// fraction. It is empty when no check read one, and for a Codex account.
+	LoginExpiresAt string `json:"loginExpiresAt,omitempty"`
 	// Temporary says the checks only ran out of time, so a later one can pass.
 	Temporary bool `json:"temporary,omitempty"`
 	// Used is false for an account no rule runs on.

@@ -259,6 +259,8 @@ func (r *router) swap(b built, seq uint64) reloadResult {
 	}
 	envallow.SetPass(set.PassEnv())
 	r.settleHoldsLocked(set, b.holds)
+	// No other check writes during a reload, so the ends of old are final.
+	set.SetLoginExpiries(nextExpiries(carriedExpiries(old, set), set.DeclaredAccounts(), b.accounts))
 	r.set.Store(set)
 	r.claimWaits.reset()
 	r.hookRunner.setHooks(b.hooks)

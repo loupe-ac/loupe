@@ -24,18 +24,30 @@ const checkTimeout = 10 * time.Second
 // start, so a check of either would stop a worker that runs. Of auth status it
 // reads loggedIn and loginExpiresAt alone, because other fields name the person.
 func (h Harness) Check(ctx context.Context, spec harness.CheckSpec) []harness.Problem {
+	problems, _ := h.CheckWithExpiry(ctx, spec)
+
+	return problems
+}
+
+// CheckWithExpiry is Check, and also gives the end of the login that the same
+// auth status names.
+func (h Harness) CheckWithExpiry(ctx context.Context, spec harness.CheckSpec) ([]harness.Problem, harness.LoginExpiry) {
 	env := envfile.Overlay(envallow.EnvironWith(envallow.HarnessClaude, spec.Pass), spec.Env)
 	slugs := slices.Sorted(maps.Keys(spec.Projects))
 	binaries, loginDir, lookErr := h.binaries(env, slugs, spec.Projects)
 	if len(binaries) == 0 {
-		return []harness.Problem{{Reason: "claude is not on PATH", Detail: lookErr.Error()}}
+		return []harness.Problem{{Reason: "claude is not on PATH", Detail: lookErr.Error()}}, harness.LoginExpiry{}
 	}
 	var problems []harness.Problem
+	var expiry harness.LoginExpiry
 	out, err := runCheck(ctx, binaries[firstKey(binaries, slugs)], loginDir, env, "auth", "status")
 	if err != nil {
 		problems = append(problems, loginProblem(err, spec.ConfigDir))
-	} else if problem := statusProblem(out, time.Now(), spec.ConfigDir); problem != nil {
-		problems = append(problems, *problem)
+	} else {
+		var problem *harness.Problem
+		if problem, expiry = readStatus(out, time.Now(), spec.ConfigDir); problem != nil {
+			problems = append(problems, *problem)
+		}
 	}
 	for _, slug := range slugs {
 		if _, ok := binaries[slug]; !ok {
@@ -43,7 +55,7 @@ func (h Harness) Check(ctx context.Context, spec harness.CheckSpec) []harness.Pr
 		}
 	}
 
-	return problems
+	return problems, expiry
 }
 
 // binaries finds the claude of each project. A worker starts in its project
@@ -101,26 +113,35 @@ func loginProblem(err error, configDir string) harness.Problem {
 // ReasonLoginExpired is the reason of a login past its time limit.
 const ReasonLoginExpired = "login expired"
 
-// statusProblem reads the answer of an auth status that exited 0. An answer
-// that does not read leaves the exit status to decide.
-func statusProblem(out []byte, now time.Time, configDir string) *harness.Problem {
-	var status struct {
+// readStatus reads the answer of an auth status that exited 0. An answer that
+// does not read leaves the exit status to decide, and says nothing about the
+// end of the login. So does an end that is no date.
+func readStatus(out []byte, now time.Time, configDir string) (*harness.Problem, harness.LoginExpiry) {
+	var status *struct {
 		LoggedIn       *bool   `json:"loggedIn"`
 		LoginExpiresAt *string `json:"loginExpiresAt"`
 	}
-	if json.Unmarshal(out, &status) != nil {
-		return nil
+	if json.Unmarshal(out, &status) != nil || status == nil {
+		return nil, harness.LoginExpiry{}
 	}
-	if status.LoggedIn != nil && !*status.LoggedIn {
-		return &harness.Problem{Reason: "not logged in", Detail: loginDetail(configDir), Cause: harness.CauseLogin}
-	}
+	expiry := harness.LoginExpiry{Read: true}
 	if status.LoginExpiresAt != nil {
-		if at, err := time.Parse(time.RFC3339, *status.LoginExpiresAt); err == nil && !at.After(now) {
-			return &harness.Problem{Reason: ReasonLoginExpired, Detail: loginDetail(configDir), Cause: harness.CauseLogin}
+		at, err := time.Parse(time.RFC3339, *status.LoginExpiresAt)
+		if err != nil {
+			expiry.Read = false
+		} else {
+			// The bridge sends whole seconds, so a new fraction is no change.
+			expiry.At = at.UTC().Truncate(time.Second)
 		}
 	}
+	if status.LoggedIn != nil && !*status.LoggedIn {
+		return &harness.Problem{Reason: "not logged in", Detail: loginDetail(configDir), Cause: harness.CauseLogin}, expiry
+	}
+	if !expiry.At.IsZero() && !expiry.At.After(now) {
+		return &harness.Problem{Reason: ReasonLoginExpired, Detail: loginDetail(configDir), Cause: harness.CauseLogin}, expiry
+	}
 
-	return nil
+	return nil, expiry
 }
 
 // probeTimeout bounds the probe run, which waits for an answer of the model.

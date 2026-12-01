@@ -29,6 +29,7 @@ use App\Module\Bridge\ValueObject\WorkerRunState;
 use App\Module\Bridge\ValueObject\WorkRequestState;
 use App\Module\Bridge\ValueObject\WorkSubject;
 use App\Module\Inbox\Entity\InboxAccountLogin;
+use App\Module\Inbox\Entity\InboxAccountLoginExpiry;
 use App\Module\Inbox\Entity\InboxAction;
 use App\Module\Inbox\Entity\InboxActionKind;
 use App\Module\Inbox\Entity\InboxAsk;
@@ -46,12 +47,14 @@ use App\Module\Inbox\Entity\InboxItemState;
 use App\Module\Inbox\Entity\InboxRepositoryEntryChange;
 use App\Module\Inbox\Entity\InboxReview;
 use App\Module\Inbox\Entity\InboxReviewVerdict;
+use App\Module\Inbox\Repository\InboxAccountLoginExpiryRepository;
 use App\Module\Inbox\Repository\InboxAccountLoginRepository;
 use App\Module\Inbox\Repository\InboxActionRepository;
 use App\Module\Inbox\Repository\InboxBridgeOutageRepository;
 use App\Module\Inbox\Repository\InboxItemRepository;
 use App\Module\Inbox\Repository\InboxRepositoryEntryChangeRepository;
 use App\Module\Inbox\Repository\InboxReviewRepository;
+use App\Module\Inbox\Service\AccountLoginExpiryText;
 use App\Module\Inbox\Service\AccountLoginText;
 use App\Module\Inbox\Service\InboxSearchIndexer;
 use App\Module\Inbox\Service\MarkdownLiteral;
@@ -111,6 +114,8 @@ final readonly class DevInboxSeeder implements DevSeederInterface
         private RepositoryEntryChangeText $entryChangeText,
         private InboxAccountLoginRepository $inboxAccountLogins,
         private AccountLoginText $accountLoginText,
+        private InboxAccountLoginExpiryRepository $inboxAccountLoginExpiries,
+        private AccountLoginExpiryText $accountLoginExpiryText,
 
         #[Autowire(param: 'kernel.default_locale')]
         private string $locale,
@@ -163,6 +168,8 @@ final readonly class DevInboxSeeder implements DevSeederInterface
             ...$this->seedRepositoryEntryChanges($context, $project, $owner),
             // After them, for the same reason.
             $this->seedLoginAlert($context, $project, $owner, $checkout),
+            // After the alert, which stores the bridge and writes its account rows again on each run.
+            $this->seedLoginExpiryNotice($context, $project),
         ];
         $this->em->flush();
 
@@ -606,6 +613,35 @@ final readonly class DevInboxSeeder implements DevSeederInterface
 
         if (!$this->inboxAccountLogins->findOneBy(['item' => $item]) instanceof InboxAccountLogin) {
             $episode = new InboxAccountLogin($project, $item, $bridgeId, $account, $context->at(150));
+            $episode->endedAt = $item->closedAt;
+            $this->em->persist($episode);
+        }
+
+        return $item;
+    }
+
+    /**
+     * A second account of the bridge of the login alert, whose login expires in two days, and its open notice, in
+     * the shape AccountLoginExpiryReconciler stores. Each run moves the date, so an open notice follows it.
+     */
+    private function seedLoginExpiryNotice(SeedContext $context, Project $project): InboxItem
+    {
+        $bridge = $this->bridges->findOneBy(['id' => DevSeedId::of('bridge/bridge/login-expired')])
+            ?? throw new \LogicException('The login alert stores its bridge first.');
+        $account = 'claude-night';
+        $expiresAt = $context->now->setTimezone(new \DateTimeZone('UTC'))->modify('+2 days');
+        $bridge->accounts = [...($bridge->accounts ?? []), ['name' => $account, 'harness' => 'claude-code', 'state' => 'ready', 'reason' => null, 'used' => true, 'kinds' => [], 'loginExpiresAt' => $expiresAt->format(\DATE_ATOM)]];
+
+        $title = $this->accountLoginExpiryText->title($account, $bridge->label, $expiresAt, $context->now);
+        $body = $this->accountLoginExpiryText->body($account, $bridge->label, $expiresAt, $context->now);
+        $item = $this->item($context, 'account-login-expiry', $project, InboxItemKind::Notice, $title, false, 100, ['body' => $body], origin: InboxAskOrigin::Loupe);
+        if (InboxItemState::Open === $item->state) {
+            $item->title = $title;
+            $item->body = $body;
+        }
+
+        if (!$this->inboxAccountLoginExpiries->findOneBy(['item' => $item]) instanceof InboxAccountLoginExpiry) {
+            $episode = new InboxAccountLoginExpiry($project, $item, $bridge->id, $account, $context->at(100));
             $episode->endedAt = $item->closedAt;
             $this->em->persist($episode);
         }

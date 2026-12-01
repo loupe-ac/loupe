@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/loupe-ac/loupe/cli/internal/rules"
 )
@@ -66,7 +67,7 @@ func TestStatusAccountsReadsTheConfigFolderOfTheBridge(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "/home/me/.claude-bridge")
 	set, _ := loadRules(t, workRules, rules.Defaults{})
 
-	got := statusAccounts(set, map[string]rules.Failure{"claude": {Reason: "login expired"}}, map[string]string{"claude": "login"}, nil)
+	got := statusAccounts(set, map[string]rules.Failure{"claude": {Reason: "login expired"}}, map[string]string{"claude": "login"}, nil, nil)
 
 	if len(got) != 1 || got[0].ConfigDir != "/home/me/.claude-bridge" {
 		t.Fatalf("accounts = %+v", got)
@@ -119,7 +120,7 @@ func TestBridgeAccountsExplainsAnOlderBridge(t *testing.T) {
 
 func TestAStatusAnswerWithNoAccountKeepsTheKey(t *testing.T) {
 	set, _ := loadRules(t, workRules, rules.Defaults{})
-	body, err := json.Marshal(statusResult{Accounts: statusAccounts(set, nil, nil, nil)[:0]})
+	body, err := json.Marshal(statusResult{Accounts: statusAccounts(set, nil, nil, nil, nil)[:0]})
 	if err != nil || !strings.Contains(string(body), `"accounts":[]`) {
 		t.Fatalf("body = %s, err = %v", body, err)
 	}
@@ -162,5 +163,91 @@ func TestBridgeAccountsChecksTheRuleFileWithNoBridge(t *testing.T) {
 
 	if _, err := runBridgeAccounts(t, "--rules", filepath.Join(dir, "none.yaml")); err == nil {
 		t.Fatal("a missing rule file passed")
+	}
+}
+
+func TestAStatusAccountWithALoginDateCarriesItsConfigFolder(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "/home/me/.claude-bridge")
+	set, _ := loadRules(t, workRules, rules.Defaults{})
+
+	got := statusAccounts(set, nil, nil, nil, map[string]time.Time{"claude": oldExpiry})
+
+	if len(got) != 1 || got[0].ConfigDir != "/home/me/.claude-bridge" || !got[0].LoginExpiresAt.Equal(oldExpiry) {
+		t.Fatalf("accounts = %+v", got)
+	}
+}
+
+func TestPrintAccountsWarnsOfALoginThatEndsWithinThreeDays(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	fix := "    Fix: CLAUDE_CONFIG_DIR=~/.claude-worker claude auth login\n"
+	for name, tc := range map[string]struct {
+		account    statusAccount
+		want       string
+		held, soon bool
+	}{
+		"in three days":     {statusAccount{LoginExpiresAt: now.Add(72 * time.Hour)}, "    Login expiry date: 2026-12-04T12:00:00Z\n" + fix, false, true},
+		"later":             {statusAccount{LoginExpiresAt: now.Add(72*time.Hour + time.Second)}, "", false, false},
+		"past":              {statusAccount{LoginExpiresAt: now.Add(-time.Hour)}, "    Login expiry date: 2026-12-01T11:00:00Z\n" + fix, false, true},
+		"no date":           {statusAccount{}, "", false, false},
+		"codex":             {statusAccount{Harness: "codex", LoginExpiresAt: now}, "", false, false},
+		"waits, date past":  {statusAccount{Reason: "login expired", Cause: "login", LoginExpiresAt: now}, "    Login expiry date: 2026-12-01T12:00:00Z\n" + fix, true, false},
+		"waits, date later": {statusAccount{Reason: "login expired", Cause: "login", LoginExpiresAt: now.Add(96 * time.Hour)}, fix, true, false},
+		"waits, no date":    {statusAccount{Reason: "login expired", Cause: "login"}, fix, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := tc.account
+			a.Name, a.ConfigDir = "claude", "/home/me/.claude-worker"
+			if a.Harness == "" {
+				a.Harness = "claude-code"
+			}
+			var out bytes.Buffer
+
+			held, soon := printAccounts(&out, []statusAccount{a}, "/home/me", now)
+
+			_, rest, _ := strings.Cut(out.String(), "\n")
+			if rest != tc.want || held != tc.held || soon != tc.soon {
+				t.Fatalf("held = %v, soon = %v, rest = %q", held, soon, rest)
+			}
+		})
+	}
+}
+
+func TestBridgeAccountsAsksForAReloadAfterTheLoginOfAnExpiringAccount(t *testing.T) {
+	shortConfigHome(t)
+	res := validStatus("laptop")
+	ends := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	res.Accounts = []statusAccount{{Name: "claude", Harness: "claude-code", LoginExpiresAt: ends}}
+	fakeBridge(t, "rules.yaml", statusOps(res))
+
+	out, err := runBridgeAccounts(t)
+
+	want := "laptop\n  claude (claude-code): ready\n    Login expiry date: " + ends.Format(time.RFC3339) + "\n    Fix: env -u CLAUDE_CONFIG_DIR claude auth login\n\n" +
+		"After you log in, run `loupe bridge reload`. Without it, a failing account comes back within 5 minutes, but the new date of a ready account can wait for the daily check.\n"
+	if err != nil || out != want {
+		t.Fatalf("err = %v, out = %q", err, out)
+	}
+}
+
+func TestBridgeAccountsWithNoBridgeShowsAnExpiringLogin(t *testing.T) {
+	shortConfigHome(t)
+	bin := t.TempDir()
+	ends := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	body := "#!/bin/sh\necho '{\"loggedIn\":true,\"loginExpiresAt\":\"" + ends.Format(time.RFC3339) + "\"}'\n"
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rules.yaml")
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(workRules, "{dir}", dir)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := runBridgeAccounts(t, "--rules", path)
+
+	want := "    Login expiry date: " + ends.Format(time.RFC3339) + "\n    Fix: env -u CLAUDE_CONFIG_DIR claude auth login\n\nAfter you log in, start the bridge with `loupe bridge run -d`.\n"
+	if err != nil || !strings.HasSuffix(out, want) {
+		t.Fatalf("err = %v, out = %q", err, out)
 	}
 }
