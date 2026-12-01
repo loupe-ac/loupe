@@ -76,6 +76,7 @@ final readonly class DocumentRunWriteGuard implements DocumentWriteGuard
     /**
      * A run credential names no work until the run is reported. Refusing every such call would stop card
      * workers, so the guard refuses it only where it could be a stale document run: a document with a live run.
+     * The refusal asks for another try, because a healthy worker passes once its report arrives.
      */
     private function admitUnreported(DocumentSnapshot $document): ?string
     {
@@ -84,7 +85,7 @@ final readonly class DocumentRunWriteGuard implements DocumentWriteGuard
             static fn (WorkflowRuleState $state): bool => DocumentRuleOutcome::Live === $state->outcome,
         );
 
-        return $live ? $this->refused(self::RUN_STOPPED, $document, null) : null;
+        return $live ? $this->refused(self::RUN_UNVERIFIED, $document, null) : null;
     }
 
     /**

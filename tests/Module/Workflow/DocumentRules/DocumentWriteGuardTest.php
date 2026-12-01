@@ -140,10 +140,10 @@ final class DocumentWriteGuardTest extends KernelTestCase
         self::assertSame(DocumentWriteGuard::RUN_STOPPED, $this->admit(null));
     }
 
-    public function test_an_unreported_run_is_stopped_only_where_a_document_run_is_live(): void
+    public function test_an_unreported_run_must_call_again_only_where_a_document_run_is_live(): void
     {
         $this->caller = new CallerRequest(null, null, null);
-        self::assertSame(DocumentWriteGuard::RUN_STOPPED, $this->admit(null));
+        self::assertSame(DocumentWriteGuard::RUN_UNVERIFIED, $this->admit(null));
 
         $this->world->covered = true;
         $this->pass();
