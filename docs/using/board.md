@@ -1251,8 +1251,9 @@ so a page past the end reads as an empty list. The answer carries `page`,
 `perPage`, `total` and `hasMore`. `total` counts every card the filters match,
 not the cards on the page, so keep reading while `hasMore` is true.
 
-Each row is a summary: `cardId`, `number`, `title`, `type`, `status`,
-`reporter`, `parentCardId` and `updatedAt`. Pass `full` to get the Markdown body, the pull
+Each row is a summary: `cardId`, `url`, `number`, `title`, `type`, `status`,
+`reporter`, `parentCardId`, `updatedAt` and `state`. `url` is the link to the
+card page. Pass `full` to get the Markdown body, the pull
 request and document links, the full feedback items, and `relatedCards` as well. A full page
 is much larger, so read the board as summaries and call `card_get` for the card
 you want.

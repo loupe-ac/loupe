@@ -120,6 +120,26 @@ final class CardPayloadFieldsTest extends KernelTestCase
         self::assertArrayHasKey('body', $big['rows'][0]);
     }
 
+    public function test_the_list_row_links_each_card_and_does_not_load_the_project(): void
+    {
+        $this->em->clear();
+        $repository = self::getContainer()->get(CardRepository::class);
+        self::assertInstanceOf(CardRepository::class, $repository);
+        $cards = $repository->findBy(['project' => $this->project->id], ['number' => 'ASC']);
+        // Guard: a project that is loaded already would hide a load.
+        self::assertTrue($this->em->isUninitializedObject($cards[0]->project));
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $queries->reset();
+
+        $rows = $this->payload->forCardList($cards);
+
+        self::assertStringEndsWith('/projects/'.$this->project->id.'/board/cards/'.$cards[0]->id, $rows[0]['url'] ?? '');
+        self::assertTrue($this->em->isUninitializedObject($cards[0]->project));
+        $statements = array_column(array_merge(...array_values($queries->getData())), 'sql');
+        self::assertSame([], $this->reading(array_map(strval(...), $statements), 'projects'));
+    }
+
     /**
      * @param list<string> $sql
      *

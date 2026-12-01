@@ -152,7 +152,7 @@ The workflow of the board checks a card after each move. When a rule of its temp
 
 You make the link by hand, in two steps. Nothing automates any of them.
 
-1. Put the card's URL in the pull request body. A card page is at `<instance>/projects/<projectId>/board/cards/<cardId>`. The last segment is the UUID, never the number. `project_current` returns the project id.
+1. Put the card's URL in the pull request body. Take it from the `url` of `card_get` or `card_create`.
 2. Call `card_update` as soon as you open the pull request, draft included, with its URL in `pullRequestUrls`.
 
 `pullRequestUrls` replaces the whole set. Read the card with `card_get` first, and send the URLs it already holds with the new one.

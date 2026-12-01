@@ -394,9 +394,9 @@ without a conflict resolution. Any other later commit stops the run as
 `not ready`.
 
 Each prompt carries `{projectId}` and the Loupe instance. The implementation
-skill uses both to build the card link in the pull request body. Without the
-instance line, the body names `Loupe card <number>` instead. `cli/README.md`
-describes every field and placeholder.
+skill takes the card link in the pull request body from the `url` of
+`card_get` or `card_create`. `cli/README.md` describes every field and
+placeholder.
 
 ## Permissions
 

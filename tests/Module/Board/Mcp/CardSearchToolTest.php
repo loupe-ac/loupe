@@ -9,6 +9,7 @@ use App\Module\Board\Command\SearchBoardHandler;
 use App\Module\Board\Mcp\CardCreateTool;
 use App\Module\Board\Mcp\CardSearchTool;
 use App\Module\Board\Mcp\CardUpdateTool;
+use App\Module\Project\Entity\Project;
 use App\Tests\Support\McpTokenScenario;
 use Doctrine\ORM\EntityManagerInterface;
 use Mcp\Exception\ToolCallException;
@@ -229,14 +230,16 @@ final class CardSearchToolTest extends KernelTestCase
 
     public function test_a_row_is_the_same_summary_card_list_returns(): void
     {
-        $this->boardWith('card-search-summary');
+        $project = $this->boardWith('card-search-summary');
 
         $row = ($this->tool)('mailpit')['cards'][0];
 
         self::assertSame(
-            ['cardId', 'number', 'title', 'type', 'status', 'reporter', 'parentCardId', 'updatedAt', 'state'],
+            ['cardId', 'url', 'number', 'title', 'type', 'status', 'reporter', 'parentCardId', 'updatedAt', 'state'],
             array_keys($row),
         );
+        self::assertStringEndsWith('/projects/'.$project->id.'/board/cards/'.$row['cardId'], $row['url']);
+        self::assertStringStartsWith('http', $row['url']);
     }
 
     public function test_a_page_is_cut_from_the_matches_and_total_counts_them_all(): void
@@ -324,13 +327,16 @@ final class CardSearchToolTest extends KernelTestCase
         self::assertLessThanOrEqual(1, \count($reads));
     }
 
-    private function boardWith(string $label): void
+    private function boardWith(string $label): Project
     {
-        $this->actAsMcpTokenBoundTo($this->makeProject($label));
+        $project = $this->makeProject($label);
+        $this->actAsMcpTokenBoundTo($project);
 
         ($this->createTool)('Give each worktree its own Mailpit', 'Two runs read one inbox.', 'tooling');
         ($this->createTool)('Rotate the signing key', 'The kestrel host holds it.', 'security');
         ($this->createTool)('Paginate the board', 'One page at a time.', 'feature');
         ($this->createTool)('Footer was fixed once already', 'A hedgehog sat on it.', 'bug', status: 'done');
+
+        return $project;
     }
 }

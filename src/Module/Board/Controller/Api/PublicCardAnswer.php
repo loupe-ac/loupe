@@ -8,8 +8,8 @@ use App\Api\PageLinks;
 use App\Module\Board\Mcp\CardPayload;
 
 /**
- * The card answer of the public API. The MCP tools read the same payload
- * without links, so only this layer adds them.
+ * The card answer of the public API. The MCP tools read the same payload,
+ * which links only the card itself, so this layer adds the links of its linked sets.
  *
  * @phpstan-import-type CardSummary from CardPayload
  */

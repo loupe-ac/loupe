@@ -23,7 +23,7 @@ Call `workflow_get` first. The skill applies only when the answer has the templa
    - An answer that says the card is managed means the template refuses the move, as on an instance with an older template. Call `card_run_open` again with no `status`. The card stays where it is. A card with a parent and an epic always take this path.
    - Any other error: stop and tell the owner.
 5. Do the work. Follow the instructions of the repository.
-6. Open the draft pull request. Put the card URL in its body. Call `card_update` with the pull request URL in `pullRequestUrls`, and pass no `status`. Read the card with `card_get` first, and send back the URLs it holds.
+6. Open the draft pull request. Put the `url` of `card_get` in its body. Call `card_update` with the pull request URL in `pullRequestUrls`, and pass no `status`. Read the card with `card_get` first, and send back the URLs it holds.
 7. Call `card_run_close`.
 
 ## Rules

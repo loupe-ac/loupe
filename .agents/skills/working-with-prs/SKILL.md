@@ -318,7 +318,7 @@ link to the pushed commit SHA, and not to the branch name. The link then shows
 the code under review after the branch moves.
 
 Put the card URL on its own line under the Preview section, when a card exists.
-`loupe-board` says how to build that URL and how to add the pull request to the
+`loupe-board` says where to read that URL and how to add the pull request to the
 card.
 
 Every such URL must be clickable. That means one whole absolute URL in plain
