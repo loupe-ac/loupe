@@ -54,6 +54,7 @@ final class CardCreateToolTest extends KernelTestCase
         $card = ($this->tool)('Ship the board', '## Why', 'feature');
 
         self::assertSame(1, $card['number']);
+        self::assertStringEndsWith('/board/cards/'.$card['cardId'], $card['url']);
         self::assertSame('Ship the board', $card['title']);
         self::assertSame('## Why', $card['body']);
         self::assertSame('feature', $card['type']);

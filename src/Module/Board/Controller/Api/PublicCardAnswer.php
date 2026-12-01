@@ -9,7 +9,7 @@ use App\Module\Board\Mcp\CardPayload;
 
 /**
  * The card answer of the public API. The MCP tools read the same payload,
- * which links the card alone, so this layer adds the links of its linked sets.
+ * which links only the card itself, so this layer adds the links of its linked sets.
  *
  * @phpstan-import-type CardSummary from CardPayload
  */

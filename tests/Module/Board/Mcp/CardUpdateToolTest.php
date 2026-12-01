@@ -65,6 +65,7 @@ final class CardUpdateToolTest extends KernelTestCase
         $card = ($this->tool)($created['cardId'], title: 'Renamed');
 
         self::assertSame('Renamed', $card['title']);
+        self::assertSame($created['url'], $card['url']);
         self::assertSame($created['body'], $card['body']);
         self::assertSame($created['type'], $card['type']);
         self::assertSame($created['status'], $card['status']);

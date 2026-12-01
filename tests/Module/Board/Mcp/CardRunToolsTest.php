@@ -70,6 +70,7 @@ final class CardRunToolsTest extends KernelTestCase
 
         self::assertSame($created['cardId'], $result['cardId']);
         self::assertSame($created['title'], $result['title']);
+        self::assertSame($created['url'], $result['url']);
         self::assertSame('running', $result['run']['state']);
         self::assertSame(self::SKILL, $result['run']['name']);
         self::assertTrue($this->runs()->hasOpenRun($this->project, Uuid::fromString($created['cardId'])));
